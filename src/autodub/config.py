@@ -87,6 +87,7 @@ class Settings(BaseSettings):
     lipsync_half: bool = True
     lipsync_batch_size: int = 16
     min_face_px: int = 80
+    min_av_sync: float = 0.25
     lipsync_blend_frames: int = 4
     gpu_hourly_usd: float = 0.39
     auto_stop_pod: bool = False

@@ -10,7 +10,7 @@ from pathlib import Path
 from autodub.audio.ffmpeg import run_ffmpeg
 from autodub.config import Settings
 from autodub.lipsync.encode import concat_segments, cut_copy, mux_audio, video_encoder
-from autodub.lipsync.faces import analyze_window_faces
+from autodub.lipsync.faces import analyze_window_faces, av_sync_correlation, vocal_envelope_for_window
 from autodub.lipsync.factory import build_lipsync
 from autodub.lipsync.timing import probe_video_timing, window_frame_range
 from autodub.models import LAYER_FOREGROUND
@@ -65,6 +65,11 @@ def run_lipsync(
     parts: list[Path] = []
     cursor = 0.0
     stub_mode = settings.backend == "stub" or backend.name == "stub"
+    # Original (source-language) vocal stem from stage 1, used for the AV-sync guard.
+    original_vocals = work_dir / "stage1" / "vocals.wav"
+    vocals_for_gate: Path | None = original_vocals if original_vocals.exists() else None
+    if vocals_for_gate is None and not stub_mode:
+        logger.warning("Original vocals %s not found; AV-sync lip-sync guard disabled", original_vocals)
 
     try:
         for i, window in enumerate(windows):
@@ -88,14 +93,26 @@ def run_lipsync(
                     locked_end,
                     fps,
                     min_face_px=settings.min_face_px,
+                    vocals_wav=vocals_for_gate,
+                    min_av_sync=settings.min_av_sync,
                 )
                 if speaking is None:
-                    skip_reason = "no clear near-frontal speaking face"
+                    skip_reason, gate = _classify_skip(tracks, settings, vocals_for_gate, locked_start, locked_end)
+                    window["gate"] = gate
                 else:
                     face_box = speaking.as_tuple()
                     window["face_count"] = len(tracks)
                     window["speaker_track"] = speaking.track_id
                     window["mouth_motion"] = speaking.mouth_motion
+                    window["gate"] = "synced"
+                    if vocals_for_gate is not None:
+                        track = next((t for t in tracks if t.track_id == speaking.track_id), None)
+                        if track is not None:
+                            env = vocal_envelope_for_window(
+                                vocals_for_gate, locked_start, locked_end, len(track.mouth_series)
+                            )
+                            if env:
+                                window["av_sync"] = round(av_sync_correlation(track.mouth_series, env), 4)
 
             clip_video = stage_dir / f"win_{i:04d}_src.mp4"
             clip_audio = stage_dir / f"win_{i:04d}_fg.wav"
@@ -182,6 +199,16 @@ def run_lipsync(
         "half": settings.lipsync_half,
         "batch_size": settings.lipsync_batch_size,
         "min_face_px": settings.min_face_px,
+        "min_av_sync": settings.min_av_sync,
+        "av_sync_vocals": str(vocals_for_gate) if vocals_for_gate else None,
+        "summary": {
+            "windows": len(processed),
+            "synced": sum(1 for w in processed if w.get("status") == "synced"),
+            "skipped": sum(1 for w in processed if w.get("status") == "skipped"),
+            "skipped_av_sync": sum(1 for w in processed if w.get("gate") == "av_sync"),
+            "skipped_silent_face": sum(1 for w in processed if w.get("gate") == "silent_face"),
+            "skipped_no_clear_face": sum(1 for w in processed if w.get("gate") == "no_clear_face"),
+        },
         "drive_stem": str(fg_stem),
         "windows": processed,
     }
@@ -356,3 +383,30 @@ def _lock_fps(src: Path, dst: Path, fps: float) -> Path:
         ]
     )
     return dst
+
+
+def _classify_skip(
+    tracks: list,
+    settings: Settings,
+    vocals_wav: Path | None,
+    start: float,
+    end: float,
+) -> tuple[str, str]:
+    """Explain why the face gate skipped a window (for the lip-sync report)."""
+    from autodub.lipsync.faces import is_clear_frontal_face, mouth_motion_variance
+
+    clear = []
+    for track in tracks:
+        box = track.median_box
+        if box is not None and is_clear_frontal_face(box, min_face_px=settings.min_face_px):
+            clear.append((mouth_motion_variance(track.mouth_series) or box.mouth_motion, track))
+    if not clear:
+        return "no clear near-frontal face", "no_clear_face"
+    if max(m for m, _ in clear) < 1e-5:
+        return "silent/closed-mouth face (no lip movement)", "silent_face"
+    if vocals_wav is not None:
+        return (
+            "lips moving but out of sync with original voice (narration/voiceover/montage)",
+            "av_sync",
+        )
+    return "no clear near-frontal speaking face", "no_clear_face"
