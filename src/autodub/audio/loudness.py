@@ -1,0 +1,66 @@
+"""Integrated loudness measurement and matching."""
+
+from __future__ import annotations
+
+import logging
+import re
+import subprocess
+from pathlib import Path
+
+from autodub.audio.ffmpeg import apply_loudnorm
+
+logger = logging.getLogger(__name__)
+
+_I_RE = re.compile(r"I:\s+(-?\d+(?:\.\d+)?)\s+LUFS")
+_SUMMARY_RE = re.compile(r"Integrated loudness:.*?I:\s+(-?\d+(?:\.\d+)?)\s+LUFS", re.S)
+
+
+def measure_integrated_lufs(path: Path | str) -> float | None:
+    """Measure integrated loudness with FFmpeg ebur128. Returns None on failure."""
+    cmd = [
+        "ffmpeg",
+        "-hide_banner",
+        "-nostats",
+        "-i",
+        str(path),
+        "-af",
+        "ebur128=peak=true",
+        "-f",
+        "null",
+        "-",
+    ]
+    try:
+        result = subprocess.run(cmd, capture_output=True, text=True)
+    except Exception as exc:
+        logger.warning("LUFS measurement failed: %s", exc)
+        return None
+    text = (result.stderr or "") + "\n" + (result.stdout or "")
+    match = _SUMMARY_RE.search(text) or _I_RE.search(text)
+    if not match:
+        logger.warning("Could not parse ebur128 output for %s", path)
+        return None
+    value = float(match.group(1))
+    if value < -70 or value > 0:
+        return None
+    return value
+
+
+def resolve_target_lufs(
+    source_media: Path | str,
+    *,
+    mode: str = "match",
+    fallback_lufs: float = -23.0,
+    explicit_lufs: float | None = None,
+) -> float:
+    """Match the original clip unless a fixed target was requested or measurement fails."""
+    if mode == "fixed" or explicit_lufs is not None and mode == "fixed":
+        return float(explicit_lufs if explicit_lufs is not None else fallback_lufs)
+    measured = measure_integrated_lufs(source_media)
+    if measured is None:
+        logger.warning("Loudness match failed; falling back to %.1f LUFS", fallback_lufs)
+        return float(fallback_lufs)
+    return float(measured)
+
+
+def match_loudness(src: Path, dst: Path, target_lufs: float) -> Path:
+    return apply_loudnorm(src, dst, lufs=target_lufs)

@@ -1,0 +1,330 @@
+"""Rewrite-first dialogue synchronization.
+
+Rewriting is the primary timing control in both directions. Time-stretch is a
+final polish inside a tight band (default ±8%). Speed is hard-capped so the
+pipeline never creates chipmunk or sluggish audio unless explicitly overridden.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Iterable, Sequence
+
+from autodub.models import DialogueSegment, SyncDecision
+from autodub.sync.rewrite import capped_speed, stretch_bounds
+
+
+@dataclass
+class SyncConfig:
+    mode: str = "natural"
+    min_gap_ms: int = 150
+    same_speaker_gap_ms: int = 40
+    max_stretch_pct: float = 8.0
+    allow_hard_stretch: bool = False
+    smooth_stretch_max: float = 1.08
+    cautious_stretch_max: float = 1.08
+    max_rewrite_attempts: int = 3
+    max_borrow_ms: int = 1200
+    allow_overlap: bool = True
+
+    @property
+    def min_gap_s(self) -> float:
+        return self.min_gap_ms / 1000.0
+
+    @property
+    def same_speaker_gap_s(self) -> float:
+        return self.same_speaker_gap_ms / 1000.0
+
+    @property
+    def max_borrow_s(self) -> float:
+        return self.max_borrow_ms / 1000.0
+
+    @property
+    def min_speed(self) -> float:
+        return stretch_bounds(self.max_stretch_pct)[0]
+
+    @property
+    def max_speed(self) -> float:
+        return stretch_bounds(self.max_stretch_pct)[1]
+
+
+@dataclass
+class TimedClip:
+    segment_id: str
+    speaker: str
+    start: float
+    end: float
+    tts_duration: float
+    rewrite_count: int = 0
+    layer: str = "foreground"
+
+
+def sanitize_segments(segments: Sequence[DialogueSegment]) -> list[DialogueSegment]:
+    """Sort by start time. Same-speaker overlaps are repaired; distinct speakers may overlap."""
+    ordered = sorted(segments, key=lambda s: (s.start, s.end))
+    cleaned: list[DialogueSegment] = []
+    last_end_by_speaker: dict[str, float] = {}
+    for seg in ordered:
+        start = max(0.0, float(seg.start))
+        end = max(start + 0.04, float(seg.end))
+        prev_end = last_end_by_speaker.get(seg.speaker)
+        if prev_end is not None and start < prev_end:
+            start = prev_end
+            end = max(start + 0.04, end)
+        cloned = DialogueSegment.from_dict(seg.to_dict())
+        cloned.start = start
+        cloned.end = end
+        cleaned.append(cloned)
+        last_end_by_speaker[seg.speaker] = end
+    return cleaned
+
+
+def _gap_after(prev_speaker: str, next_speaker: str, config: SyncConfig) -> float:
+    if prev_speaker != next_speaker:
+        return config.min_gap_s
+    return config.same_speaker_gap_s
+
+
+def compute_slacks(
+    clips: Sequence[TimedClip],
+    media_duration: float,
+    config: SyncConfig,
+) -> list[tuple[float, float]]:
+    """Silence each line may borrow before/after without invading neighbour windows."""
+    slacks: list[tuple[float, float]] = []
+    n = len(clips)
+    for i, clip in enumerate(clips):
+        prev_end = clips[i - 1].end if i else 0.0
+        next_start = clips[i + 1].start if i + 1 < n else max(media_duration, clip.end)
+        if i and clip.start < prev_end:
+            slack_before = 0.0
+        else:
+            reserved_before = _gap_after(clips[i - 1].speaker, clip.speaker, config) if i else 0.0
+            slack_before = max(0.0, clip.start - prev_end - reserved_before)
+        if i + 1 < n and next_start < clip.end:
+            slack_after = 0.0
+        else:
+            reserved_after = _gap_after(clip.speaker, clips[i + 1].speaker, config) if i + 1 < n else 0.0
+            slack_after = max(0.0, next_start - clip.end - reserved_after)
+        slacks.append((min(slack_before, config.max_borrow_s), min(slack_after, config.max_borrow_s)))
+    return slacks
+
+
+def available_window(
+    clip: TimedClip,
+    slack_before: float,
+    slack_after: float,
+    config: SyncConfig,
+) -> float:
+    original = max(0.04, clip.end - clip.start)
+    if config.mode == "exact":
+        return original
+    return original + max(0.0, slack_before) + max(0.0, slack_after)
+
+
+def needs_rewrite(
+    tts_duration: float,
+    window: float,
+    config: SyncConfig,
+) -> bool:
+    if window <= 0:
+        return True
+    ratio = tts_duration / window
+    return ratio > config.max_speed + 1e-9 or ratio < config.min_speed - 1e-9
+
+
+def classify_ratio(ratio: float, config: SyncConfig) -> str:
+    if config.min_speed - 1e-9 <= ratio <= config.max_speed + 1e-9:
+        return "polish"
+    return "over"
+
+
+def plan_placements(
+    clips: Sequence[TimedClip],
+    *,
+    media_duration: float,
+    config: SyncConfig | None = None,
+) -> list[SyncDecision]:
+    """Place lines and apply only a tight polish stretch after rewriting."""
+    config = config or SyncConfig()
+    ordered = sorted(clips, key=lambda c: (c.start, c.end, c.segment_id))
+    slacks = compute_slacks(ordered, media_duration, config)
+    decisions: list[SyncDecision] = []
+
+    for i, clip in enumerate(ordered):
+        slack_before, slack_after = slacks[i]
+        original_duration = max(0.04, clip.end - clip.start)
+        tts = max(0.04, float(clip.tts_duration))
+        warnings: list[str] = []
+        borrowed_before = 0.0
+        borrowed_after = 0.0
+        placed_start = clip.start
+        window = original_duration
+
+        if config.mode == "natural" and tts > original_duration:
+            need = tts - original_duration
+            borrowed_after = min(slack_after, need)
+            need -= borrowed_after
+            borrowed_before = min(slack_before, need)
+            window = original_duration + borrowed_before + borrowed_after
+            placed_start = clip.start - borrowed_before
+
+        ratio_original = tts / original_duration
+        ratio_window = tts / window if window else 99.0
+
+        if abs(ratio_original - 1.0) <= 0.005 and tts <= original_duration + 1e-6:
+            target = tts
+            speed = 1.0
+            status = "ok"
+            placed_start = clip.start
+            borrowed_before = borrowed_after = 0.0
+        elif config.min_speed - 1e-9 <= ratio_original <= config.max_speed + 1e-9:
+            target = original_duration
+            speed = ratio_original
+            status = "polish"
+            placed_start = clip.start
+            borrowed_before = borrowed_after = 0.0
+        elif config.mode == "natural" and tts > original_duration and tts <= window + 1e-6:
+            target = tts
+            speed = 1.0
+            status = "natural_extend"
+        elif config.min_speed - 1e-9 <= ratio_window <= config.max_speed + 1e-9:
+            target = window
+            speed = ratio_window
+            status = "polish"
+        elif tts < original_duration * config.min_speed:
+            speed = capped_speed(tts, original_duration, config.max_stretch_pct, config.allow_hard_stretch)
+            target = tts / speed if speed else tts
+            status = "capped" if clip.rewrite_count else "short"
+            placed_start = clip.start
+            borrowed_before = borrowed_after = 0.0
+            if clip.rewrite_count:
+                warnings.append(
+                    f"still short after {clip.rewrite_count} rewrite(s); "
+                    f"polish slowdown capped at {config.min_speed:.2f}x"
+                )
+        else:
+            speed = capped_speed(tts, window, config.max_stretch_pct, config.allow_hard_stretch)
+            target = tts / speed if speed else window
+            status = "capped"
+            warnings.append(
+                f"duration ratio {ratio_original:.2f} outside ±{config.max_stretch_pct:.0f}% polish band; "
+                "speed hard-capped after rewrite attempts"
+            )
+
+        placed_end = placed_start + target
+        decisions.append(
+            SyncDecision(
+                segment_id=clip.segment_id,
+                speaker=clip.speaker,
+                original_start=clip.start,
+                original_end=clip.end,
+                original_duration=original_duration,
+                tts_duration=tts,
+                placed_start=placed_start,
+                placed_end=placed_end,
+                target_duration=target,
+                stretch_ratio=(tts / target) if target else 1.0,
+                speed_factor=speed,
+                rewrite_count=clip.rewrite_count,
+                borrowed_before=borrowed_before,
+                borrowed_after=borrowed_after,
+                sync_mode=config.mode,
+                status=status,
+                raw_duration=tts,
+                layer=clip.layer,
+                role=clip.layer,
+                warnings=warnings,
+            )
+        )
+
+    _enforce_gaps_and_overlap(decisions, ordered, media_duration, config)
+    return decisions
+
+
+def _original_overlap(a: TimedClip, b: TimedClip) -> bool:
+    return a.start < b.end and b.start < a.end
+
+
+def _enforce_gaps_and_overlap(
+    decisions: list[SyncDecision],
+    clips: Sequence[TimedClip],
+    media_duration: float,
+    config: SyncConfig,
+) -> None:
+    """Keep reserved gaps, allow genuine original overlap between distinct speakers."""
+    for i, decision in enumerate(decisions):
+        clip = clips[i]
+        overlapped_prev = bool(
+            i
+            and config.allow_overlap
+            and clip.speaker != clips[i - 1].speaker
+            and _original_overlap(clips[i - 1], clip)
+        )
+        overlapped_next = bool(
+            i + 1 < len(clips)
+            and config.allow_overlap
+            and clip.speaker != clips[i + 1].speaker
+            and _original_overlap(clip, clips[i + 1])
+        )
+
+        if config.mode == "exact":
+            decision.placed_start = max(decision.placed_start, clip.start)
+            max_end = clip.end if not overlapped_next else max(clip.end, decision.placed_end)
+        else:
+            max_end = media_duration if i + 1 >= len(decisions) else clips[i + 1].start
+            if i + 1 < len(clips) and not overlapped_next:
+                max_end -= _gap_after(clip.speaker, clips[i + 1].speaker, config)
+            elif overlapped_next:
+                max_end = max(media_duration, clip.end, decision.placed_end)
+            if i and not overlapped_prev:
+                min_start = decisions[i - 1].placed_end + _gap_after(
+                    clips[i - 1].speaker, clip.speaker, config
+                )
+            else:
+                min_start = 0.0 if not i else clip.start
+            if not overlapped_prev and decision.placed_start < min_start:
+                shift = min_start - decision.placed_start
+                decision.placed_start = min_start
+                decision.placed_end += shift
+                decision.warnings.append("shifted to preserve inter-speaker gap")
+
+        if decision.placed_end > max_end + 1e-6 and not overlapped_next:
+            allowed = max(0.04, max_end - decision.placed_start)
+            needed = decision.tts_duration / allowed if allowed else 99.0
+            speed = capped_speed(
+                decision.tts_duration, allowed, config.max_stretch_pct, config.allow_hard_stretch
+            )
+            decision.speed_factor = speed
+            decision.target_duration = decision.tts_duration / speed if speed else allowed
+            decision.placed_end = decision.placed_start + decision.target_duration
+            decision.stretch_ratio = decision.speed_factor
+            if needed > config.max_speed + 1e-6:
+                decision.status = "capped"
+                decision.warnings.append("speed hard-capped to prevent overlap")
+        else:
+            decision.placed_end = decision.placed_start + decision.target_duration
+
+        if not config.allow_hard_stretch:
+            lo, hi = config.min_speed, config.max_speed
+            if decision.speed_factor > hi + 1e-6 or decision.speed_factor < lo - 1e-6:
+                decision.speed_factor = min(hi, max(lo, decision.speed_factor))
+                decision.target_duration = decision.tts_duration / decision.speed_factor
+                decision.placed_end = decision.placed_start + decision.target_duration
+                decision.stretch_ratio = decision.speed_factor
+                decision.status = "capped"
+
+
+def rewrite_budget_seconds(clip: TimedClip, slack_before: float, slack_after: float, config: SyncConfig) -> float:
+    return available_window(clip, slack_before, slack_after, config)
+
+
+def decisions_overlap(decisions: Iterable[SyncDecision], gap: float = 0.0) -> bool:
+    ordered = sorted(decisions, key=lambda d: d.placed_start)
+    for prev, curr in zip(ordered, ordered[1:]):
+        if prev.speaker != curr.speaker and prev.placed_end > curr.placed_start + 1e-6:
+            # Distinct speakers may overlap when the original timeline overlapped.
+            continue
+        if prev.placed_end + gap > curr.placed_start + 1e-6:
+            return True
+    return False

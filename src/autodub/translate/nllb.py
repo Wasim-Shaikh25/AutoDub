@@ -1,0 +1,128 @@
+"""Offline NLLB-200 translator."""
+
+from __future__ import annotations
+
+import logging
+
+from autodub.emotion import infer_emotion_offline
+from autodub.languages import nllb_code
+from autodub.translate.base import Translator, compress_english, expand_english
+from autodub.translate.result import TranslationResult
+from autodub.vram import unload
+
+logger = logging.getLogger(__name__)
+
+
+class NLLBTranslator(Translator):
+    name = "nllb"
+
+    def __init__(self, model_name: str, device: str, cache_dir: str | None = None) -> None:
+        self.model_name = model_name
+        self.device = device
+        self.cache_dir = cache_dir
+        self._tokenizer = None
+        self._model = None
+
+    def _load(self) -> None:
+        if self._model is not None:
+            return
+        from transformers import AutoModelForSeq2SeqLM, AutoTokenizer
+
+        logger.info("Loading NLLB model %s on %s", self.model_name, self.device)
+        self._tokenizer = AutoTokenizer.from_pretrained(self.model_name, cache_dir=self.cache_dir)
+        self._model = AutoModelForSeq2SeqLM.from_pretrained(self.model_name, cache_dir=self.cache_dir)
+        self._model.to(self.device)
+        self._model.eval()
+
+    def translate(
+        self,
+        text: str,
+        *,
+        source_lang: str,
+        target_lang: str,
+        duration_s: float,
+        speaker: str = "",
+    ) -> str:
+        self._load()
+        assert self._tokenizer is not None and self._model is not None
+        src = nllb_code(source_lang)
+        tgt = nllb_code(target_lang)
+        self._tokenizer.src_lang = src
+        encoded = self._tokenizer(text, return_tensors="pt", truncation=True, max_length=256)
+        encoded = {k: v.to(self.device) for k, v in encoded.items()}
+        forced_bos = self._tokenizer.convert_tokens_to_ids(tgt)
+        generated = self._model.generate(
+            **encoded,
+            forced_bos_token_id=forced_bos,
+            max_new_tokens=128,
+        )
+        out = self._tokenizer.batch_decode(generated, skip_special_tokens=True)[0].strip()
+        return out or text
+
+    def translate_line(
+        self,
+        text: str,
+        *,
+        source_lang: str,
+        target_lang: str,
+        duration_s: float,
+        speaker: str = "",
+    ) -> TranslationResult:
+        translated = self.translate(
+            text,
+            source_lang=source_lang,
+            target_lang=target_lang,
+            duration_s=duration_s,
+            speaker=speaker,
+        )
+        tag = infer_emotion_offline(text)
+        return TranslationResult(translated, tag.emotion, tag.intensity)
+
+    def rewrite_concise(
+        self,
+        source_text: str,
+        current_translation: str,
+        *,
+        source_lang: str,
+        target_lang: str,
+        duration_s: float,
+        tts_duration_s: float,
+    ) -> str:
+        # NLLB has no instruction rewrite head; compress the English line offline.
+        compressed = compress_english(current_translation, duration_s)
+        if compressed != current_translation:
+            return compressed
+        shorter = self.translate(
+            source_text,
+            source_lang=source_lang,
+            target_lang=target_lang,
+            duration_s=max(0.4, duration_s * 0.75),
+        )
+        return compress_english(shorter, duration_s)
+
+    def rewrite_fuller(
+        self,
+        source_text: str,
+        current_translation: str,
+        *,
+        source_lang: str,
+        target_lang: str,
+        duration_s: float,
+        tts_duration_s: float,
+    ) -> str:
+        expanded = expand_english(current_translation, duration_s)
+        if expanded != current_translation:
+            return expanded
+        fuller = self.translate(
+            source_text,
+            source_lang=source_lang,
+            target_lang=target_lang,
+            duration_s=max(duration_s, duration_s * 1.15),
+        )
+        return expand_english(fuller or current_translation, duration_s)
+
+    def unload(self) -> None:
+        model, tokenizer = self._model, self._tokenizer
+        self._model = None
+        self._tokenizer = None
+        unload(model, tokenizer)

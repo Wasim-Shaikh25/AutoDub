@@ -1,0 +1,87 @@
+"""Stage 1 — extract audio and separate vocals from BGM/SFX with Demucs."""
+
+from __future__ import annotations
+
+import logging
+import shutil
+from pathlib import Path
+
+import numpy as np
+
+from autodub.audio.ffmpeg import extract_audio, probe_duration
+from autodub.audio.io import load_wav, save_wav, to_stereo
+from autodub.config import Settings
+from autodub.device import resolve_device
+from autodub.vram import unload
+
+logger = logging.getLogger(__name__)
+
+
+def run_extract(video: Path, work_dir: Path, settings: Settings) -> dict[str, str]:
+    stage_dir = work_dir / "stage1"
+    stage_dir.mkdir(parents=True, exist_ok=True)
+    audio_path = stage_dir / "audio.wav"
+    vocals_path = stage_dir / "vocals.wav"
+    bgm_path = stage_dir / "bgm.wav"
+
+    extract_audio(video, audio_path, sample_rate=settings.sample_rate)
+    duration = probe_duration(video)
+
+    if settings.backend == "stub":
+        _stub_separate(audio_path, vocals_path, bgm_path)
+    else:
+        _demucs_separate(audio_path, vocals_path, bgm_path, settings)
+
+    return {
+        "audio": str(audio_path),
+        "vocals": str(vocals_path),
+        "bgm": str(bgm_path),
+        "duration": str(duration),
+    }
+
+
+def _stub_separate(audio_path: Path, vocals_path: Path, bgm_path: Path) -> None:
+    audio, sr = load_wav(audio_path)
+    stereo = to_stereo(audio)
+    save_wav(vocals_path, stereo, sr)
+    # Keep a quiet bed so mix tests still have a BGM track.
+    save_wav(bgm_path, stereo * 0.12, sr)
+
+
+def _demucs_separate(audio_path: Path, vocals_path: Path, bgm_path: Path, settings: Settings) -> None:
+    device = resolve_device(settings.device)
+    try:
+        import torch
+        from demucs.apply import apply_model
+        from demucs.pretrained import get_model
+    except Exception as exc:
+        raise RuntimeError(
+            "Demucs is required for stage 1. Install GPU extras: pip install 'auto-dub[gpu]'"
+        ) from exc
+
+    logger.info("Separating vocals with Demucs %s on %s", settings.demucs_model, device)
+    model = get_model(settings.demucs_model)
+    model.to(device)
+    model.eval()
+    wav, sr = load_wav(audio_path)
+    stereo = to_stereo(wav)
+    tensor = torch.from_numpy(stereo.T).unsqueeze(0)
+    if sr != model.samplerate:
+        import torchaudio
+
+        tensor = torchaudio.functional.resample(tensor, sr, model.samplerate)
+        sr = model.samplerate
+    with torch.no_grad():
+        sources = apply_model(model, tensor.to(device), device=device, split=True, overlap=0.25)[0]
+    source_names = list(model.sources)
+    vocals_idx = source_names.index("vocals")
+    vocals = sources[vocals_idx].detach().cpu().numpy().T
+    bgm = np.zeros_like(vocals)
+    for i, name in enumerate(source_names):
+        if name != "vocals":
+            bgm += sources[i].detach().cpu().numpy().T
+    save_wav(vocals_path, vocals, sr)
+    save_wav(bgm_path, bgm, sr)
+    unload(model, sources, tensor)
+    if device == "cuda":
+        torch.cuda.empty_cache()

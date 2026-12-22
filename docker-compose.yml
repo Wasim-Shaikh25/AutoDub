@@ -1,0 +1,48 @@
+services:
+  autodub:
+    build:
+      context: .
+      args:
+        INSTALL_INDEXTTS: ${INSTALL_INDEXTTS:-false}
+        INSTALL_MUSETALK: ${INSTALL_MUSETALK:-true}
+    image: autodub:gpu
+    runtime: nvidia
+    environment:
+      NVIDIA_VISIBLE_DEVICES: all
+      NVIDIA_DRIVER_CAPABILITIES: compute,utility,video
+      AUTODUB_DEVICE: auto
+      AUTODUB_DATA_DIR: /data
+      AUTODUB_MODELS_DIR: /workspace/models
+      AUTODUB_MEDIA_ROOT: /data
+      AUTODUB_LIPSYNC: musetalk
+      HF_HOME: /workspace/models/hf
+      TORCH_HOME: /workspace/models/torch
+      HF_TOKEN: ${HF_TOKEN:-}
+      AUTODUB_LLM_BASE_URL: ${AUTODUB_LLM_BASE_URL:-https://api.openai.com/v1}
+      AUTODUB_LLM_API_KEY: ${AUTODUB_LLM_API_KEY:-}
+      AUTODUB_LLM_MODEL: ${AUTODUB_LLM_MODEL:-gpt-4o-mini}
+      AUTODUB_API_TOKEN: ${AUTODUB_API_TOKEN:-}
+      AUTODUB_INDEXTTS_MODEL_DIR: /workspace/models/indextts2
+      AUTODUB_MUSETALK_DIR: /workspace/models/musetalk
+      INDEXTTS_ROOT: /opt/index-tts
+      MUSETALK_ROOT: /opt/musetalk
+      RUNPOD_API_KEY: ${RUNPOD_API_KEY:-}
+      RUNPOD_POD_ID: ${RUNPOD_POD_ID:-}
+    ports:
+      - "7860:7860"
+    volumes:
+      - autodub-models:/workspace/models
+      - autodub-data:/data
+      - ./media:/data/media
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    restart: unless-stopped
+
+volumes:
+  autodub-models:
+  autodub-data:

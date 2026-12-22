@@ -1,0 +1,192 @@
+"""OpenAI-compatible timing-aware translator with per-line emotion tags."""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+
+import httpx
+
+from autodub.emotion import clamp_intensity, infer_emotion_offline, normalize_emotion
+from autodub.translate.base import Translator, compress_english, target_word_budget
+from autodub.translate.result import TranslationResult
+
+logger = logging.getLogger(__name__)
+
+_EMOTION_LIST = "neutral, angry, sad, happy, excited, fearful, whisper, sarcastic, urgent"
+
+
+class LLMTranslator(Translator):
+    name = "llm"
+
+    def __init__(
+        self,
+        base_url: str,
+        api_key: str,
+        model: str,
+        timeout_s: float = 60.0,
+    ) -> None:
+        self.base_url = base_url.rstrip("/")
+        self.api_key = api_key
+        self.model = model
+        self.timeout_s = timeout_s
+
+    def translate(
+        self,
+        text: str,
+        *,
+        source_lang: str,
+        target_lang: str,
+        duration_s: float,
+        speaker: str = "",
+    ) -> str:
+        return self.translate_line(
+            text,
+            source_lang=source_lang,
+            target_lang=target_lang,
+            duration_s=duration_s,
+            speaker=speaker,
+        ).text
+
+    def translate_line(
+        self,
+        text: str,
+        *,
+        source_lang: str,
+        target_lang: str,
+        duration_s: float,
+        speaker: str = "",
+    ) -> TranslationResult:
+        budget = target_word_budget(duration_s)
+        prompt = (
+            f"Translate the following {source_lang} dialogue into natural spoken {target_lang}.\n"
+            f"Speaker: {speaker or 'unknown'}.\n"
+            f"The line must be speakable in about {duration_s:.2f} seconds "
+            f"(target ~{budget} words). Keep tone and intent. Do not add stage directions.\n"
+            f"Also detect the line's emotion as one of: {_EMOTION_LIST}.\n"
+            f"Set emotion_intensity from 0.0 (flat) to 1.0 (extreme).\n"
+            f'Return JSON only: {{"translation": "...", "emotion": "neutral", "emotion_intensity": 0.4}}\n\n'
+            f"Dialogue:\n{text}"
+        )
+        payload = self._complete_payload(prompt)
+        if payload.get("translation"):
+            return TranslationResult(
+                text=str(payload["translation"]).strip(),
+                emotion=normalize_emotion(str(payload.get("emotion") or "neutral")),
+                emotion_intensity=clamp_intensity(payload.get("emotion_intensity"), 0.4),
+            ).normalized()
+        fallback = TranslationResult.from_text(text, source_text=text)
+        return fallback
+
+    def rewrite_concise(
+        self,
+        source_text: str,
+        current_translation: str,
+        *,
+        source_lang: str,
+        target_lang: str,
+        duration_s: float,
+        tts_duration_s: float,
+    ) -> str:
+        budget = target_word_budget(duration_s)
+        prompt = (
+            f"The {target_lang} dub is too long: {tts_duration_s:.2f}s of speech for a "
+            f"{duration_s:.2f}s window. Rewrite it more concisely in natural spoken {target_lang}.\n"
+            f"Keep the meaning, emotion, and character voice. Target ~{budget} words.\n"
+            f"Original ({source_lang}): {source_text}\n"
+            f"Current ({target_lang}): {current_translation}\n"
+            f'Return JSON only: {{"translation": "..."}}'
+        )
+        rewritten = self._complete(prompt)
+        if rewritten:
+            return rewritten
+        return compress_english(current_translation, duration_s)
+
+    def rewrite_fuller(
+        self,
+        source_text: str,
+        current_translation: str,
+        *,
+        source_lang: str,
+        target_lang: str,
+        duration_s: float,
+        tts_duration_s: float,
+    ) -> str:
+        budget = target_word_budget(duration_s)
+        prompt = (
+            f"The {target_lang} dub is too short: {tts_duration_s:.2f}s of speech for a "
+            f"{duration_s:.2f}s window. Rewrite it slightly fuller in natural spoken {target_lang}.\n"
+            f"Keep the full meaning, emotion, and character voice. Use conversational phrasing, "
+            f"never filler nonsense. Target ~{budget} words so the line matches the speaker's mouth movement.\n"
+            f"Original ({source_lang}): {source_text}\n"
+            f"Current ({target_lang}): {current_translation}\n"
+            f'Return JSON only: {{"translation": "..."}}'
+        )
+        rewritten = self._complete(prompt)
+        if rewritten:
+            return rewritten
+        from autodub.translate.base import expand_english
+
+        return expand_english(current_translation, duration_s)
+
+    def _complete(self, prompt: str) -> str:
+        payload = self._complete_payload(prompt)
+        if payload.get("translation"):
+            return str(payload["translation"]).strip()
+        return ""
+
+    def _complete_payload(self, prompt: str) -> dict:
+        headers = {"Content-Type": "application/json"}
+        if self.api_key:
+            headers["Authorization"] = f"Bearer {self.api_key}"
+        body = {
+            "model": self.model,
+            "temperature": 0.3,
+            "messages": [
+                {
+                    "role": "system",
+                    "content": "You are a professional audiovisual translator for spoken dialogue dubbing.",
+                },
+                {"role": "user", "content": prompt},
+            ],
+        }
+        url = f"{self.base_url}/chat/completions"
+        try:
+            with httpx.Client(timeout=self.timeout_s) as client:
+                response = client.post(url, headers=headers, json=body)
+                response.raise_for_status()
+                data = response.json()
+        except Exception as exc:
+            logger.warning("LLM translator request failed: %s", exc)
+            return {}
+        content = (
+            ((data.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+        ).strip()
+        return parse_translation_payload(content)
+
+
+def parse_translation_payload(content: str) -> dict:
+    if not content:
+        return {}
+    parsed = None
+    try:
+        parsed = json.loads(content)
+    except json.JSONDecodeError:
+        match = re.search(r"\{.*\}", content, re.S)
+        if match:
+            try:
+                parsed = json.loads(match.group(0))
+            except json.JSONDecodeError:
+                parsed = None
+    if isinstance(parsed, dict):
+        if parsed.get("translation"):
+            parsed["translation"] = str(parsed["translation"]).strip()
+        if "emotion" in parsed:
+            parsed["emotion"] = normalize_emotion(str(parsed.get("emotion")))
+        if "emotion_intensity" in parsed:
+            parsed["emotion_intensity"] = clamp_intensity(parsed.get("emotion_intensity"))
+        return parsed
+    text = content.strip().strip('"')
+    tag = infer_emotion_offline(text)
+    return {"translation": text, "emotion": tag.emotion, "emotion_intensity": tag.intensity}

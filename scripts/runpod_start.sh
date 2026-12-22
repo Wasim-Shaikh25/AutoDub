@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+MODELS="${AUTODUB_MODELS_DIR:-/workspace/models}"
+mkdir -p /data /workspace "$MODELS" "$MODELS/musetalk" "$MODELS/hf" "$MODELS/torch" /data/outputs /data/uploads /data/media
+export AUTODUB_DATA_DIR="${AUTODUB_DATA_DIR:-/data}"
+export AUTODUB_MODELS_DIR="$MODELS"
+export AUTODUB_MEDIA_ROOT="${AUTODUB_MEDIA_ROOT:-/data}"
+export AUTODUB_MUSETALK_DIR="${AUTODUB_MUSETALK_DIR:-$MODELS/musetalk}"
+export AUTODUB_LATENTSYNC_DIR="${AUTODUB_LATENTSYNC_DIR:-$MODELS/latentsync}"
+export AUTODUB_INDEXTTS_MODEL_DIR="${AUTODUB_INDEXTTS_MODEL_DIR:-$MODELS/indextts2}"
+export AUTODUB_LIPSYNC="${AUTODUB_LIPSYNC:-musetalk}"
+export HF_HOME="${HF_HOME:-$MODELS/hf}"
+export TORCH_HOME="${TORCH_HOME:-$MODELS/torch}"
+export TRANSFORMERS_CACHE="${TRANSFORMERS_CACHE:-$MODELS/hf}"
+export MUSETALK_ROOT="${MUSETALK_ROOT:-/opt/musetalk}"
+
+PORT="${PORT:-7860}"
+
+echo "AutoDub starting on 0.0.0.0:${PORT}"
+echo "Media root: ${AUTODUB_MEDIA_ROOT}"
+echo "Model cache: ${AUTODUB_MODELS_DIR}"
+echo "Lip-sync default: ${AUTODUB_LIPSYNC}"
+nvidia-smi || echo "No NVIDIA GPU visible; pipeline will fall back to CPU"
+ffmpeg -hide_banner -encoders 2>/dev/null | grep -q h264_nvenc && echo "NVENC available" || echo "NVENC not available; libx264 fallback will be used"
+rubberband --help >/dev/null 2>&1 && echo "rubberband-cli ready" || echo "rubberband-cli missing"
+
+if [[ "${DOWNLOAD_MODELS_ON_START:-1}" == "1" ]]; then
+  if [[ ! -f "$MODELS/.autodub_cache_ready" ]]; then
+    echo "Caching models once onto $MODELS"
+    DOWNLOAD_MUSETALK=1 bash /app/scripts/download_models.sh || echo "Model cache step reported a warning"
+    touch "$MODELS/.autodub_cache_ready"
+  else
+    echo "Reusing cached models in $MODELS"
+  fi
+fi
+
+# Optional one-shot CLI: AUTODUB_CLI="batch /data/season --out /data/out --auto-stop-pod"
+if [[ "${AUTODUB_CLI:-}" != "" ]]; then
+  # shellcheck disable=SC2086
+  exec autodub ${AUTODUB_CLI}
+fi
+
+exec autodub serve --host 0.0.0.0 --port "${PORT}"

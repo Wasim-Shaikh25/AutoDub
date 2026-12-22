@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AutoDub — GPU video dubbing</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo">AD</span>
+      <div>
+        <h1>AutoDub</h1>
+        <p>Multilingual GPU video dubbing with rewrite-first timing and selective lip-sync</p>
+      </div>
+    </div>
+    <div class="health" id="health">Checking device…</div>
+  </header>
+
+  <main class="layout">
+    <section class="panel">
+      <h2>Source</h2>
+      <label class="drop" id="drop">
+        <input type="file" id="file" accept="video/*" hidden />
+        <strong>Drop a video or click to upload</strong>
+        <span>MP4, MKV, MOV, WEBM</span>
+      </label>
+      <p class="muted" id="picked">No file selected</p>
+
+      <h3>Mounted volume</h3>
+      <div class="browse-bar">
+        <button type="button" id="browse-up">Up</button>
+        <code id="browse-path">/</code>
+      </div>
+      <ul class="browser" id="browser"></ul>
+    </section>
+
+    <section class="panel">
+      <h2>Job settings</h2>
+      <form id="job-form" class="form">
+        <div class="row">
+          <label>Source language
+            <select name="source_lang">
+              <option value="ko" selected>Korean</option>
+              <option value="ja">Japanese</option>
+              <option value="zh">Chinese</option>
+              <option value="en">English</option>
+            </select>
+          </label>
+          <label>Target language
+            <select name="target_lang">
+              <option value="en" selected>English</option>
+              <option value="ko">Korean</option>
+              <option value="ja">Japanese</option>
+              <option value="es">Spanish</option>
+            </select>
+          </label>
+        </div>
+        <div class="row">
+          <label>Sync mode
+            <select name="sync_mode">
+              <option value="natural" selected>Natural timing</option>
+              <option value="exact">Exact timing</option>
+            </select>
+          </label>
+          <label>TTS backend
+            <select name="tts">
+              <option value="chatterbox" selected>Chatterbox (clone)</option>
+              <option value="indextts2">IndexTTS2 (clone + emotion + duration)</option>
+              <option value="edge">Edge-TTS (CPU)</option>
+              <option value="stub">Stub (test)</option>
+            </select>
+          </label>
+        </div>
+        <div class="row">
+          <label>Translator
+            <select name="translator">
+              <option value="llm" selected>LLM (OpenAI-compatible)</option>
+              <option value="nllb">NLLB-200 offline</option>
+              <option value="stub">Stub (test)</option>
+            </select>
+          </label>
+          <label>Runtime
+            <select name="backend">
+              <option value="auto" selected>Auto (GPU models)</option>
+              <option value="stub">Stub / demo</option>
+            </select>
+          </label>
+        </div>
+        <label>LLM base URL
+          <input name="llm_base_url" placeholder="https://api.openai.com/v1 or http://127.0.0.1:11434/v1" />
+        </label>
+        <div class="row">
+          <label>LLM model
+            <input name="llm_model" placeholder="gpt-4o-mini / qwen2.5" />
+          </label>
+          <label>LLM API key
+            <input name="llm_api_key" type="password" placeholder="optional for local servers" />
+          </label>
+        </div>
+        <div class="row">
+          <label>Inter-speaker gap (ms)
+            <input name="min_gap_ms" type="number" value="150" min="0" max="1000" />
+          </label>
+          <label>Max rewrite attempts
+            <input name="max_rewrite_attempts" type="number" value="3" min="0" max="8" />
+          </label>
+        </div>
+        <div class="row">
+          <label>Max stretch polish (%)
+            <input name="max_stretch_pct" type="number" value="8" min="0" max="20" step="0.5" />
+          </label>
+          <label>Foreground SNR (dB)
+            <input name="fg_snr_db" type="number" value="8" min="0" max="30" step="0.5" />
+          </label>
+        </div>
+        <div class="row">
+          <label>Lip-sync
+            <select name="lipsync">
+              <option value="musetalk" selected>MuseTalk (GPU, default)</option>
+              <option value="latentsync">LatentSync (high detail)</option>
+              <option value="none">None (audio-only / CPU debug)</option>
+              <option value="stub">Stub (test)</option>
+            </select>
+          </label>
+          <label>Min face size (px)
+            <input name="min_face_px" type="number" value="80" min="32" max="400" />
+          </label>
+        </div>
+        <p class="muted">MuseTalk Stage 7 uses GPU time. A 60-minute episode is planned at about 15–22 minutes on a 24 GB 4090/3090 when only near-frontal speaking faces are processed. Choose None for fast audio-only runs.</p>
+        <label class="check">
+          <input name="preserve_bg_vocals" type="checkbox" value="true" checked />
+          Keep Layer 3 ambient crowd bed and dub intelligible background speech at original quiet intensity
+        </label>
+        <label class="check">
+          <input name="use_line_emotion_ref" type="checkbox" value="true" />
+          Use each line's original vocal as emotion / prosody reference
+        </label>
+        <button class="primary" type="submit">Start dubbing</button>
+      </form>
+    </section>
+
+    <section class="panel wide">
+      <h2>Job queue</h2>
+      <div id="jobs" class="jobs"></div>
+    </section>
+
+    <section class="panel wide" id="audit-panel" hidden>
+      <h2>Dialogue timing audit</h2>
+      <div class="table-wrap">
+        <table id="audit">
+          <thead>
+            <tr>
+              <th>Line</th>
+              <th>Speaker</th>
+              <th>Layer</th>
+              <th>Window</th>
+              <th>TTS</th>
+              <th>Speed</th>
+              <th>Rewrites</th>
+              <th>dB</th>
+              <th>Emotion</th>
+              <th>Status</th>
+              <th>Text</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <div class="preview">
+        <video id="player" controls></video>
+        <div class="downloads" id="downloads"></div>
+      </div>
+    </section>
+  </main>
+  <script src="/static/app.js"></script>
+</body>
+</html>

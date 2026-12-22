@@ -1,0 +1,124 @@
+"""Stage 6 — 3-layer mix, loudness match, subtitle export, and video mux."""
+
+from __future__ import annotations
+
+import json
+import shutil
+from pathlib import Path
+
+from autodub.audio.ffmpeg import mux_video, probe_duration
+from autodub.audio.loudness import resolve_target_lufs
+from autodub.audio.mix import mix_timeline, render_dialogue_stem
+from autodub.config import Settings
+from autodub.models import LAYER_BACKGROUND_SPEECH, LAYER_FOREGROUND, DialogueSegment
+from autodub.stages.synthesize import load_fitted, load_sync_report
+from autodub.stages.transcribe import _write_srt, load_segments
+
+
+def run_assemble(
+    video: Path,
+    work_dir: Path,
+    output_dir: Path,
+    settings: Settings,
+) -> dict[str, str]:
+    output_dir.mkdir(parents=True, exist_ok=True)
+    stage_dir = work_dir / "stage6"
+    stage_dir.mkdir(parents=True, exist_ok=True)
+
+    fitted = load_fitted(work_dir)
+    report = load_sync_report(work_dir)
+    bgm = work_dir / "stage1" / "bgm.wav"
+    vocals = work_dir / "stage1" / "vocals.wav"
+    duration = probe_duration(video)
+    mixed = stage_dir / "mixed.wav"
+
+    fg_clips = [
+        (float(item["start"]), Path(item["path"]))
+        for item in fitted
+        if (item.get("layer") or LAYER_FOREGROUND) == LAYER_FOREGROUND
+    ]
+    bg_clips = [
+        (float(item["start"]), Path(item["path"]))
+        for item in fitted
+        if item.get("layer") == LAYER_BACKGROUND_SPEECH
+    ]
+
+    target_lufs = resolve_target_lufs(
+        video,
+        mode=settings.loudness_mode,
+        fallback_lufs=settings.loudness_lufs,
+        explicit_lufs=settings.loudness_lufs if settings.loudness_mode == "fixed" else None,
+    )
+    mix_timeline(
+        bgm,
+        fg_clips,
+        mixed,
+        sample_rate=settings.sample_rate,
+        duck_db=settings.duck_db,
+        loudness_lufs=target_lufs,
+        media_duration=duration,
+        vocals_path=vocals,
+        preserve_bg_vocals=settings.preserve_bg_vocals,
+        preserve_ambient_bed=settings.preserve_ambient_bed,
+        vocal_duck_db=settings.vocal_duck_db,
+        vocal_fade_ms=settings.vocal_fade_ms,
+        foreground_clips=fg_clips,
+        background_clips=bg_clips,
+    )
+
+    fg_stem = stage_dir / "dubbed_fg_vocals.wav"
+    bg_stem = stage_dir / "dubbed_bg_vocals.wav"
+    render_dialogue_stem(fg_clips, fg_stem, sample_rate=settings.sample_rate, media_duration=duration)
+    render_dialogue_stem(bg_clips, bg_stem, sample_rate=settings.sample_rate, media_duration=duration)
+
+    stem = video.stem
+    dubbed_video = output_dir / f"{stem}.dubbed{video.suffix or '.mp4'}"
+    mux_video(video, mixed, dubbed_video)
+
+    original_segments = load_segments(work_dir)
+    dubbed_segments = _dubbed_segments(original_segments, report)
+    original_srt = output_dir / f"{stem}.original.srt"
+    dubbed_srt = output_dir / f"{stem}.dubbed.srt"
+    _write_srt(original_segments, original_srt, field="text")
+    _write_srt(dubbed_segments, dubbed_srt, field="translated")
+
+    report["loudness_lufs"] = target_lufs
+    report["loudness_mode"] = settings.loudness_mode
+    report_path = output_dir / f"{stem}.sync_report.json"
+    report_path.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
+    mixed_out = output_dir / f"{stem}.dubbed.wav"
+    shutil.copy2(mixed, mixed_out)
+    fg_out = output_dir / f"{stem}.dubbed_fg_vocals.wav"
+    shutil.copy2(fg_stem, fg_out)
+
+    outputs = {
+        "video": str(dubbed_video),
+        "original_srt": str(original_srt),
+        "dubbed_srt": str(dubbed_srt),
+        "sync_report": str(report_path),
+        "mixed_wav": str(mixed_out),
+        "dubbed_fg_vocals": str(fg_out),
+        "loudness_lufs": str(target_lufs),
+    }
+    (stage_dir / "outputs.json").write_text(json.dumps(outputs, indent=2), encoding="utf-8")
+    (stage_dir / "stems.json").write_text(
+        json.dumps({"dubbed_fg_vocals": str(fg_stem), "dubbed_bg_vocals": str(bg_stem)}, indent=2),
+        encoding="utf-8",
+    )
+    return outputs
+
+
+def _dubbed_segments(original: list[DialogueSegment], report: dict) -> list[DialogueSegment]:
+    by_id = {item["segment_id"]: item for item in report.get("segments") or []}
+    translations = report.get("translations") or {}
+    out: list[DialogueSegment] = []
+    for seg in original:
+        decision = by_id.get(seg.id)
+        updated = DialogueSegment.from_dict(seg.to_dict())
+        updated.translated = translations.get(seg.id) or seg.translated or seg.text
+        if decision:
+            updated.start = float(decision["placed_start"])
+            updated.end = float(decision["placed_end"])
+            updated.rewrite_count = int(decision.get("rewrite_count") or 0)
+        out.append(updated)
+    return out

@@ -1,0 +1,43 @@
+from __future__ import annotations
+
+import logging
+
+from autodub.config import Settings
+from autodub.device import resolve_device
+from autodub.tts.base import TTSBackend
+from autodub.tts.edge import EdgeTTSBackend
+from autodub.tts.stub import StubTTS
+
+logger = logging.getLogger(__name__)
+
+
+def build_tts(settings: Settings) -> TTSBackend:
+    if settings.backend == "stub" or settings.tts == "stub":
+        return StubTTS(sample_rate=settings.sample_rate)
+    if settings.tts == "edge":
+        return EdgeTTSBackend(voice=settings.edge_voice, sample_rate=settings.sample_rate)
+    if settings.tts == "indextts2":
+        from autodub.tts.indextts2 import IndexTTS2Backend
+
+        model_dir = settings.indextts_model_dir
+        if not model_dir.is_absolute():
+            model_dir = settings.models_dir / "indextts2"
+        return IndexTTS2Backend(
+            model_dir=model_dir,
+            cfg_path=settings.indextts_cfg_path or None,
+            device=resolve_device(settings.device),
+            sample_rate=settings.sample_rate,
+            use_fp16=settings.indextts_fp16,
+        )
+    try:
+        from autodub.tts.chatterbox import ChatterboxTTSBackend
+
+        return ChatterboxTTSBackend(
+            device=resolve_device(settings.device),
+            sample_rate=settings.sample_rate,
+            exaggeration=settings.chatterbox_exaggeration,
+            cfg_weight=settings.chatterbox_cfg,
+        )
+    except Exception as exc:
+        logger.warning("Chatterbox unavailable (%s); falling back to Edge-TTS", exc)
+        return EdgeTTSBackend(voice=settings.edge_voice, sample_rate=settings.sample_rate)
