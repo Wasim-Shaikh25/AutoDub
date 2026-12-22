@@ -1,60 +1,75 @@
-# Production GPU image for RunPod / local NVIDIA Docker.
-# CUDA 12.1 runtime keeps the image usable on RTX 4090 / 3090 24 GB pods.
-FROM nvidia/cuda:12.1.1-cudnn8-runtime-ubuntu22.04
+# Pre-baked AutoDub GPU image for RunPod (published to ghcr.io/wasim-shaikh25/autodub:latest).
+# Base = official RunPod PyTorch image (torch 2.4 / CUDA 12.4 / py3.11, SSH via /start.sh).
+# MuseTalk lives in an isolated Python 3.10 venv with PREBUILT mmcv wheels (no compilation).
+# Model weights are NOT baked in; they download into /workspace/models on the pod.
+FROM runpod/pytorch:2.4.0-py3.11-cuda12.4.1-devel-ubuntu22.04
 
 ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
-    AUTODUB_DATA_DIR=/data \
+    PIP_NO_CACHE_DIR=1 \
+    AUTODUB_DATA_DIR=/workspace/data \
     AUTODUB_MODELS_DIR=/workspace/models \
-    AUTODUB_MEDIA_ROOT=/data \
-    AUTODUB_INDEXTTS_MODEL_DIR=/workspace/models/indextts2 \
+    AUTODUB_MEDIA_ROOT=/workspace/data \
     AUTODUB_MUSETALK_DIR=/workspace/models/musetalk \
     AUTODUB_LATENTSYNC_DIR=/workspace/models/latentsync \
+    AUTODUB_INDEXTTS_MODEL_DIR=/workspace/models/indextts2 \
     AUTODUB_LIPSYNC=musetalk \
-    INDEXTTS_ROOT=/opt/index-tts \
     MUSETALK_ROOT=/opt/musetalk \
+    MUSETALK_DIR=/opt/musetalk \
+    MUSETALK_PYTHON=/opt/musetalk-venv/bin/python \
     HF_HOME=/workspace/models/hf \
     TORCH_HOME=/workspace/models/torch \
-    TRANSFORMERS_CACHE=/workspace/models/hf \
-    XDG_CACHE_HOME=/workspace/models/cache \
     PORT=7860
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        python3.11 python3.11-venv python3-pip python3.11-dev \
-        ffmpeg rubberband-cli libsndfile1 git curl ca-certificates \
-        build-essential libgl1 libglib2.0-0 \
-    && ln -sf /usr/bin/python3.11 /usr/bin/python \
-    && ln -sf /usr/bin/python3.11 /usr/bin/python3 \
+        ffmpeg rubberband-cli git wget curl libsndfile1 libgl1 libglib2.0-0 ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-# Confirm ffmpeg is present with Rubber Band support when the distro build provides it.
-RUN ffmpeg -hide_banner -filters | grep -i rubberband || echo "ffmpeg librubberband filter not listed; rubberband-cli is installed"
-
 WORKDIR /app
-
 COPY pyproject.toml README.md ./
 COPY src ./src
 COPY scripts ./scripts
 
-RUN python -m pip install --upgrade pip setuptools wheel \
-    && python -m pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu121 \
+# ---- main auto-dub environment (keeps the base image's CUDA torch) ----------
+RUN python -m pip install --upgrade pip "setuptools<81" wheel \
     && python -m pip install "av<17" \
     && python -m pip install ".[gpu]" \
-    && python -m pip install faster-whisper "av<17" opencv-python-headless || true
+    && python -m pip install "av<17" pyrubberband pyloudnorm gradio gdown huggingface_hub soundfile \
+    && (python -m pip install ".[whisperx]" || echo "whisperx optional install skipped") \
+    && python -m pip install "av<17" \
+    && (python -c "import pkg_resources" || python -m pip install "setuptools<81") \
+    && chmod +x /app/scripts/*.sh
 
-ARG INSTALL_INDEXTTS=false
-ARG INSTALL_MUSETALK=true
-RUN chmod +x /app/scripts/*.sh \
-    && if [ "$INSTALL_INDEXTTS" = "true" ]; then bash /app/scripts/install_indextts2.sh; fi \
-    && if [ "$INSTALL_MUSETALK" = "true" ]; then bash /app/scripts/install_musetalk.sh || echo "MuseTalk install deferred to first GPU boot"; fi
+RUN python3 -c "import autodub, faster_whisper, demucs, chatterbox, av; print('MAIN OK')"
 
-RUN mkdir -p /data /workspace/models /workspace/models/indextts2 /workspace/models/musetalk /workspace/models/latentsync /data/outputs /data/uploads \
-    && ln -sfn /workspace/models /models \
-    && chmod +x /app/scripts/runpod_start.sh
+# ---- MuseTalk (isolated py3.10 venv, prebuilt OpenMMLab wheels) --------------
+RUN python -m pip install uv \
+    && uv venv --python 3.10 /opt/musetalk-venv \
+    && uv pip install --python /opt/musetalk-venv/bin/python pip setuptools wheel \
+    && uv pip install --python /opt/musetalk-venv/bin/python \
+        torch==2.0.1 torchvision==0.15.2 torchaudio==2.0.2 --index-url https://download.pytorch.org/whl/cu118
 
-EXPOSE 7860
-VOLUME ["/data", "/workspace/models"]
+RUN git clone --depth 1 https://github.com/TMElyralab/MuseTalk.git /opt/musetalk \
+    && grep -v -E "^(tensorflow|tensorboard|gradio)" /opt/musetalk/requirements.txt > /tmp/mt_req.txt \
+    && uv pip install --python /opt/musetalk-venv/bin/python -r /tmp/mt_req.txt "numpy==1.23.5" gdown "huggingface_hub[cli]" \
+    && uv pip install --python /opt/musetalk-venv/bin/python mmengine \
+    && uv pip install --python /opt/musetalk-venv/bin/python "mmcv==2.0.1" \
+        --find-links https://download.openmmlab.com/mmcv/dist/cu118/torch2.0.0/index.html --only-binary mmcv \
+    && uv pip install --python /opt/musetalk-venv/bin/python "mmdet==3.1.0" "mmpose==1.1.0" \
+    && uv pip install --python /opt/musetalk-venv/bin/python "numpy==1.23.5" \
+    && rm -f /tmp/mt_req.txt
 
-CMD ["/app/scripts/runpod_start.sh"]
+# MuseTalk resolves ./models relative to its repo root -> shared weights on /workspace/models.
+RUN mkdir -p /workspace/models/musetalk /workspace/models/hf /workspace/models/torch /workspace/data \
+    && rm -rf /opt/musetalk/models \
+    && ln -s /workspace/models/musetalk /opt/musetalk/models \
+    && chmod -R a+rX /opt/musetalk /opt/musetalk-venv
+
+RUN cd /opt/musetalk && /opt/musetalk-venv/bin/python -c "import torch, mmcv, mmdet, mmpose, numpy; print('MUSETALK OK', torch.__version__, mmcv.__version__)" \
+    && cd /opt/musetalk && /opt/musetalk-venv/bin/python -c "import diffusers, transformers, omegaconf, cv2; from musetalk.utils.utils import load_all_model; print('MUSETALK IMPORTS OK')"
+
+EXPOSE 7860 22
+# Keep the base image CMD (/start.sh starts SSH); launch_pod.py deploys over SSH.
+CMD ["/start.sh"]
