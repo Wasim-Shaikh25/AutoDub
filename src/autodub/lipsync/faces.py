@@ -98,11 +98,9 @@ def select_speaking_face(
         return None
     scored.sort(key=lambda item: item[0], reverse=True)
     best_motion, best = scored[0]
-    if len(scored) > 1 and best_motion < min_motion:
+    if best_motion < min_motion:
+        # Skip silent/closed-mouth faces (narration, voiceover, inner monologue, reaction shots).
         return None
-    if best_motion < min_motion and len(scored) == 1:
-        # Single clear face in a dialogue window is treated as the speaker.
-        return best
     return best
 
 
