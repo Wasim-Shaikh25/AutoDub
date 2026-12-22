@@ -79,6 +79,7 @@ def browse(path: str = "", authorization: str | None = Header(default=None)) -> 
 async def create_job(
     authorization: str | None = Header(default=None),
     video: UploadFile | None = File(default=None),
+    subtitle: UploadFile | None = File(default=None),
     media_path: str | None = Form(default=None),
     source_lang: str = Form(default="ko"),
     target_lang: str = Form(default="en"),
@@ -100,6 +101,7 @@ async def create_job(
     fg_snr_db: float = Form(default=8.0),
     lipsync_batch_size: int = Form(default=16),
     min_face_px: int = Form(default=80),
+    use_subtitles: bool = Form(default=True),
 ) -> dict[str, Any]:
     _check_token(authorization)
     settings = get_settings()
@@ -126,6 +128,15 @@ async def create_job(
     else:
         raise HTTPException(status_code=400, detail="Upload a video or pick a media_path")
 
+    subtitle_path = ""
+    if subtitle is not None and subtitle.filename:
+        suffix = Path(subtitle.filename).suffix.lower()
+        if suffix not in {".srt", ".ass", ".ssa", ".vtt"}:
+            raise HTTPException(status_code=400, detail="Unsupported subtitle type")
+        dest = uploads / f"{os.urandom(6).hex()}_{Path(subtitle.filename).name}"
+        dest.write_bytes(await subtitle.read())
+        subtitle_path = str(dest)
+
     config = {
         "source_lang": source_lang,
         "target_lang": target_lang,
@@ -147,6 +158,8 @@ async def create_job(
         "fg_snr_db": fg_snr_db,
         "lipsync_batch_size": lipsync_batch_size,
         "min_face_px": min_face_px,
+        "use_subtitles": use_subtitles,
+        "subtitle_path": subtitle_path or None,
     }
     job = store.create(video_path, config, settings)
     return job.to_dict()

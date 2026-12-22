@@ -24,6 +24,7 @@ def test_web_ui_renders(tmp_data: Path):
     assert "Emotion" in res.text
     assert "MuseTalk" in res.text
     assert "Layer" in res.text
+    assert "subtitle" in res.text.lower()
     css = client.get("/static/styles.css")
     js = client.get("/static/app.js")
     assert css.status_code == 200

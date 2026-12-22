@@ -13,6 +13,7 @@ from autodub.config import Settings
 from autodub.models import LAYER_BACKGROUND_SPEECH, LAYER_FOREGROUND, DialogueSegment
 from autodub.stages.synthesize import load_fitted, load_sync_report
 from autodub.stages.transcribe import _write_srt, load_segments
+from autodub.subtitles.meta import load_subtitle_meta
 
 
 def run_assemble(
@@ -84,6 +85,9 @@ def run_assemble(
 
     report["loudness_lufs"] = target_lufs
     report["loudness_mode"] = settings.loudness_mode
+    subtitle_meta = load_subtitle_meta(work_dir)
+    report["subtitle_mode"] = subtitle_meta.get("subtitle_mode") or report.get("subtitle_mode") or "none"
+    report["subtitle_cue_count"] = int(subtitle_meta.get("cue_count") or report.get("subtitle_cue_count") or 0)
     report_path = output_dir / f"{stem}.sync_report.json"
     report_path.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
     mixed_out = output_dir / f"{stem}.dubbed.wav"

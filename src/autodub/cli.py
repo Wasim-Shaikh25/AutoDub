@@ -59,6 +59,8 @@ def dub(
     lipsync_batch_size: int = typer.Option(16, "--lipsync-batch-size"),
     half: bool = typer.Option(True, "--half/--no-half", help="FP16 MuseTalk/LatentSync inference"),
     min_face_px: int = typer.Option(80, "--min-face-px"),
+    subtitle: Optional[Path] = typer.Option(None, "--subtitle", exists=True, readable=True, help="Optional .srt/.ass/.vtt sidecar"),
+    subtitles: bool = typer.Option(True, "--subtitles/--no-subtitles", help="Auto-detect sidecar or embedded soft subtitles"),
     verbose: bool = typer.Option(False, "--verbose", "-v"),
 ) -> None:
     """Dub a single episode."""
@@ -87,6 +89,8 @@ def dub(
         lipsync_batch_size=lipsync_batch_size,
         lipsync_half=half,
         min_face_px=min_face_px,
+        subtitle_path=subtitle,
+        use_subtitles=subtitles,
     )
     output.mkdir(parents=True, exist_ok=True)
     with Progress(
@@ -134,6 +138,7 @@ def batch(
     min_face_px: int = typer.Option(80, "--min-face-px"),
     auto_stop_pod: bool = typer.Option(False, "--auto-stop-pod/--no-auto-stop-pod", help="Stop the RunPod pod when the batch finishes"),
     gpu_hourly_usd: float = typer.Option(0.39, "--gpu-hourly-usd"),
+    subtitles: bool = typer.Option(True, "--subtitles/--no-subtitles", help="Auto-match sidecar/embedded subtitles per episode"),
     verbose: bool = typer.Option(False, "--verbose", "-v"),
 ) -> None:
     """Dub every episode in a folder (season batch)."""
@@ -160,6 +165,7 @@ def batch(
         min_face_px=min_face_px,
         auto_stop_pod=auto_stop_pod,
         gpu_hourly_usd=gpu_hourly_usd,
+        use_subtitles=subtitles,
     )
     summary = run_batch(input_dir, out, settings, resume=resume, auto_stop_pod=auto_stop_pod)
     console.print(f"[green]Season complete:[/green] {summary['episodes']} episodes")

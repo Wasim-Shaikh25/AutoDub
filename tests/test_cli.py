@@ -29,6 +29,8 @@ def test_dub_help_lists_core_flags():
         "--preserve-bg-voca",
         "--fg-snr-db",
         "--min-face-px",
+        "--subtitle",
+        "--subtitles",
     ):
         assert flag in result.stdout
     assert "indextts2" in result.stdout
@@ -41,3 +43,4 @@ def test_batch_help_lists_cost_flags():
     assert "--lipsync" in result.stdout
     assert "--auto-stop-pod" in result.stdout
     assert "--lipsync-batch-s" in result.stdout
+    assert "--subtitles" in result.stdout

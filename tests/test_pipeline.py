@@ -18,6 +18,7 @@ def test_stub_pipeline_end_to_end(tmp_data: Path, synth_video: Path):
     assert Path(outputs["original_srt"]).exists()
     assert Path(outputs["dubbed_srt"]).read_text(encoding="utf-8").strip()
     assert report["segments"]
+    assert report.get("subtitle_mode") == "none"
     for seg in report["segments"]:
         assert "stretch_ratio" in seg
         assert "rewrite_count" in seg

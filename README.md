@@ -9,7 +9,7 @@ This is a **local / RunPod GPU** tool. It is meant to run on a machine with FFmp
 Seven checkpointed stages:
 
 1. **Extract & separate** — FFmpeg audio extract, Demucs `htdemucs` vocal / BGM split
-2. **Transcribe & diarize** — WhisperX `large-v3-turbo` + wav2vec2 alignment; pyannote speakers when `HF_TOKEN` is set; otherwise faster-whisper. Word timestamps split ASR segments on internal pauses longer than 1.0 s. Each segment is classified as `foreground`, `background_speech`, or `ambient_bed`.
+2. **Transcribe & diarize** — WhisperX `large-v3-turbo` + wav2vec2 alignment; pyannote speakers when `HF_TOKEN` is set; otherwise faster-whisper. Word timestamps split ASR segments on internal pauses longer than 1.0 s. Each segment is classified as `foreground`, `background_speech`, or `ambient_bed`. Soft subtitles (explicit `--subtitle`, sidecar, or embedded text tracks) are cleaned and snapped onto those vocal windows. Target-language cues skip the translator; source-language cues replace ASR text.
 3. **Speaker references** — 6–12 s clean vocal clips per speaker, plus an optional season voice bank and a secondary reference for Layer 2 voices
 4. **Translate** — timing-aware OpenAI-compatible LLM, or offline NLLB-200. Lines are budgeted at ~2.3–2.7 English words/sec. The LLM also tags `emotion` and `emotion_intensity`.
 5. **Synthesize & sync** — per-line IndexTTS2 or Chatterbox cloning. If TTS is outside the ±8% polish band, the line is rewritten shorter or fuller (default 3 attempts) and the candidate closest to natural duration is kept. Rubber Band / FFmpeg stretch is only a final polish, hard-capped at `0.92x–1.08x`.
@@ -65,6 +65,7 @@ autodub dub episode.mp4 \
   --sync-mode natural \
   --tts chatterbox --translator llm \
   --lipsync musetalk \
+  --subtitle episode.en.srt \
   --resume --output ./outputs/ep01
 
 # Audio-only / CPU debug
@@ -77,7 +78,7 @@ autodub batch ./season --out ./season_dubbed --sync-mode natural --translator nl
 autodub serve --host 0.0.0.0 --port 7860
 ```
 
-Open `http://127.0.0.1:7860`. The UI shows the job queue, stage progress, a dialogue timing audit (layer, rewrite text, dB, speed), in-browser preview, and downloads.
+Open `http://127.0.0.1:7860`. The UI shows the job queue, stage progress, a dialogue timing audit (layer, rewrite text, dB, speed), subtitle mode, in-browser preview, and downloads. Pass `--no-subtitles` to force Whisper-only ASR.
 
 ## GPU memory
 

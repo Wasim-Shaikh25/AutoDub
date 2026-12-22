@@ -27,6 +27,10 @@
         <span>MP4, MKV, MOV, WEBM</span>
       </label>
       <p class="muted" id="picked">No file selected</p>
+      <label>Optional subtitle file (.srt, .ass, .vtt)
+        <input type="file" id="subtitle" accept=".srt,.ass,.ssa,.vtt" />
+      </label>
+      <p class="muted">If omitted, AutoDub looks for sidecar files and embedded soft subtitle tracks.</p>
 
       <h3>Mounted volume</h3>
       <div class="browse-bar">
@@ -134,6 +138,10 @@
           Keep Layer 3 ambient crowd bed and dub intelligible background speech at original quiet intensity
         </label>
         <label class="check">
+          <input name="use_subtitles" type="checkbox" value="true" checked />
+          Auto-detect sidecar or embedded soft subtitles
+        </label>
+        <label class="check">
           <input name="use_line_emotion_ref" type="checkbox" value="true" />
           Use each line's original vocal as emotion / prosody reference
         </label>
@@ -148,6 +156,7 @@
 
     <section class="panel wide" id="audit-panel" hidden>
       <h2>Dialogue timing audit</h2>
+      <p class="muted" id="job-summary"></p>
       <div class="table-wrap">
         <table id="audit">
           <thead>

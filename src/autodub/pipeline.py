@@ -65,7 +65,7 @@ class DubPipeline:
 
         stages = [
             (1, lambda: run_extract(video, work_dir, self.settings)),
-            (2, lambda: {"segments": [s.to_dict() for s in run_transcribe(work_dir, self.settings, self.settings.source_lang)]}),
+            (2, lambda: {"segments": [s.to_dict() for s in run_transcribe(work_dir, self.settings, self.settings.source_lang, video=video)]}),
             (3, lambda: {"refs": run_speaker_refs(work_dir, self.settings, voice_bank_dir)}),
             (4, lambda: {"translated": [s.to_dict() for s in run_translate(work_dir, self.settings)]}),
             (5, lambda: {"sync": run_synthesize(work_dir, self.settings, media_duration=_duration(artifacts, video))}),

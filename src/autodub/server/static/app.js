@@ -95,6 +95,10 @@ async function startJob(event) {
     alert("Upload a video or pick one from the mounted volume.");
     return;
   }
+  const subtitle = $("subtitle");
+  if (subtitle && subtitle.files && subtitle.files[0]) data.set("subtitle", subtitle.files[0]);
+  const useSubtitles = document.querySelector('input[name="use_subtitles"]');
+  data.set("use_subtitles", useSubtitles && useSubtitles.checked ? "true" : "false");
   const job = await api("/api/jobs", { method: "POST", body: data });
   state.activeJob = job.id;
   await refreshJobs();
@@ -154,6 +158,8 @@ async function openJob(jobId) {
   state.activeJob = jobId;
   if (job.status !== "completed") return;
   $("audit-panel").hidden = false;
+  const report = job.sync_report || {};
+  $("job-summary").textContent = `Subtitles: ${report.subtitle_mode || "none"} · ${report.subtitle_cue_count || 0} cues`;
   const tbody = $("audit").querySelector("tbody");
   tbody.innerHTML = "";
   const segments = (job.sync_report && job.sync_report.segments) || [];

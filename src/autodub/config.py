@@ -90,6 +90,8 @@ class Settings(BaseSettings):
     lipsync_blend_frames: int = 4
     gpu_hourly_usd: float = 0.39
     auto_stop_pod: bool = False
+    use_subtitles: bool = True
+    subtitle_path: Path | None = None
 
     host: str = "0.0.0.0"
     port: int = 7860

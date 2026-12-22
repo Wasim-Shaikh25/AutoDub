@@ -14,13 +14,21 @@ from autodub.config import Settings
 from autodub.device import compute_type_for, resolve_device
 from autodub.languages import whisper_code
 from autodub.models import DialogueSegment
+from autodub.subtitles.align import snap_cues_to_vocals
+from autodub.subtitles.discover import discover_subtitles
+from autodub.subtitles.meta import save_subtitle_meta
 from autodub.sync.pauses import split_on_internal_pauses
 from autodub.vram import unload
 
 logger = logging.getLogger(__name__)
 
 
-def run_transcribe(work_dir: Path, settings: Settings, source_lang: str) -> list[DialogueSegment]:
+def run_transcribe(
+    work_dir: Path,
+    settings: Settings,
+    source_lang: str,
+    video: Path | None = None,
+) -> list[DialogueSegment]:
     vocals = Path(work_dir / "stage1" / "vocals.wav")
     stage_dir = work_dir / "stage2"
     stage_dir.mkdir(parents=True, exist_ok=True)
@@ -40,10 +48,59 @@ def run_transcribe(work_dir: Path, settings: Settings, source_lang: str) -> list
         asr_max_no_speech=settings.asr_max_no_speech,
     )
 
+    discovery_meta = {"subtitle_mode": "none", "cue_count": 0}
+    video_path = Path(video) if video else _guess_video(work_dir)
+    if video_path and settings.use_subtitles:
+        discovery = discover_subtitles(
+            video_path,
+            source_lang=settings.source_lang or source_lang,
+            target_lang=settings.target_lang,
+            explicit=settings.subtitle_path,
+            work_dir=stage_dir,
+            enabled=True,
+        )
+        discovery_meta = discovery.to_dict()
+        if discovery.usable:
+            segments = snap_cues_to_vocals(discovery, segments)
+            segments = classify_vocal_layers(
+                segments,
+                vocals,
+                fg_snr_db=settings.fg_snr_db,
+                bg_speech_snr_db=settings.bg_speech_snr_db,
+                asr_min_logprob=settings.asr_min_logprob,
+                asr_max_no_speech=settings.asr_max_no_speech,
+            )
+            # Target-language cues already carry the human translation.
+            if discovery.is_target:
+                for seg in segments:
+                    if seg.is_dubbed and not seg.translated:
+                        seg.translated = seg.text
+            discovery_meta["cue_count"] = len(discovery.cues)
+            logger.info(
+                "Using %s subtitles (%s cues) from %s",
+                discovery.mode,
+                discovery_meta["cue_count"],
+                discovery.path,
+            )
+    save_subtitle_meta(work_dir, discovery_meta)
+
     payload = [s.to_dict() for s in segments]
     (stage_dir / "segments.json").write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
     _write_srt(segments, stage_dir / "original.srt", field="text")
     return segments
+
+
+def _guess_video(work_dir: Path) -> Path | None:
+    ckpt = Path(work_dir) / "checkpoint.json"
+    if ckpt.exists():
+        try:
+            data = json.loads(ckpt.read_text(encoding="utf-8"))
+            video = data.get("video")
+            if video and Path(video).exists():
+                return Path(video)
+        except Exception:
+            return None
+    return None
 
 
 def load_segments(work_dir: Path) -> list[DialogueSegment]:
@@ -62,7 +119,9 @@ def _stub_transcribe(vocals: Path) -> list[DialogueSegment]:
     for i in range(0, len(mono), hop):
         frame = mono[i : i + hop]
         energies.append(float(np.sqrt(np.mean(np.square(frame)))) if frame.size else 0.0)
-    threshold = max(0.02, float(np.median(energies) * 3 if energies else 0.02))
+    # Median*3 fails when speech occupies most of the clip; use a silence floor.
+    floor = float(np.percentile(energies, 15)) if energies else 0.0
+    threshold = max(0.02, floor * 4.0)
     voiced = [e > threshold for e in energies]
     segments: list[DialogueSegment] = []
     start_idx = None

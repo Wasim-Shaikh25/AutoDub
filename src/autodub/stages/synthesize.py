@@ -15,6 +15,7 @@ from autodub.config import Settings
 from autodub.models import DialogueSegment
 from autodub.stages.speakers import line_emotion_ref, load_refs
 from autodub.stages.translate import load_translated
+from autodub.subtitles.meta import load_subtitle_meta
 from autodub.sync.engine import (
     SyncConfig,
     TimedClip,
@@ -147,7 +148,9 @@ def run_synthesize(
                     text,
                 )
             chosen = pick_closest(candidates, seg.duration)
-            shutil.copy2(chosen.path, raw_path)
+            chosen_path = Path(chosen.path)
+            if chosen_path.resolve() != raw_path.resolve():
+                shutil.copy2(chosen_path, raw_path)
             text = chosen.text
             tts_dur = chosen.duration
             clip = TimedClip(seg.id, seg.speaker, seg.start, seg.end, tts_dur, chosen.attempt, seg.layer)
@@ -207,10 +210,13 @@ def run_synthesize(
         report_segments.append(decision.to_dict())
 
     ambient = [s.to_dict() for s in all_segments if s.is_ambient_bed]
+    subtitle_meta = load_subtitle_meta(work_dir)
     report = {
         "sync_mode": config.mode,
         "tts": settings.tts,
         "max_stretch_pct": config.max_stretch_pct,
+        "subtitle_mode": subtitle_meta.get("subtitle_mode") or "none",
+        "subtitle_cue_count": int(subtitle_meta.get("cue_count") or 0),
         "segments": report_segments,
         "ambient_bed": ambient,
         "translations": {s.id: s.translated for s in all_segments},

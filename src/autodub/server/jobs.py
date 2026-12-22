@@ -120,6 +120,8 @@ class JobStore:
                     "lipsync_half",
                     "min_face_px",
                     "loudness_mode",
+                    "use_subtitles",
+                    "subtitle_path",
                 )
                 if k in cfg and cfg[k] is not None
             }

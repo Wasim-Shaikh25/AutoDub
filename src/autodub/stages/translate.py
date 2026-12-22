@@ -8,7 +8,9 @@ from pathlib import Path
 
 from autodub.config import Settings
 from autodub.models import DialogueSegment
+from autodub.emotion import infer_emotion_offline
 from autodub.stages.transcribe import _write_srt, load_segments
+from autodub.subtitles.meta import load_subtitle_meta
 from autodub.translate.base import Translator
 from autodub.translate.factory import build_translator
 
@@ -21,7 +23,16 @@ def run_translate(
     translator: Translator | None = None,
 ) -> list[DialogueSegment]:
     segments = load_segments(work_dir)
-    translator = translator or build_translator(settings)
+    meta = load_subtitle_meta(work_dir)
+    target_subs = str(meta.get("subtitle_mode") or "none") in {"external_target", "embedded_target"}
+    needs_translator = any(
+        seg.is_dubbed and not (target_subs and (seg.translated or "").strip())
+        for seg in segments
+    )
+    if needs_translator:
+        translator = translator or build_translator(settings)
+    else:
+        translator = None
     stage_dir = work_dir / "stage4"
     stage_dir.mkdir(parents=True, exist_ok=True)
 
@@ -33,6 +44,15 @@ def run_translate(
                 updated.translated = ""
                 translated.append(updated)
                 logger.info("Skipping ambient bed %s (layer=%s)", seg.id, seg.layer)
+                continue
+            if target_subs and (seg.translated or "").strip():
+                updated = DialogueSegment.from_dict(seg.to_dict())
+                updated.translated = seg.translated
+                tag = infer_emotion_offline(updated.translated)
+                updated.emotion = tag.emotion
+                updated.emotion_intensity = tag.intensity
+                translated.append(updated)
+                logger.info("Using target subtitle for %s: %s", seg.id, updated.translated)
                 continue
             result = translator.translate_line(
                 seg.text,
@@ -54,7 +74,8 @@ def run_translate(
                 updated.translated,
             )
     finally:
-        translator.unload()
+        if translator is not None:
+            translator.unload()
 
     payload = [s.to_dict() for s in translated]
     (stage_dir / "translated.json").write_text(
