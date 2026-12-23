@@ -8,6 +8,11 @@ from pathlib import Path
 
 import numpy as np
 
+from autodub.asr.cuda_runtime import (
+    describe_cuda_asr_libs,
+    is_cuda_shared_library_error,
+    prepare_asr_cuda_runtime,
+)
 from autodub.asr.hallucination import filter_hallucinated_segments, is_hallucinated_segment
 from autodub.audio.align import align_segments_to_vocals, save_alignment_meta, speech_windows_for_bleed
 from autodub.audio.diarize import assign_speakers
@@ -280,16 +285,38 @@ def _stub_transcribe(vocals: Path) -> list[DialogueSegment]:
 def _whisper_transcribe(vocals: Path, settings: Settings, source_lang: str) -> list[DialogueSegment]:
     device = resolve_device(settings.device)
     language = whisper_code(source_lang)
+    prepare_asr_cuda_runtime()
     try:
         return _whisperx_transcribe(vocals, settings, device, language)
     except Exception as exc:
-        logger.warning("WhisperX unavailable or failed (%s); trying faster-whisper", exc)
-        return _faster_whisper_transcribe(vocals, settings, device, language)
+        if is_cuda_shared_library_error(exc):
+            logger.warning(
+                "WhisperX CUDA/cuDNN library load failed (%s); %s. "
+                "Retrying faster-whisper after NVIDIA library preload",
+                exc,
+                describe_cuda_asr_libs(),
+            )
+            prepare_asr_cuda_runtime(force=True)
+        else:
+            logger.warning("WhisperX unavailable or failed (%s); trying faster-whisper", exc)
+        try:
+            return _faster_whisper_transcribe(vocals, settings, device, language)
+        except Exception as fallback_exc:
+            if is_cuda_shared_library_error(fallback_exc):
+                logger.error(
+                    "faster-whisper could not load CUDA/cuDNN libraries (%s); %s. "
+                    "This stack needs ctranslate2>=4.5 with cuDNN 9 "
+                    "(libcudnn_ops.so.9) and libcublas.so.12 on the loader path.",
+                    fallback_exc,
+                    describe_cuda_asr_libs(),
+                )
+            raise
 
 
 def _whisperx_transcribe(
     vocals: Path, settings: Settings, device: str, language: str
 ) -> list[DialogueSegment]:
+    prepare_asr_cuda_runtime()
     import whisperx
 
     compute_type = compute_type_for(device)
@@ -320,11 +347,23 @@ def _whisperx_transcribe(
 def _faster_whisper_transcribe(
     vocals: Path, settings: Settings, device: str, language: str
 ) -> list[DialogueSegment]:
+    prepare_asr_cuda_runtime()
     from faster_whisper import WhisperModel
 
     model_name = settings.whisper_model.replace("large-v3-turbo", "large-v3")
     logger.info("Loading faster-whisper %s on %s", model_name, device)
-    model = WhisperModel(model_name, device=device, compute_type=compute_type_for(device))
+    try:
+        model = WhisperModel(model_name, device=device, compute_type=compute_type_for(device))
+    except Exception as exc:
+        if device == "cuda" and is_cuda_shared_library_error(exc):
+            logger.warning(
+                "faster-whisper CUDA load failed (%s); retrying after NVIDIA library preload",
+                exc,
+            )
+            prepare_asr_cuda_runtime(force=True)
+            model = WhisperModel(model_name, device=device, compute_type=compute_type_for(device))
+        else:
+            raise
     raw_segments, _info = model.transcribe(
         str(vocals),
         language=language,

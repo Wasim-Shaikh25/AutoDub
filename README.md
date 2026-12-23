@@ -41,12 +41,15 @@ System packages: `ffmpeg`, `rubberband-cli`, `libsndfile1`.
 python -m venv .venv
 source .venv/bin/activate
 pip install -e ".[dev]"
-# Production GPU stack (CUDA 12.1 wheels recommended):
-pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu121
+# Production GPU stack (CUDA 12.4 wheels; CTranslate2 4.5+ needs cuDNN 9):
+pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu124
 pip install -e ".[gpu]"
 pip install "av<17"
 # Optional WhisperX:
 pip install -e ".[whisperx]"
+# PyTorch 2.6 defaults torch.load to weights_only=True; WhisperX / pyannote
+# checkpoints still need the legacy loader:
+export TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD=1
 # Optional IndexTTS2:
 bash scripts/install_indextts2.sh
 # MuseTalk (GPU lip-sync default):
@@ -125,6 +128,7 @@ Tests cover rewrite-first sync, 3-layer gating and mix, loudness matching, TTS s
 | Variable | Purpose |
 | --- | --- |
 | `AUTODUB_DEVICE` | `auto` / `cuda` / `cpu` |
+| `TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD` | `1` so PyTorch 2.6 can load WhisperX / pyannote checkpoints |
 | `AUTODUB_DATA_DIR` | Jobs, uploads, work dirs |
 | `AUTODUB_MODELS_DIR` | Model cache root (`/workspace/models` on RunPod) |
 | `AUTODUB_MEDIA_ROOT` | Folder the Web UI can browse |

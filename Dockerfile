@@ -25,7 +25,12 @@ ENV DEBIAN_FRONTEND=noninteractive \
     MUSETALK_PYTHON=/opt/musetalk-venv/bin/python \
     HF_HOME=/workspace/models/hf \
     TORCH_HOME=/workspace/models/torch \
+    TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD=1 \
     PORT=7860
+
+# torch 2.6+cu124 ships pip NVIDIA wheels under dist-packages. CTranslate2 4.5+
+# needs those cuDNN 9 / cuBLAS 12 .so files on the loader path.
+ENV LD_LIBRARY_PATH="/usr/local/lib/python3.11/dist-packages/nvidia/cudnn/lib:/usr/local/lib/python3.11/dist-packages/nvidia/cublas/lib:/usr/local/lib/python3.11/dist-packages/nvidia/cuda_runtime/lib:${LD_LIBRARY_PATH}"
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
         ffmpeg rubberband-cli git wget curl libsndfile1 libgl1 libglib2.0-0 ca-certificates \
@@ -49,7 +54,7 @@ RUN python -m pip install --upgrade pip "setuptools<81" wheel \
         "diffusers==0.29.0" \
         "chatterbox-tts==0.1.7" \
         "faster-whisper==1.1.0" \
-        "ctranslate2==4.4.0" \
+        "ctranslate2>=4.5.0,<5" \
         "demucs>=4.0" \
         "sentencepiece>=0.2" \
         "accelerate>=0.30" \
@@ -61,12 +66,30 @@ RUN python -m pip install --upgrade pip "setuptools<81" wheel \
     && python -m pip install "bitsandbytes>=0.43" "accelerate>=0.30" \
     && python -m pip install "av<17" pyrubberband pyloudnorm gradio gdown huggingface_hub soundfile \
     && python -m pip install "whisperx==3.3.1" --no-deps \
-    && python -m pip install "faster-whisper==1.1.0" "ctranslate2==4.4.0" "nltk>=3.8" "pandas>=2.0" "matplotlib>=3.7" "pyannote.audio==3.3.2" \
+    && python -m pip install "faster-whisper==1.1.0" "ctranslate2>=4.5.0,<5" "nltk>=3.8" "pandas>=2.0" "matplotlib>=3.7" "pyannote.audio==3.3.2" \
     && python -m pip install "av<17" "numpy>=1.26,<2.0" \
     && python -m pip install \
         torch==2.6.0 torchaudio==2.6.0 torchvision==0.21.0 \
         --index-url https://download.pytorch.org/whl/cu124 \
-    && (python -c "import pkg_resources" || python -m pip install "setuptools<81")
+    && (python -c "import pkg_resources" || python -m pip install "setuptools<81") \
+    && python - <<'PY'
+import sysconfig
+from pathlib import Path
+
+purelib = Path(sysconfig.get_paths()["purelib"])
+cudnn = purelib / "nvidia" / "cudnn" / "lib"
+cublas = purelib / "nvidia" / "cublas" / "lib"
+cudart = purelib / "nvidia" / "cuda_runtime" / "lib"
+assert cudnn.is_dir(), f"missing {cudnn}"
+assert cublas.is_dir(), f"missing {cublas}"
+assert any(cudnn.glob("libcudnn_ops.so.9*")), f"cuDNN 9 ops library missing in {cudnn}"
+assert any(cublas.glob("libcublas.so.12*")), f"cuBLAS 12 missing in {cublas}"
+conf = Path("/etc/ld.so.conf.d/autodub-nvidia.conf")
+lines = [str(path) for path in (cudnn, cublas, cudart) if path.is_dir()]
+conf.write_text("\n".join(lines) + "\n", encoding="utf-8")
+print("NVIDIA LIBS", purelib, *lines)
+PY
+    && ldconfig
 
 COPY src ./src
 COPY scripts ./scripts
@@ -74,6 +97,11 @@ RUN python -m pip install . --no-deps \
     && chmod +x /app/scripts/*.sh
 
 RUN python3 - <<'PY'
+import os
+from pathlib import Path
+
+import ctranslate2
+import faster_whisper
 import numpy
 import torch
 import transformers
@@ -84,8 +112,27 @@ from chatterbox.tts_turbo import ChatterboxTurboTTS
 assert torch.__version__.startswith("2.6."), torch.__version__
 assert numpy.__version__.startswith("1."), numpy.__version__
 assert transformers.__version__.startswith("5.2."), transformers.__version__
+ct2 = tuple(int(part) for part in ctranslate2.__version__.split(".")[:2])
+assert ct2 >= (4, 5), ctranslate2.__version__
+assert os.environ.get("TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD") in {"1", "true", "yes", "y"}
+cudnn = Path("/usr/local/lib/python3.11/dist-packages/nvidia/cudnn/lib")
+cublas = Path("/usr/local/lib/python3.11/dist-packages/nvidia/cublas/lib")
+assert any(cudnn.glob("libcudnn_ops.so.9*")), cudnn
+assert any(cublas.glob("libcublas.so.12*")), cublas
+assert "nvidia/cudnn/lib" in os.environ.get("LD_LIBRARY_PATH", "")
 assert ChatterboxTurboTTS is not None
-print("MAIN OK", torch.__version__, numpy.__version__, transformers.__version__, "chatterbox", "whisperx", "turbo")
+assert faster_whisper is not None
+print(
+    "MAIN OK",
+    torch.__version__,
+    numpy.__version__,
+    transformers.__version__,
+    "ctranslate2",
+    ctranslate2.__version__,
+    "chatterbox",
+    "whisperx",
+    "turbo",
+)
 PY
 
 # ---- MuseTalk (isolated py3.10 venv, prebuilt OpenMMLab wheels) --------------

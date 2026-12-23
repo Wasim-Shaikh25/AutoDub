@@ -36,6 +36,9 @@ jobs:
       - name: Run pytest
         run: python -m pytest -q
 
+      - name: ASR CUDA / packaging smoke
+        run: python -m pytest -q tests/test_asr_cuda_runtime.py tests/test_packaging.py
+
   build:
     needs: test
     if: github.event_name != 'pull_request'
