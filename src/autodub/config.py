@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Optional
 
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -40,7 +40,9 @@ class Settings(BaseSettings):
     translator: TranslatorName = "nllb"
     lipsync: LipSyncName = "none"
     one_shot_llm: bool = False
-    llm_verify: bool = False
+    # None / "auto" = verify automatically when target-language subtitles are missing.
+    # True = always verify. False = explicit --no-llm-verify opt-out.
+    llm_verify: Optional[bool] = None
     audio_only: bool = False
     verify_tts_intelligibility: VerifyTtsMode = "suspect"
 
@@ -137,6 +139,11 @@ class Settings(BaseSettings):
     def _coerce_tts(cls, value: object) -> str:
         return normalize_tts_name(value)
 
+    @field_validator("llm_verify", mode="before")
+    @classmethod
+    def _coerce_llm_verify(cls, value: object) -> bool | None:
+        return coerce_llm_verify(value)
+
     @field_validator("verify_tts_intelligibility", mode="before")
     @classmethod
     def _coerce_verify_tts(cls, value: object) -> str:
@@ -192,6 +199,22 @@ class Settings(BaseSettings):
         return bool(self.preserve_ambient_bed and self.preserve_bg_vocals)
 
 
+def coerce_llm_verify(value: object) -> bool | None:
+    """Accept bool JSON/CLI flags plus auto/true/false strings from Web and env."""
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        return value
+    text = str(value).strip().lower()
+    if text in {"", "auto", "none", "default"}:
+        return None
+    if text in {"true", "1", "yes", "on", "always"}:
+        return True
+    if text in {"false", "0", "no", "off"}:
+        return False
+    raise ValueError("llm_verify must be auto | true | false")
+
+
 def normalize_tts_name(value: object) -> str:
     text = str(value or "chatterbox").strip().lower().replace("_", "-")
     aliases = {
@@ -210,6 +233,8 @@ def apply_settings_overrides(settings: Settings, overrides: dict[str, object]) -
         return settings
     if "tts" in cleaned:
         cleaned["tts"] = normalize_tts_name(cleaned["tts"])
+    if "llm_verify" in cleaned:
+        cleaned["llm_verify"] = coerce_llm_verify(cleaned["llm_verify"])
     if "verify_tts_intelligibility" in cleaned:
         cleaned["verify_tts_intelligibility"] = Settings._coerce_verify_tts(cleaned["verify_tts_intelligibility"])
     if "tts_workers" in cleaned:

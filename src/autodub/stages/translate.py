@@ -15,7 +15,7 @@ from autodub.stages.transcribe import _write_srt, load_segments
 from autodub.subtitles.meta import load_subtitle_meta
 from autodub.translate.base import Translator, condense_to_window
 from autodub.translate.factory import build_llm_verifier, build_translator
-from autodub.translate.llm_budget import apply_llm_vram_guard
+from autodub.translate.llm_budget import apply_llm_vram_guard, local_llm_allowed
 from autodub.translate.result import TranslationResult
 from autodub.translate.verify import is_suspicious_translation, verify_translation_line
 from autodub.vram import release_cuda_memory
@@ -29,10 +29,12 @@ def run_translate(
     translator: Translator | None = None,
     llm_verifier: Translator | None = None,
 ) -> list[DialogueSegment]:
+    requested_verify = settings.llm_verify
     apply_llm_vram_guard(settings)
     segments = load_segments(work_dir)
     meta = load_subtitle_meta(work_dir)
     target_subs = str(meta.get("subtitle_mode") or "none") in {"external_target", "embedded_target"}
+    _resolve_stage4_llm_verify(settings, target_subs=target_subs, requested_verify=requested_verify)
     needs_translator = any(
         seg.is_dubbed
         and not (
@@ -173,7 +175,7 @@ def _verify_suspicious_translations(
     faults: list[dict],
 ) -> list[DialogueSegment]:
     """Optional Stage 4 LLM pass: NLLB/subtitles write, the LLM only repairs bad lines."""
-    if not settings.llm_verify:
+    if settings.llm_verify is not True:
         if llm_verifier is not None:
             llm_verifier.unload()
         return segments
@@ -253,6 +255,62 @@ def _verify_suspicious_translations(
         release_cuda_memory("after Stage 4 LLM verify")
         _ = owned
     return segments
+
+
+def _resolve_stage4_llm_verify(
+    settings: Settings,
+    *,
+    target_subs: bool,
+    requested_verify: bool | None,
+) -> None:
+    """Either verified target subtitles or LLM verify/one-shot is mandatory by default.
+
+    ``requested_verify is None`` means auto: enable verification when target-language
+    subtitles are missing, unless one-shot LLM already wrote the lines.
+    Explicit True always verifies (when VRAM allows). Explicit False opts out.
+    """
+    stub = settings.backend == "stub" or settings.translator == "stub"
+    one_shot = bool(settings.one_shot_llm or settings.translator == "llm")
+    if one_shot:
+        if requested_verify is True:
+            logger.info("Stage 4 one-shot LLM is active; skipping a second LLM verify pass")
+        settings.llm_verify = False
+        return
+
+    if requested_verify is False:
+        settings.llm_verify = False
+        logger.info("Stage 4 LLM verification opted out (--no-llm-verify)")
+        return
+
+    if stub and requested_verify is not True:
+        settings.llm_verify = False
+        return
+
+    auto = requested_verify is None
+    if auto and target_subs:
+        settings.llm_verify = False
+        logger.info("Verified target-language subtitles are present; Stage 4 LLM verification stays off")
+        return
+
+    if auto and not target_subs:
+        settings.llm_verify = True
+        logger.info("Target-language subtitles are missing; enabling Stage 4 LLM verification after NLLB")
+    elif requested_verify is True:
+        settings.llm_verify = True
+
+    if settings.llm_verify is not True:
+        return
+
+    apply_llm_vram_guard(settings)
+    if settings.llm_verify is True:
+        return
+    if auto and not target_subs:
+        _allowed, reason = local_llm_allowed(settings)
+        logger.warning(
+            "Target-language subtitles are missing and VRAM is too small for local LLM verification (%s). "
+            "Falling back to NLLB.",
+            reason or "local 4-bit LLM is not safe on this host",
+        )
 
 
 def _repair_is_worse(original: str, repaired: str, seg: DialogueSegment) -> bool:

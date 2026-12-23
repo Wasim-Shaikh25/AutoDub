@@ -52,7 +52,7 @@ def build_llm_verifier(settings: Settings) -> Translator | None:
     if settings.backend == "stub" or settings.translator == "stub":
         return None
     apply_llm_vram_guard(settings)
-    if not settings.llm_verify:
+    if settings.llm_verify is not True:
         return None
     if remote_llm_configured(settings):
         return LLMTranslator(
