@@ -84,7 +84,6 @@ def dub(
     chunk: Optional[str] = typer.Option(None, "--chunk", help="Process only chunk i/N after a shared voice bank is prepared"),
     tts_workers: str = typer.Option("auto", "--tts-workers", help="Stage 5 TTS workers: auto or integer >= 1"),
     lipsync_workers: str = typer.Option("auto", "--lipsync-workers", help="Stage 7 lip-sync workers: auto or integer >= 1"),
-    gpus: str = typer.Option("auto", "--gpus", help="CUDA devices: auto, all, or comma-separated indices such as 0,1"),
     retry_attempts: int = typer.Option(3, "--retry-attempts", help="Bounded retries for transient stage/FFmpeg/GPU errors"),
     verbose: bool = typer.Option(False, "--verbose", "-v"),
 ) -> None:
@@ -124,7 +123,6 @@ def dub(
         chunk_workers=workers,
         tts_workers=tts_workers,
         lipsync_workers=lipsync_workers,
-        gpus=gpus,
         retry_attempts=retry_attempts,
     )
     output.mkdir(parents=True, exist_ok=True)
@@ -198,7 +196,6 @@ def batch(
     max_rewrite_attempts: int = typer.Option(1, "--max-rewrite-attempts"),
     tts_workers: str = typer.Option("auto", "--tts-workers", help="Stage 5 TTS workers: auto or integer >= 1"),
     lipsync_workers: str = typer.Option("auto", "--lipsync-workers", help="Stage 7 lip-sync workers: auto or integer >= 1"),
-    gpus: str = typer.Option("auto", "--gpus", help="CUDA devices: auto, all, or comma-separated indices such as 0,1"),
     preserve_bg_vocals: bool = typer.Option(True, "--preserve-bg-vocals/--no-preserve-bg-vocals"),
     fg_snr_db: float = typer.Option(8.0, "--fg-snr-db"),
     lipsync_batch_size: int = typer.Option(16, "--lipsync-batch-size"),
@@ -229,7 +226,6 @@ def batch(
         max_rewrite_attempts=max_rewrite_attempts,
         tts_workers=tts_workers,
         lipsync_workers=lipsync_workers,
-        gpus=gpus,
         preserve_bg_vocals=preserve_bg_vocals,
         fg_snr_db=fg_snr_db,
         lipsync_batch_size=lipsync_batch_size,
@@ -275,12 +271,11 @@ def prepare_voice_bank_cmd(
     target_lang: str = typer.Option("en", "--target-lang"),
     backend: str = typer.Option("auto", "--backend"),
     device: str = typer.Option("auto", "--device"),
-    gpus: str = typer.Option("auto", "--gpus", help="CUDA devices: auto, all, or comma-separated indices such as 0,1"),
     verbose: bool = typer.Option(False, "--verbose", "-v"),
 ) -> None:
     """Extract a shared speaker voice bank once before parallel chunk workers run."""
     _setup_logging(verbose)
-    settings = get_settings(source_lang=source_lang, target_lang=target_lang, backend=backend, device=device, gpus=gpus)
+    settings = get_settings(source_lang=source_lang, target_lang=target_lang, backend=backend, device=device)
     payload = prepare_shared_voice_bank(video, output, settings, voice_bank_dir=output / "voice_bank")
     console.print(payload)
 

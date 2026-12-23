@@ -1,4 +1,4 @@
-"""Spawn-based Stage 5 TTS worker pool with per-GPU model copies and OOM fallback."""
+"""Spawn-based Stage 5 TTS worker pool with single-GPU model copies and OOM fallback."""
 
 from __future__ import annotations
 
@@ -17,8 +17,9 @@ from autodub.gpu import (
     is_cuda_oom,
     log_worker_plan,
     plan_tts_workers,
+    primary_gpu,
+    probe_gpus,
     step_down_workers,
-    visible_gpus,
 )
 from autodub.tts.base import TTSBackend
 from autodub.tts.factory import build_tts
@@ -140,19 +141,19 @@ def synthesize_jobs_parallel(
     collected: dict[str, dict[str, Any]] = {}
     current_workers = min(workers, len(remaining))
     last_error = ""
-    gpus = visible_gpus(spec=getattr(settings, "gpus", "auto")) if (settings.device or "auto") != "cpu" else []
+    gpus = probe_gpus() if (settings.device or "auto") != "cpu" else []
+    gpu = primary_gpu(gpus)
     plan = plan_tts_workers(
         gpus,
         backend="stub" if settings.backend == "stub" else settings.tts,
         device="cpu" if (settings.device or "auto") == "cpu" else "cuda",
         pending=len(remaining),
-        gpu_spec=getattr(settings, "gpus", "auto"),
     )
     log_worker_plan(plan, stage="Stage 5 TTS pool")
     logger.info(
-        "Stage 5 TTS pool starting with %s workers across GPU(s) %s",
+        "Stage 5 TTS pool starting with %s workers on %s",
         current_workers,
-        [gpu.index for gpu in gpus] or "cpu",
+        f"cuda:{gpu.index}" if gpu is not None else "cpu",
     )
     while remaining and current_workers >= 1:
         try:
@@ -215,56 +216,20 @@ def _keep_finished_outputs(jobs: list[dict[str, Any]], collected: dict[str, dict
 
 def _run_pool(jobs: list[dict[str, Any]], settings: Settings, workers: int) -> list[dict[str, Any]]:
     payload = settings_payload(settings)
-    gpus = visible_gpus(spec=getattr(settings, "gpus", "auto")) if (settings.device or "auto") != "cpu" else []
-    plan = plan_tts_workers(
-        gpus,
-        backend="stub" if settings.backend == "stub" else settings.tts,
-        device="cpu" if (settings.device or "auto") == "cpu" else "cuda",
-        pending=len(jobs),
-        gpu_spec=getattr(settings, "gpus", "auto"),
-    )
-    per_gpu = dict(plan.per_gpu)
-    if per_gpu and sum(per_gpu.values()) != workers:
-        # Explicit --tts-workers or OOM step-down: keep the requested pool size.
-        per_gpu = _redistribute(per_gpu, workers)
-    assignments = gpu_assignments(workers, gpus, per_gpu=per_gpu or None)
+    gpus = probe_gpus() if (settings.device or "auto") != "cpu" else []
+    assignments = gpu_assignments(workers, gpus)
+    gpu = assignments[0]
     ctx = mp.get_context("spawn")
     results: list[dict[str, Any]] = []
-    groups: dict[int | None, list[dict[str, Any]]] = {}
-    for i, job in enumerate(jobs):
-        gpu = assignments[i % len(assignments)]
-        groups.setdefault(gpu, []).append(job)
-
-    for gpu, group in groups.items():
-        group_workers = max(1, min(workers, len(group), assignments.count(gpu) or 1))
-        logger.info("Stage 5 TTS spawning %s worker(s) on %s", group_workers, f"cuda:{gpu}" if gpu is not None else "cpu")
-        with ProcessPoolExecutor(
-            max_workers=group_workers,
-            mp_context=ctx,
-            initializer=_init_tts_worker,
-            initargs=(payload, gpu),
-        ) as pool:
-            futures = {pool.submit(_run_tts_job, job): job["id"] for job in group}
-            for fut in as_completed(futures):
-                results.append(fut.result())
+    group_workers = max(1, min(workers, len(jobs)))
+    logger.info("Stage 5 TTS spawning %s worker(s) on %s", group_workers, f"cuda:{gpu}" if gpu is not None else "cpu")
+    with ProcessPoolExecutor(
+        max_workers=group_workers,
+        mp_context=ctx,
+        initializer=_init_tts_worker,
+        initargs=(payload, gpu),
+    ) as pool:
+        futures = {pool.submit(_run_tts_job, job): job["id"] for job in jobs}
+        for fut in as_completed(futures):
+            results.append(fut.result())
     return results
-
-
-def _redistribute(per_gpu: dict[int, int], workers: int) -> dict[int, int]:
-    if not per_gpu:
-        return {}
-    keys = list(per_gpu)
-    base = max(1, workers // len(keys))
-    out = {idx: base for idx in keys}
-    leftover = workers - base * len(keys)
-    for idx in keys:
-        if leftover <= 0:
-            break
-        out[idx] += 1
-        leftover -= 1
-    while sum(out.values()) > workers:
-        richest = max(out, key=lambda k: out[k])
-        if out[richest] <= 1:
-            break
-        out[richest] -= 1
-    return out

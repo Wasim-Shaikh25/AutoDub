@@ -110,7 +110,6 @@ class JobStore:
                     "max_rewrite_attempts",
                     "tts_workers",
                     "lipsync_workers",
-                    "gpus",
                     "retry_attempts",
                     "max_stretch_pct",
                     "smooth_stretch_max",

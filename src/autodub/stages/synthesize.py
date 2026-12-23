@@ -71,7 +71,6 @@ def resolve_tts_workers(settings: Settings, pending: int | None = None) -> int:
         device=device,
         chunk_workers=settings.chunk_workers,
         pending=pending,
-        gpu_spec=getattr(settings, "gpus", "auto"),
     )
     log_worker_plan(plan, stage="Stage 5 TTS")
     auto = plan.clamped

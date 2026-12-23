@@ -13,10 +13,8 @@ from autodub.gpu import (
     fake_gpu,
     gpu_assignments,
     lipsync_workers_for_gpu,
-    parse_gpu_setting,
     parse_worker_setting,
-    plan_tts_workers,
-    resolve_selected_gpus,
+    primary_gpu,
     resolve_worker_count,
     step_down_workers,
     tts_workers_for_gpu,
@@ -82,24 +80,13 @@ def test_auto_workers_scale_on_80gb_and_do_not_halve_cpu():
     assert auto_tts_workers([fake_gpu(48)], backend="chatterbox", device="cuda", cpu_count=9) == 9
 
 
-def test_multi_gpu_worker_distribution():
-    gpus = [fake_gpu(24, index=0, name="A"), fake_gpu(24, index=1, name="B")]
-    plan = plan_tts_workers(gpus, backend="chatterbox", device="cuda", cpu_count=16)
-    assert plan.clamped == 10
-    assert plan.per_gpu[0] == 5
-    assert plan.per_gpu[1] == 5
-    assigned = gpu_assignments(plan.clamped, gpus, per_gpu=plan.per_gpu)
-    assert assigned.count(0) == 5
-    assert assigned.count(1) == 5
-    dual48 = [fake_gpu(48, index=0), fake_gpu(48, index=1)]
-    plan48 = plan_tts_workers(dual48, backend="chatterbox", device="cuda", cpu_count=32)
-    assert plan48.per_gpu[0] == 11
-    assert plan48.per_gpu[1] == 11
-    assert plan48.clamped == 22
-    selected = resolve_selected_gpus("1", dual48)
-    assert [gpu.index for gpu in selected] == [1]
-    assert parse_gpu_setting("all") == "all"
-    assert parse_gpu_setting("0,1") == "0,1"
+def test_single_gpu_pins_every_worker_to_cuda0():
+    gpus = [fake_gpu(48, index=0, name="NVIDIA A40"), fake_gpu(24, index=1, name="other")]
+    assert primary_gpu(gpus).index == 0
+    assigned = gpu_assignments(9, gpus)
+    assert assigned == [0] * 9
+    # Worker count is sized from the primary GPU only, not summed across cards.
+    assert auto_tts_workers(gpus, backend="chatterbox", device="cuda", cpu_count=32) == 11
 
 
 def test_oom_step_down_is_gradual():
@@ -343,32 +330,3 @@ def test_stage5_releases_main_process_vram_and_preps_in_parallel(tmp_data: Path,
     assert report["segments"]
 
 
-def test_api_gpus_cpu_fallback(tmp_data: Path, monkeypatch: pytest.MonkeyPatch):
-    from autodub.server.app import app
-    from fastapi.testclient import TestClient
-
-    monkeypatch.setattr("autodub.gpu.probe_gpus", lambda: [])
-    client = TestClient(app)
-    res = client.get("/api/gpus")
-    assert res.status_code == 200
-    payload = res.json()
-    assert payload["ok"] is True
-    assert payload["cpu_only"] is True
-    assert payload["gpus"] == []
-
-
-def test_api_gpus_reports_inventory(tmp_data: Path, monkeypatch: pytest.MonkeyPatch):
-    from autodub.server.app import app
-    from fastapi.testclient import TestClient
-
-    monkeypatch.setattr(
-        "autodub.gpu.probe_gpus",
-        lambda: [fake_gpu(48, name="NVIDIA A40", utilization_pct=78.0)],
-    )
-    client = TestClient(app)
-    payload = client.get("/api/gpus").json()
-    assert payload["cpu_only"] is False
-    assert payload["gpus"][0]["name"] == "NVIDIA A40"
-    assert payload["gpus"][0]["total_mib"] > 0
-    assert payload["gpus"][0]["utilization_pct"] == 78.0
-    assert payload["gpus"][0]["recommended_tts_workers"] == 11

@@ -16,8 +16,8 @@ from autodub.gpu import (
     is_cuda_oom,
     log_worker_plan,
     plan_lipsync_workers,
+    probe_gpus,
     step_down_workers,
-    visible_gpus,
 )
 from autodub.lipsync.base import LipSyncBackend, LipSyncJob
 from autodub.lipsync.factory import build_lipsync
@@ -120,13 +120,12 @@ def sync_windows_parallel(
     last_error = ""
     pending_idx = list(range(len(jobs)))
     collected: dict[int, Path | Exception] = {}
-    gpus = visible_gpus(spec=getattr(settings, "gpus", "auto")) if (settings.device or "auto") != "cpu" else []
+    gpus = probe_gpus() if (settings.device or "auto") != "cpu" else []
     plan = plan_lipsync_workers(
         gpus,
         backend="stub" if settings.backend == "stub" else (settings.lipsync or "musetalk"),
         device="cpu" if (settings.device or "auto") == "cpu" else "cuda",
         pending=len(jobs),
-        gpu_spec=getattr(settings, "gpus", "auto"),
     )
     log_worker_plan(plan, stage="Stage 7 lip-sync pool")
     while pending_idx and current >= 1:
@@ -171,15 +170,8 @@ def sync_windows_parallel(
 
 
 def _run_lipsync_pool(jobs: list[LipSyncJob], settings: Settings, workers: int) -> list[Path | Exception]:
-    gpus = visible_gpus(spec=getattr(settings, "gpus", "auto")) if (settings.device or "auto") != "cpu" else []
-    plan = plan_lipsync_workers(
-        gpus,
-        backend="stub" if settings.backend == "stub" else (settings.lipsync or "musetalk"),
-        device="cpu" if (settings.device or "auto") == "cpu" else "cuda",
-        pending=len(jobs),
-        gpu_spec=getattr(settings, "gpus", "auto"),
-    )
-    assignments = gpu_assignments(workers, gpus, per_gpu=plan.per_gpu or None)
+    gpus = probe_gpus() if (settings.device or "auto") != "cpu" else []
+    assignments = gpu_assignments(workers, gpus)
     groups: list[list[tuple[int, LipSyncJob]]] = [[] for _ in range(workers)]
     for i, job in enumerate(jobs):
         groups[i % workers].append((i, job))

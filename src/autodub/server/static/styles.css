@@ -98,15 +98,6 @@ th, td { text-align: left; padding: 8px; border-bottom: 1px solid var(--line); }
 .preview { display: grid; grid-template-columns: 2fr 1fr; gap: 12px; margin-top: 14px; }
 video, audio { width: 100%; background: #000; border-radius: 12px; }
 label.check.disabled, label:has(select:disabled), label:has(input:disabled), select:disabled, input:disabled { opacity: 0.5; }
-.gpu-picker { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin: 0; }
-.gpu-picker legend { color: var(--muted); padding: 0 6px; }
-.gpu-list { display: grid; gap: 8px; margin-top: 8px; }
-.gpu-card {
-  display: grid; gap: 4px; padding: 8px 10px; border-radius: 10px; background: #121821; border: 1px solid var(--line);
-}
-.gpu-card header { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
-.gpu-meter { height: 6px; background: #0c1016; border-radius: 99px; overflow: hidden; }
-.gpu-meter > span { display: block; height: 100%; background: linear-gradient(90deg, var(--accent), var(--ok)); }
 .downloads { display: grid; gap: 8px; align-content: start; }
 .downloads a {
   color: var(--text); text-decoration: none; background: var(--chip); padding: 10px 12px; border-radius: 10px;

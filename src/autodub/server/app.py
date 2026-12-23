@@ -13,7 +13,7 @@ from fastapi.staticfiles import StaticFiles
 
 from autodub.config import get_settings
 from autodub.device import describe_device, resolve_device
-from autodub.gpu import describe_profile, gpu_inventory
+from autodub.gpu import describe_profile
 from autodub.server.jobs import get_store
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -51,17 +51,7 @@ def health() -> dict[str, Any]:
         "gpu": describe_profile(),
         "tts_workers": settings.tts_workers,
         "lipsync_workers": settings.lipsync_workers,
-        "gpus": settings.gpus,
     }
-
-
-@app.get("/api/gpus")
-def list_gpus(authorization: str | None = Header(default=None)) -> dict[str, Any]:
-    _check_token(authorization)
-    settings = get_settings()
-    payload = gpu_inventory(settings.gpus)
-    payload["ok"] = True
-    return payload
 
 
 @app.get("/api/browse")
@@ -110,7 +100,6 @@ async def create_job(
     max_rewrite_attempts: int = Form(default=1),
     tts_workers: str = Form(default="auto"),
     lipsync_workers: str = Form(default="auto"),
-    gpus: str = Form(default="auto"),
     max_stretch_pct: float = Form(default=8.0),
     resume: bool = Form(default=True),
     use_line_emotion_ref: bool = Form(default=False),
@@ -176,7 +165,6 @@ async def create_job(
         "max_rewrite_attempts": max_rewrite_attempts,
         "tts_workers": tts_workers,
         "lipsync_workers": lipsync_workers,
-        "gpus": gpus,
         "max_stretch_pct": max_stretch_pct,
         "resume": resume,
         "use_line_emotion_ref": use_line_emotion_ref,

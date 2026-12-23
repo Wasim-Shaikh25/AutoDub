@@ -42,7 +42,6 @@ def test_dub_help_lists_core_flags():
         "--chunk",
         "--tts-workers",
         "--lipsync-workers",
-        "--gpus",
         "--max-rewrite-attempts",
         "--one-shot-llm",
         "--lip-sync",

@@ -103,7 +103,6 @@ def run_lipsync(
         backend=lipsync_backend,
         device=device,
         chunk_workers=settings.chunk_workers,
-        gpu_spec=getattr(settings, "gpus", "auto"),
     )
     log_worker_plan(lip_plan, stage="Stage 7 lip-sync")
     workers = resolve_worker_count(settings.lipsync_workers, lip_plan.clamped)
