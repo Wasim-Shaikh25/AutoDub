@@ -24,6 +24,7 @@ from autodub.audio.intensity import active_speech_rms, dialogue_target_db, match
 from autodub.audio.io import duration_seconds, load_wav, save_wav, to_mono
 from autodub.audio.prosody import extract_line_prosody, map_prosody_to_tts_params
 from autodub.audio.stretch import time_stretch_to_duration
+from autodub.audio.trim import trim_tts_wav
 from autodub.config import Settings
 from autodub.device import resolve_device
 from autodub.emotion import EmotionTag, blend_emotion_intensity, intensity_from_waveform
@@ -50,6 +51,14 @@ from autodub.translate.factory import build_translator
 from autodub.tts.base import TTSBackend
 from autodub.tts.cache import load_cached_segment, save_cached_segment, segment_fingerprint, wav_duration
 from autodub.tts.factory import build_tts
+from autodub.tts.guard import (
+    MAX_GUARD_RETRIES,
+    clean_tts_punctuation,
+    is_runaway_clip,
+    pick_best_take,
+    score_take,
+    tighter_tts_params,
+)
 from autodub.tts.parallel import synthesize_jobs_parallel
 
 logger = logging.getLogger(__name__)
@@ -96,6 +105,11 @@ def run_synthesize(
     media_duration: float | None = None,
 ) -> dict:
     all_segments = sanitize_segments(load_translated(work_dir))
+    from autodub.stages.qa import repair_translations_before_tts
+
+    all_segments, translation_flags = repair_translations_before_tts(
+        work_dir, all_segments, settings, translator=translator
+    )
     segments = [s for s in all_segments if s.is_dubbed]
     refs = load_refs(work_dir)
     config = sync_config_from_settings(settings)
@@ -145,10 +159,21 @@ def run_synthesize(
         if pending_jobs:
             try:
                 synthesize_jobs_parallel(pending_jobs, settings, workers=workers, tts=tts_owned)
-                _cache_finished_raw_lines(stage_dir, prepared, cached_ids)
             except Exception as exc:  # noqa: BLE001 — isolate leftover lines below
                 logger.warning("Stage 5 TTS pool failed (%s); retrying remaining lines one by one", exc)
                 _synthesize_remaining_serial(pending_jobs, settings, tts_owned)
+
+        _trim_prepared_takes(prepared, settings, cached_ids)
+        tts_owned = _guard_runaway_takes(
+            prepared,
+            settings,
+            cached_ids,
+            window_by_id,
+            tts_owned,
+            workers=workers,
+            faults=faults,
+        )
+        _cache_finished_raw_lines(stage_dir, prepared, cached_ids)
 
         rewrite_items: list[dict] = []
         for item in prepared:
@@ -233,6 +258,7 @@ def run_synthesize(
                     if not cand_path or not Path(cand_path).exists():
                         continue
                     try:
+                        _trim_wav_path(Path(cand_path), item, settings)
                         new_dur = wav_duration(Path(cand_path))
                     except Exception:
                         continue
@@ -298,6 +324,7 @@ def run_synthesize(
                 _resynthesize_paused_line(item, text, settings, tts_owned)
                 if item["raw_path"].exists():
                     try:
+                        _trim_wav_path(item["raw_path"], item, settings)
                         tts_dur = wav_duration(item["raw_path"])
                     except Exception:
                         pass
@@ -352,8 +379,13 @@ def run_synthesize(
         stretched = fit_dir / f"{decision.segment_id}_stretch.wav"
         fit_path = fit_dir / f"{decision.segment_id}.wav"
         try:
+            stretch_target = _cap_stretch_target(
+                raw_path,
+                decision.target_duration,
+                max_stretch_pct=config.max_stretch_pct,
+            )
             retry_call(
-                lambda rp=raw_path, st=stretched, td=decision.target_duration: time_stretch_to_duration(rp, st, td),
+                lambda rp=raw_path, st=stretched, td=stretch_target: time_stretch_to_duration(rp, st, td),
                 attempts=attempts_retry,
                 backoff_s=backoff,
                 label=f"stretch {decision.segment_id}",
@@ -419,6 +451,8 @@ def run_synthesize(
         "max_rewrite_attempts": config.max_rewrite_attempts,
         "cached_segments": sorted(cached_ids),
         "faults": faults,
+        "translation_flags": translation_flags,
+        "tts_guard": [item.get("tts_guard") for item in prepared if item.get("tts_guard")],
         "subtitle_mode": subtitle_meta.get("subtitle_mode") or "none",
         "subtitle_cue_count": int(subtitle_meta.get("cue_count") or 0),
         "segments": report_segments,
@@ -571,6 +605,7 @@ def _tts_job(item: dict, text: str, output: Path, settings: Settings, job_id: st
         "emotion": str((item.get("mapped") or {}).get("emotion") or item["seg"].emotion),
         "emotion_intensity": float((item.get("mapped") or {}).get("emotion_intensity") or item["seg"].emotion_intensity),
         "target_duration": item["seg"].duration,
+        "temperature": item.get("temperature"),
     }
 
 
@@ -595,6 +630,7 @@ def _synthesize_remaining_serial(jobs: list[dict], settings: Settings, tts: TTSB
                         emotion_intensity=float(j.get("emotion_intensity") or 0.4),
                         emotion_ref=Path(j["emotion_ref"]) if j.get("emotion_ref") else None,
                         target_duration=j.get("target_duration"),
+                        temperature=j.get("temperature"),
                     ),
                     attempts=max(attempts, int(settings.tts_retry_attempts or 4)),
                     backoff_s=backoff,
@@ -888,6 +924,176 @@ def _resynthesize_paused_line(item: dict, text: str, settings: Settings, tts) ->
     finally:
         if close:
             owned.unload()
+
+
+def _original_pause_seconds(item: dict) -> list[float]:
+    features = item.get("prosody")
+    pauses = list(getattr(features, "pauses", None) or [])
+    out: list[float] = []
+    for pause in pauses:
+        duration = getattr(pause, "duration", None)
+        if duration is None and isinstance(pause, dict):
+            duration = pause.get("duration")
+        try:
+            if duration is not None:
+                out.append(float(duration))
+        except (TypeError, ValueError):
+            continue
+    return out
+
+
+def _trim_wav_path(path: Path, item: dict, settings: Settings) -> dict:
+    if not path.exists() or path.stat().st_size <= 0:
+        return {}
+    try:
+        return trim_tts_wav(
+            path,
+            path,
+            fade_ms=float(getattr(settings, "tts_silence_fade_ms", 20.0) or 20.0),
+            original_pause_s=_original_pause_seconds(item),
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Silence trim skipped for %s: %s", path.name, exc)
+        return {}
+
+
+def _trim_prepared_takes(prepared: list[dict], settings: Settings, cached_ids: set[str]) -> None:
+    for item in prepared:
+        info = _trim_wav_path(Path(item["raw_path"]), item, settings)
+        if info:
+            item["trim"] = info
+            if item["seg"].id in cached_ids and item.get("cached") and item["raw_path"].exists():
+                try:
+                    item["cached"]["duration"] = wav_duration(item["raw_path"])
+                except Exception:
+                    pass
+
+
+def _guard_runaway_takes(
+    prepared: list[dict],
+    settings: Settings,
+    cached_ids: set[str],
+    window_by_id: dict,
+    tts: TTSBackend | None,
+    *,
+    workers: int,
+    faults: list[dict],
+) -> TTSBackend | None:
+    retries = max(0, min(MAX_GUARD_RETRIES, int(getattr(settings, "tts_guard_retries", MAX_GUARD_RETRIES) or 0)))
+    owned = tts
+    built = False
+    try:
+        for item in prepared:
+            raw_path = Path(item["raw_path"])
+            if not raw_path.exists():
+                continue
+            try:
+                duration = wav_duration(raw_path)
+            except Exception:
+                continue
+            window = float(item["seg"].duration)
+            text = item["text"]
+            takes = [score_take(path=str(raw_path), duration=duration, text=text, window=window, attempt=0)]
+            runaway = takes[0].runaway
+            item["tts_guard"] = {
+                "segment_id": item["seg"].id,
+                "raw_duration": duration,
+                "window": window,
+                "expected": takes[0].expected,
+                "runaway": runaway,
+                "retries": 0,
+                "chosen_attempt": 0,
+            }
+            if not runaway or retries <= 0:
+                continue
+            logger.warning(
+                "Runaway TTS clip %s: %.2fs for %.2fs window / %r; retrying with tighter params",
+                item["seg"].id,
+                duration,
+                window,
+                text,
+            )
+            mapped = item.get("mapped") or {}
+            for attempt in range(1, retries + 1):
+                params = tighter_tts_params(
+                    exaggeration=float(mapped.get("exaggeration") or settings.chatterbox_exaggeration),
+                    cfg_weight=float(mapped.get("cfg_weight") or settings.chatterbox_cfg),
+                    attempt=attempt,
+                )
+                retry_text = clean_tts_punctuation(text)
+                retry_path = raw_path.with_name(f"{item['seg'].id}_guard{attempt}.wav")
+                job = _tts_job(item, retry_text, retry_path, settings, job_id=f"{item['seg'].id}_guard{attempt}")
+                job["exaggeration"] = params["exaggeration"]
+                job["cfg_weight"] = params["cfg_weight"]
+                job["temperature"] = params["temperature"]
+                try:
+                    if owned is None:
+                        owned = build_tts(settings)
+                        built = True
+                    synthesize_jobs_parallel([job], settings, workers=1, tts=owned)
+                    _trim_wav_path(retry_path, item, settings)
+                    new_dur = wav_duration(retry_path)
+                    takes.append(
+                        score_take(
+                            path=str(retry_path),
+                            duration=new_dur,
+                            text=retry_text,
+                            window=window,
+                            attempt=attempt,
+                        )
+                    )
+                    item["tts_guard"]["retries"] = attempt
+                    if not takes[-1].runaway:
+                        break
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("TTS guard retry %s for %s failed: %s", attempt, item["seg"].id, exc)
+                    faults.append(
+                        {
+                            "segment_id": item["seg"].id,
+                            "stage": 5,
+                            "error": f"tts_guard_retry: {exc}",
+                            "fallback": "previous_take",
+                        }
+                    )
+            chosen = pick_best_take(takes)
+            chosen_path = Path(chosen.path)
+            if chosen_path.exists() and chosen_path.resolve() != raw_path.resolve():
+                shutil.copy2(chosen_path, raw_path)
+                item["text"] = chosen.text or item["text"]
+            item["tts_guard"]["chosen_attempt"] = chosen.attempt
+            item["tts_guard"]["chosen_duration"] = chosen.duration
+            item["tts_guard"]["runaway"] = chosen.runaway
+            if item["seg"].id in cached_ids:
+                cached_ids.discard(item["seg"].id)
+                item.pop("cached", None)
+            logger.info(
+                "TTS guard chose attempt %s for %s (%.2fs, runaway=%s)",
+                chosen.attempt,
+                item["seg"].id,
+                chosen.duration,
+                chosen.runaway,
+            )
+    finally:
+        if built and tts is None:
+            # Keep the rebuilt backend for later rewrite / pause synthesis; caller unloads.
+            return owned
+    return owned
+
+
+def _cap_stretch_target(raw_path: Path, target_duration: float, *, max_stretch_pct: float) -> float:
+    """Never speed up or slow down speech past the natural ±8% (or configured) bound."""
+    try:
+        current = wav_duration(raw_path)
+    except Exception:
+        return float(target_duration)
+    if current <= 0 or target_duration <= 0:
+        return float(target_duration)
+    pct = max(0.0, float(max_stretch_pct)) / 100.0
+    min_speed = 1.0 - pct
+    max_speed = 1.0 + pct
+    min_target = current / max_speed
+    max_target = current / max(min_speed, 1e-6)
+    return float(min(max(float(target_duration), min_target), max_target))
 
 
 def load_fitted(work_dir: Path) -> list[dict]:

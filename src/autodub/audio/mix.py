@@ -6,8 +6,9 @@ from pathlib import Path
 
 import numpy as np
 
+from autodub.audio.dynamics import compress_vocals, soft_limit, speech_activity_envelope
 from autodub.audio.ffmpeg import apply_loudnorm, resample_wav
-from autodub.audio.intensity import dialogue_target_db, rms_to_db, slice_db
+from autodub.audio.intensity import BG_BELOW_FG_DB, dialogue_target_db, rms_to_db, slice_db
 from autodub.audio.io import load_wav, save_wav, to_mono, to_stereo
 from autodub.models import LAYER_BACKGROUND_SPEECH, LAYER_FOREGROUND
 
@@ -63,10 +64,14 @@ def mix_timeline(
     clip_fade_ms: int = 12,
     fg_floor_db: float = -22.0,
     bg_floor_db: float = -30.0,
-    fg_smr_db: float = 6.0,
-    bg_smr_db: float = 1.5,
+    fg_smr_db: float = 10.5,
+    bg_smr_db: float = 4.0,
     speech_windows: list[tuple[float, float]] | None = None,
     speech_vocal_duck_db: float = 48.0,
+    duck_attack_ms: float = 100.0,
+    duck_release_ms: float = 280.0,
+    compress_foreground: bool = True,
+    bg_below_fg_db: float = BG_BELOW_FG_DB,
 ) -> Path:
     """Combine no_vocals + ambient vocal bed + Layer 2 English + Layer 1 English."""
     if output_path is None:
@@ -102,6 +107,10 @@ def mix_timeline(
     _place_clips(fg_clips, foreground, mask, work, sample_rate, total_frames, fade_ms=clip_fade_ms)
     _place_clips(bg_clips, background, mask, work, sample_rate, total_frames, fade_ms=clip_fade_ms)
 
+    if compress_foreground and np.any(np.abs(foreground) > 1e-6):
+        foreground = compress_vocals(foreground, sr)
+        foreground = soft_limit(foreground, ceiling=0.89)
+
     # Lift buried dialogue against the local accompaniment before ducking.
     fg_mask = np.zeros(total_frames, dtype=np.float32)
     bg_mask = np.zeros(total_frames, dtype=np.float32)
@@ -125,6 +134,15 @@ def mix_timeline(
         floor_db=bg_floor_db,
         smr_db=bg_smr_db,
         fg_ref_db=fg_floor_db,
+        bg_below_fg_db=bg_below_fg_db,
+    )
+    background = _separate_background_from_foreground(
+        background,
+        foreground,
+        bg_mask,
+        fg_mask,
+        sr,
+        bg_below_fg_db=bg_below_fg_db,
     )
 
     ducked_bgm = _sidechain_duck(
@@ -135,6 +153,8 @@ def mix_timeline(
         base_duck_db=duck_db,
         fade_ms=vocal_fade_ms,
         min_smr_db=fg_smr_db,
+        attack_ms=duck_attack_ms,
+        release_ms=duck_release_ms,
     )
     if np.any(bg_mask):
         ducked_bgm = _sidechain_duck(
@@ -145,6 +165,8 @@ def mix_timeline(
             base_duck_db=max(3.0, duck_db * 0.5),
             fade_ms=vocal_fade_ms,
             min_smr_db=bg_smr_db,
+            attack_ms=duck_attack_ms,
+            release_ms=duck_release_ms,
         )
     mixed = ducked_bgm.copy()
 
@@ -177,10 +199,7 @@ def mix_timeline(
             mixed = mixed + _duck(vocal_bed, mask, sr, duck_db=vocal_duck_db, fade_ms=vocal_fade_ms)
 
     mixed = mixed + background + foreground
-
-    peak = float(np.max(np.abs(mixed))) if mixed.size else 0.0
-    if peak > 0.99:
-        mixed *= 0.99 / peak
+    mixed = soft_limit(mixed, ceiling=0.97)
 
     raw_mix = work / "mixed_raw.wav"
     save_wav(raw_mix, mixed, sr)
@@ -251,6 +270,7 @@ def _relevel_layer(
     floor_db: float,
     smr_db: float,
     fg_ref_db: float | None = None,
+    bg_below_fg_db: float = BG_BELOW_FG_DB,
 ) -> np.ndarray:
     """Boost a dialogue layer when it would sit under the local music bed."""
     if not np.any(mask):
@@ -276,8 +296,9 @@ def _relevel_layer(
             fg_ref_db=fg_ref_db,
             fg_floor_db=floor_db if layer == LAYER_FOREGROUND else -22.0,
             bg_floor_db=floor_db if layer == LAYER_BACKGROUND_SPEECH else -30.0,
-            fg_smr_db=smr_db if layer == LAYER_FOREGROUND else 6.0,
-            bg_smr_db=smr_db if layer == LAYER_BACKGROUND_SPEECH else 1.5,
+            fg_smr_db=smr_db if layer == LAYER_FOREGROUND else 10.5,
+            bg_smr_db=smr_db if layer == LAYER_BACKGROUND_SPEECH else 4.0,
+            bg_below_fg_db=bg_below_fg_db,
         )
         if target > speech_db + 0.4:
             gain = 10 ** ((target - speech_db) / 20.0)
@@ -298,19 +319,31 @@ def _sidechain_duck(
     base_duck_db: float,
     fade_ms: int,
     min_smr_db: float,
+    attack_ms: float = 100.0,
+    release_ms: float = 280.0,
 ) -> np.ndarray:
-    """Duck the accompaniment enough that dialogue stays above the local bed."""
-    if not np.any(mask):
+    """Envelope-following duck so BGM sits under speech without pumping."""
+    if not np.any(mask) and not np.any(np.abs(speech) > 1e-5):
         return bed
-    fade = max(1, int((fade_ms / 1000.0) * sr))
-    envelope = _smooth_mask(mask, fade, fade)
+    attack_ms = float(np.clip(attack_ms, 80.0, 120.0))
+    release_ms = float(np.clip(release_ms, 200.0, 350.0))
+    activity = speech_activity_envelope(speech, sr, attack_ms=attack_ms, release_ms=release_ms)
+    if activity.shape[0] < bed.shape[0]:
+        pad = np.zeros(bed.shape[0] - activity.shape[0], dtype=np.float32)
+        activity = np.concatenate([activity, pad])
+    activity = activity[: bed.shape[0]]
+    # Keep a little of the old mask so silent TTS pads still duck the window.
+    fade = max(1, int((max(fade_ms, attack_ms) / 1000.0) * sr))
+    mask_env = _smooth_mask(mask, max(1, int(attack_ms / 1000.0 * sr)), max(1, int(release_ms / 1000.0 * sr)))
+    envelope = np.maximum(activity, mask_env * 0.85)
     bed_mono = to_mono(bed)
     speech_mono = to_mono(speech)
     hop = max(1, int(0.02 * sr))
     duck_db = np.full(bed.shape[0], float(base_duck_db), dtype=np.float32)
     for i in range(0, bed.shape[0], hop):
         sl = slice(i, min(bed.shape[0], i + hop))
-        if not np.any(mask[sl] > 0.5):
+        if float(np.max(envelope[sl])) < 0.08:
+            duck_db[sl] = 0.0
             continue
         bed_rms = float(np.sqrt(np.mean(np.square(bed_mono[sl]))))
         speech_rms = float(np.sqrt(np.mean(np.square(speech_mono[sl]))))
@@ -320,9 +353,52 @@ def _sidechain_duck(
         speech_db = rms_to_db(speech_rms)
         needed = (bed_db + min_smr_db) - speech_db
         duck_db[sl] = max(float(base_duck_db), needed, 0.0)
+    # Smooth the duck amount with the same attack/release so gain never jumps.
+    duck_env = speech_activity_envelope(
+        duck_db / max(1.0, float(np.max(duck_db) or 1.0)),
+        sr,
+        attack_ms=attack_ms,
+        release_ms=release_ms,
+    )
+    duck_db = duck_db * np.clip(np.maximum(envelope, duck_env), 0.0, 1.0)
     gain = 10 ** (-duck_db / 20.0)
     scale = 1.0 - envelope * (1.0 - gain)
+    _ = fade
     return bed * scale[:, None]
+
+
+def _separate_background_from_foreground(
+    background: np.ndarray,
+    foreground: np.ndarray,
+    bg_mask: np.ndarray,
+    fg_mask: np.ndarray,
+    sr: int,
+    *,
+    bg_below_fg_db: float,
+) -> np.ndarray:
+    """Keep Layer 2 about 7–10 dB under Layer 1 without dropping it into silence."""
+    if not np.any(bg_mask):
+        return background
+    fg_db = rms_to_db(float(np.sqrt(np.mean(np.square(to_mono(foreground)[fg_mask > 0.5]))))) if np.any(fg_mask) else -22.0
+    bg_speech = to_mono(background)[bg_mask > 0.5]
+    if bg_speech.size == 0:
+        return background
+    bg_db = rms_to_db(float(np.sqrt(np.mean(np.square(bg_speech)))))
+    target = fg_db - float(bg_below_fg_db)
+    # Stay intelligible even when foreground is quiet.
+    target = max(target, -32.0)
+    if abs(bg_db - target) < 0.6:
+        return background
+    gain = 10 ** ((target - bg_db) / 20.0)
+    out = background.copy()
+    fade = max(1, int(0.04 * sr))
+    envelope = _smooth_mask(bg_mask, fade, fade)
+    scale = 1.0 + envelope * (gain - 1.0)
+    out *= scale[:, None]
+    peak = float(np.max(np.abs(out))) if out.size else 0.0
+    if peak > 0.97:
+        out *= 0.97 / peak
+    return out
 
 
 def _duck(bed: np.ndarray, mask: np.ndarray, sr: int, duck_db: float, fade_ms: int) -> np.ndarray:

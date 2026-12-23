@@ -169,6 +169,18 @@ def dub(
             pick_dense_window=pick_dense_window,
         )
     console.print("[green]Done.[/green]")
+    qa_path = outputs.get("qa_report")
+    if qa_path and Path(qa_path).exists():
+        try:
+            import json
+
+            from autodub.stages.qa import format_qa_summary
+
+            summary = json.loads(Path(qa_path).read_text(encoding="utf-8")).get("summary") or {}
+            if summary:
+                console.print(format_qa_summary(summary))
+        except Exception:
+            pass
     for key, value in outputs.items():
         console.print(f"  {key}: {value}")
 

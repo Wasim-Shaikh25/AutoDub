@@ -64,6 +64,7 @@ class ChatterboxTTSBackend(TTSBackend):
         emotion_intensity: float = 0.4,
         emotion_ref: Path | None = None,
         target_duration: float | None = None,
+        temperature: float | None = None,
     ) -> Path:
         self._load()
         assert self._model is not None
@@ -82,6 +83,8 @@ class ChatterboxTTSBackend(TTSBackend):
         prompt = speaker_ref if speaker_ref and Path(speaker_ref).exists() else emotion_ref
         if prompt and Path(prompt).exists():
             kwargs["audio_prompt_path"] = str(prompt)
+        if temperature is not None:
+            kwargs["temperature"] = float(temperature)
         wav = self._generate_with_retry(text, language=language, kwargs=kwargs)
         output_wav = Path(output_wav)
         raw = output_wav.with_suffix(".raw.wav")
@@ -102,12 +105,13 @@ class ChatterboxTTSBackend(TTSBackend):
         except (TypeError, ValueError):
             params = set()
         candidates = utterance_candidates(text)
+        supported = {k: v for k, v in kwargs.items() if not params or k in params}
         for candidate in candidates:
             for attempt in range(CHATTERBOX_RETRY_ATTEMPTS):
-                call_kwargs = dict(kwargs)
+                call_kwargs = dict(supported)
                 if attempt:
                     _perturb_generation(attempt)
-                    if "temperature" in params:
+                    if "temperature" in params and "temperature" not in supported:
                         call_kwargs["temperature"] = 0.8 + 0.05 * attempt
                 try:
                     if getattr(self, "_multilingual", False):

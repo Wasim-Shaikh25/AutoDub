@@ -85,6 +85,7 @@ def _run_tts_job(job: dict[str, Any]) -> dict[str, Any]:
             emotion_intensity=float(job.get("emotion_intensity") or 0.4),
             emotion_ref=emotion_ref,
             target_duration=job.get("target_duration"),
+            temperature=job.get("temperature"),
         )
         return {"id": job["id"], "ok": True, "path": str(output), "oom": False}
     except Exception as exc:  # noqa: BLE001
@@ -113,6 +114,7 @@ def synthesize_jobs_inprocess(jobs: list[dict[str, Any]], tts: TTSBackend) -> li
             emotion_intensity=float(job.get("emotion_intensity") or 0.4),
             emotion_ref=emotion_ref,
             target_duration=job.get("target_duration"),
+            temperature=job.get("temperature"),
         )
         results.append({"id": job["id"], "ok": True, "path": str(output), "oom": False})
     return results

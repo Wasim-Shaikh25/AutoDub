@@ -62,6 +62,7 @@ class IndexTTS2Backend(TTSBackend):
         emotion_intensity: float = 0.4,
         emotion_ref: Path | None = None,
         target_duration: float | None = None,
+        temperature: float | None = None,
     ) -> Path:
         self._load()
         assert self._model is not None
