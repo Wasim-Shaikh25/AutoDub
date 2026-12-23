@@ -15,10 +15,12 @@ from autodub.audio.qa import (
     CLARITY_REPAIR_DB,
     CLARITY_TARGET_DB,
     DURATION_TOLERANCE_S,
+    MAX_QA_RESYNTH,
     SPEECH_OUTLIER_DB,
     apply_intensity_repair_gain,
     audit_segment_sync,
     compare_intensity,
+    compare_vocal_layers,
     intensity_features,
     load_aligned,
     match_audio_duration,
@@ -26,13 +28,19 @@ from autodub.audio.qa import (
     pearson,
     repair_segment_mix,
     safe_median,
+    slice_audio,
     translation_sanity,
 )
+from autodub.audio.intelligibility import unload_intelligibility_model
+from autodub.tts.factory import build_tts
+from autodub.vram import release_cuda_memory
 from autodub.config import Settings
 from autodub.gpu import cpu_prep_workers
 from autodub.models import LAYER_FOREGROUND
+from autodub.asr.hallucination import looks_like_source_language
 from autodub.stages.synthesize import load_fitted, load_sync_report
 from autodub.stages.transcribe import load_segments
+from autodub.subtitles.meta import load_subtitle_meta
 from autodub.translate.factory import build_translator
 from autodub.translate.verify import verify_translation_line
 
@@ -178,6 +186,39 @@ def run_qa_repair(
         dub_intensity.append(float(dub_feat.get("active_db") or dub_feat.get("rms_db") or -120.0))
         translation_rows.append({"segment_id": row["seg_id"], "text": row["translated"], **row["sanity"]})
 
+    sync_by_id = {row.get("segment_id"): row for row in (sync_audit.get("segments") or [])}
+    layer_rows: list[dict] = []
+    for item in sync_segments:
+        if str(item.get("layer") or LAYER_FOREGROUND) != LAYER_FOREGROUND:
+            continue
+        seg_id = str(item.get("segment_id") or "")
+        original = originals.get(seg_id)
+        start = float(item.get("placed_start") or 0.0)
+        end = float(item.get("placed_end") or start)
+        orig_start = float(item.get("original_start") or (original.start if original else start))
+        orig_end = float(item.get("original_end") or (original.end if original else end))
+        fitted_item = fitted_by_id.get(seg_id) or {}
+        dubbed_wav = Path(fitted_item["path"]) if fitted_item.get("path") else None
+        target_text = str(
+            item.get("rewritten_text")
+            or fitted_item.get("text")
+            or (original.translated if original else "")
+            or ""
+        )
+        sync_row = sync_by_id.get(seg_id) or {}
+        comparison = compare_vocal_layers(
+            slice_audio(vocals, sr, orig_start, orig_end),
+            slice_audio(fg, sr, start, end),
+            sr,
+            target_text=target_text,
+            original_duration=max(0.04, orig_end - orig_start),
+            dubbed_duration=max(0.04, end - start),
+            start_drift_s=float(sync_row.get("start_drift_s") or 0.0),
+            end_overrun_s=float(sync_row.get("end_overrun_s") or 0.0),
+            dubbed_wav=dubbed_wav if dubbed_wav and dubbed_wav.exists() else None,
+        )
+        layer_rows.append({"segment_id": seg_id, "speaker": item.get("speaker"), **comparison})
+
     median_speech = safe_median(speech_levels, default=-22.0)
     clarity_fail = 0
     intensity_fail = 0
@@ -245,6 +286,51 @@ def run_qa_repair(
         save_wav(mixed_path, mixed, sr)
         save_wav(fg_stem_path, fg, sr)
 
+    resynth_repairs = _resynthesize_failed_qa_segments(
+        work_dir,
+        settings,
+        layer_rows,
+        fitted_by_id,
+        originals,
+        fg,
+        mixed,
+        sr,
+    )
+    if resynth_repairs:
+        repairs.extend(resynth_repairs)
+        save_wav(mixed_path, mixed, sr)
+        save_wav(fg_stem_path, fg, sr)
+        # Re-check repaired turns against the updated dubbed vocal layer.
+        refreshed: list[dict] = []
+        for row in layer_rows:
+            if not row.get("repaired"):
+                refreshed.append(row)
+                continue
+            item = next((seg for seg in sync_segments if seg.get("segment_id") == row["segment_id"]), None)
+            if item is None:
+                refreshed.append(row)
+                continue
+            original = originals.get(row["segment_id"])
+            start = float(item.get("placed_start") or 0.0)
+            end = float(item.get("placed_end") or start)
+            orig_start = float(item.get("original_start") or (original.start if original else start))
+            orig_end = float(item.get("original_end") or (original.end if original else end))
+            fitted_item = fitted_by_id.get(row["segment_id"]) or {}
+            dubbed_wav = Path(fitted_item["path"]) if fitted_item.get("path") else None
+            comparison = compare_vocal_layers(
+                slice_audio(vocals, sr, orig_start, orig_end),
+                slice_audio(fg, sr, start, end),
+                sr,
+                target_text=str(row.get("transcript") or item.get("rewritten_text") or ""),
+                original_duration=max(0.04, orig_end - orig_start),
+                dubbed_duration=max(0.04, end - start),
+                start_drift_s=float(row.get("start_drift_s") or 0.0),
+                end_overrun_s=float(row.get("end_overrun_s") or 0.0),
+                dubbed_wav=dubbed_wav if dubbed_wav and dubbed_wav.exists() else None,
+            )
+            refreshed.append({**row, **comparison, "repaired": True, "repair_ok": comparison.get("ok")})
+        layer_rows = refreshed
+
     # Re-measure clarity after repair for the pass-rate summary.
     repaired_margins = []
     for item in sync_segments:
@@ -272,6 +358,11 @@ def run_qa_repair(
         "intensity_correlation": intensity_corr,
         "translation_flags": len(translation_flags),
         "median_speech_db": median_speech,
+        "layer_fail": sum(1 for row in layer_rows if not row.get("ok")),
+        "layer_total": len(layer_rows),
+        "resynth_repairs": sum(1 for row in repairs if row.get("type") == "resynth"),
+        "gender_mismatches": sum(1 for row in layer_rows if row.get("gender_mismatch")),
+        "intelligibility_fails": sum(1 for row in layer_rows if not row.get("intelligibility_ok", True)),
     }
     qa_report = {
         "summary": summary,
@@ -279,6 +370,7 @@ def run_qa_repair(
         "sync": sync_audit,
         "clarity": clarity_rows,
         "intensity": intensity_rows,
+        "layers": layer_rows,
         "translation": translation_rows,
         "repairs": repairs,
         "flagged_translations": translation_flags,
@@ -288,6 +380,113 @@ def run_qa_repair(
     (stage_dir / "qa_report.json").write_text(json.dumps(qa_report, indent=2, ensure_ascii=False), encoding="utf-8")
     log_qa_summary(summary)
     return {"qa_report": qa_report, "qa_report_path": str(qa_path), "mixed_path": str(mixed_path)}
+
+
+def _resynthesize_failed_qa_segments(
+    work_dir: Path,
+    settings: Settings,
+    layer_rows: list[dict],
+    fitted_by_id: dict,
+    originals: dict,
+    fg: np.ndarray,
+    mixed: np.ndarray,
+    sr: int,
+) -> list[dict]:
+    """Bounded re-synthesis for QA failures that volume gain cannot fix."""
+    failed = [row for row in layer_rows if row.get("needs_resynth")]
+    if not failed:
+        return []
+    refs = {}
+    try:
+        from autodub.stages.speakers import load_refs
+
+        refs = load_refs(work_dir)
+    except Exception:
+        refs = {}
+    repairs: list[dict] = []
+    tts = None
+    try:
+        unload_intelligibility_model()
+        release_cuda_memory("before Stage 6 QA re-synthesis")
+        tts = build_tts(settings)
+        for row in failed[:MAX_QA_RESYNTH]:
+            seg_id = str(row.get("segment_id") or "")
+            fitted_item = fitted_by_id.get(seg_id) or {}
+            dest = Path(fitted_item.get("path") or "")
+            original = originals.get(seg_id)
+            text = str(
+                fitted_item.get("text")
+                or (original.translated if original else "")
+                or ""
+            ).strip()
+            if not text or not dest:
+                row["repair"] = "skipped_missing_clip"
+                continue
+            speaker = str(fitted_item.get("speaker") or (original.speaker if original else "") or "")
+            speaker_ref = Path(refs[speaker]) if speaker in refs else None
+            tmp = dest.with_name(dest.stem + "_qa_repair.wav")
+            try:
+                tts.synthesize(
+                    text,
+                    tmp,
+                    language=settings.target_lang,
+                    speaker_ref=speaker_ref if speaker_ref and speaker_ref.exists() else None,
+                    emotion=str(fitted_item.get("emotion") or "neutral"),
+                    emotion_intensity=float(fitted_item.get("emotion_intensity") or 0.4),
+                    target_duration=float((original.duration if original else 0.0) or 0.0) or None,
+                )
+                if tmp.exists() and tmp.stat().st_size > 0:
+                    tmp.replace(dest)
+                    _splice_repaired_clip(fg, mixed, dest, float(fitted_item.get("start") or 0.0), sr)
+                    row["repaired"] = True
+                    row["repair"] = "resynth"
+                    repairs.append(
+                        {
+                            "type": "resynth",
+                            "segment_id": seg_id,
+                            "reasons": list(row.get("reasons") or []),
+                            "speaker": speaker,
+                        }
+                    )
+                    logger.info("QA re-synthesized %s after %s", seg_id, row.get("reasons"))
+            except Exception as exc:  # noqa: BLE001
+                row["repair"] = f"resynth_failed: {exc}"
+                logger.warning("QA re-synthesis failed for %s: %s", seg_id, exc)
+            finally:
+                if tmp.exists():
+                    tmp.unlink(missing_ok=True)
+    finally:
+        if tts is not None:
+            try:
+                tts.unload()
+            except Exception:
+                pass
+        unload_intelligibility_model()
+        release_cuda_memory("after Stage 6 QA re-synthesis")
+    return repairs
+
+
+def _splice_repaired_clip(
+    fg: np.ndarray,
+    mixed: np.ndarray,
+    clip_path: Path,
+    start: float,
+    sr: int,
+) -> None:
+    clip, clip_sr = load_wav(clip_path)
+    clip = to_stereo(clip)
+    if clip_sr != sr and clip_sr > 0:
+        # Keep repair local; Stage 6 stems are already at the mix sample rate.
+        pass
+    offset = max(0, int(round(float(start) * sr)))
+    end = min(fg.shape[0], offset + clip.shape[0], mixed.shape[0])
+    if end <= offset:
+        return
+    piece = clip[: end - offset]
+    # Replace the dubbed vocal region and nudge the mix by the same delta.
+    previous = fg[offset:end].copy()
+    fg[offset:end] = piece
+    mixed[offset:end] = mixed[offset:end] - previous + piece
 
 
 def repair_translations_before_tts(
@@ -301,6 +500,8 @@ def repair_translations_before_tts(
     owned = None
     repaired = []
     changed = False
+    meta = load_subtitle_meta(work_dir)
+    verified_target = str(meta.get("subtitle_mode") or "none") in {"external_target", "embedded_target"}
     try:
         for seg in segments:
             updated = seg
@@ -308,6 +509,16 @@ def repair_translations_before_tts(
                 repaired.append(updated)
                 continue
             text = (getattr(seg, "translated", "") or "").strip()
+            # Verified English (or other target) subtitles are authoritative.
+            # v6 overwrote "Ma'am!" with NLLB "Grandma, grandma." after a
+            # duration/word-count heuristic fired on a clean cue.
+            if (
+                verified_target
+                and text
+                and not looks_like_source_language(text, settings.source_lang, settings.target_lang)
+            ):
+                repaired.append(updated)
+                continue
             sanity = translation_sanity(
                 text,
                 source_text=getattr(seg, "text", "") or "",

@@ -192,7 +192,7 @@ def mux_video(video: Path, audio: Path, output: Path, subtitle: Path | None = No
         "-shortest",
     ]
     if subtitle and Path(subtitle).exists():
-        args.extend(["-i", str(subtitle), "-map", "2:0", "-c:s", "mov_text"])
+        args.extend(["-i", str(subtitle), "-map", "2:0", "-c:s", subtitle_codec_for_container(output)])
     args.append(str(output))
     try:
         run_ffmpeg(args)
@@ -237,7 +237,7 @@ def _mux_video_reencode(
     else:
         args.extend(["-preset", "veryfast", "-crf", "18"])
     if subtitle and Path(subtitle).exists():
-        args.extend(["-i", str(subtitle), "-map", "2:0", "-c:s", "mov_text"])
+        args.extend(["-i", str(subtitle), "-map", "2:0", "-c:s", subtitle_codec_for_container(output)])
     args.append(str(output))
     try:
         run_ffmpeg(args)
@@ -255,10 +255,19 @@ def _mux_video_reencode(
         run_ffmpeg(args)
 
 
+def subtitle_codec_for_container(path: Path | str) -> str:
+    """MP4 needs mov_text; Matroska/WebM reject that codec and want SubRip."""
+    suffix = Path(path).suffix.lower()
+    if suffix in {".mkv", ".webm", ".mka"}:
+        return "srt"
+    return "mov_text"
+
+
 def mux_soft_subtitles(video: Path, subtitle: Path, output: Path) -> Path:
     """Attach a soft subtitle track while stream-copying video and audio."""
     output.parent.mkdir(parents=True, exist_ok=True)
     tmp = output.with_suffix(".subs" + (output.suffix or ".mp4"))
+    codec = subtitle_codec_for_container(output if Path(output).suffix else video)
     run_ffmpeg(
         [
             "-i",
@@ -276,7 +285,7 @@ def mux_soft_subtitles(video: Path, subtitle: Path, output: Path) -> Path:
             "-c:a",
             "copy",
             "-c:s",
-            "mov_text",
+            codec,
             str(tmp),
         ]
     )

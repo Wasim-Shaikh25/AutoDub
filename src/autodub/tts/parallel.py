@@ -149,7 +149,6 @@ def synthesize_jobs_parallel(
 
     remaining = list(jobs)
     collected: dict[str, dict[str, Any]] = {}
-    current_workers = min(workers, len(remaining))
     last_error = ""
     gpus = probe_gpus() if (settings.device or "auto") != "cpu" else []
     gpu = primary_gpu(gpus)
@@ -160,10 +159,19 @@ def synthesize_jobs_parallel(
         pending=len(remaining),
     )
     log_worker_plan(plan, stage="Stage 5 TTS pool")
+    # Retry pools must obey the live VRAM clamp. v6 logged computed=2 clamped=2
+    # while free VRAM was 9.16 GiB, then still spawned 4 workers from the caller.
+    requested = min(int(workers), len(remaining))
+    if gpus and (settings.device or "auto") != "cpu" and settings.backend != "stub" and plan.clamped:
+        current_workers = max(1, min(requested, int(plan.clamped), len(remaining)))
+    else:
+        current_workers = max(1, min(requested, len(remaining)))
     logger.info(
-        "Stage 5 TTS pool starting with %s workers on %s",
+        "Stage 5 TTS pool starting with %s workers on %s (requested=%s clamped=%s)",
         current_workers,
         f"cuda:{gpu.index}" if gpu is not None else "cpu",
+        requested,
+        plan.clamped,
     )
     while remaining and current_workers >= 1:
         try:

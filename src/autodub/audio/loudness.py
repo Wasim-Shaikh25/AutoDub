@@ -11,6 +11,9 @@ from autodub.audio.ffmpeg import apply_loudnorm
 
 logger = logging.getLogger(__name__)
 
+# Quiet drama stems (v6 landed at -28.8 LUFS) stay intelligible only above this floor.
+LOUDNESS_FLOOR_LUFS = -23.0
+
 _I_RE = re.compile(r"I:\s+(-?\d+(?:\.\d+)?)\s+LUFS")
 _SUMMARY_RE = re.compile(r"Integrated loudness:.*?I:\s+(-?\d+(?:\.\d+)?)\s+LUFS", re.S)
 
@@ -59,6 +62,14 @@ def resolve_target_lufs(
     if measured is None:
         logger.warning("Loudness match failed; falling back to %.1f LUFS", fallback_lufs)
         return float(fallback_lufs)
+    floor = float(fallback_lufs if fallback_lufs is not None else LOUDNESS_FLOOR_LUFS)
+    if measured < floor:
+        logger.info(
+            "Source loudness %.1f LUFS is below the %.1f LUFS floor; targeting the floor",
+            measured,
+            floor,
+        )
+        return floor
     return float(measured)
 
 

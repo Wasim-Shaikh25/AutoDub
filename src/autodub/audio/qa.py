@@ -8,7 +8,9 @@ from pathlib import Path
 import numpy as np
 
 from autodub.asr.hallucination import looks_like_source_language
+from autodub.audio.diarize import estimate_clip_acoustics, genders_conflict
 from autodub.audio.dynamics import rms_db, soft_limit
+from autodub.audio.intelligibility import check_intelligibility
 from autodub.audio.intensity import active_speech_db, rms_to_db, slice_db
 from autodub.audio.io import duration_seconds, load_wav, save_wav, to_mono, to_stereo
 from autodub.audio.vad import frame_rms_envelope
@@ -20,6 +22,12 @@ CLARITY_TARGET_DB = 10.5
 SPEECH_OUTLIER_DB = 6.0
 INTENSITY_MISMATCH = 0.45
 MAX_REPAIR_GAIN_DB = 8.0
+SYNC_DRIFT_FAIL_S = 0.30
+SYNC_OVERRUN_FAIL_S = 0.30
+PACE_RUSHED_RATIO = 0.55
+PACE_SLOW_RATIO = 1.85
+PROSODY_CORR_FAIL = 0.12
+MAX_QA_RESYNTH = 24
 
 
 def match_audio_duration(
@@ -182,6 +190,108 @@ def compare_intensity(original: dict, dubbed: dict) -> dict:
         "hotter": hotter,
         "quieter": quieter,
         "mismatch": mismatch,
+    }
+
+
+def slice_audio(audio: np.ndarray, sr: int, start: float, end: float) -> np.ndarray:
+    clip = to_mono(np.asarray(audio, dtype=np.float32))
+    a = max(0, int(round(float(start) * sr)))
+    b = min(clip.size, int(round(float(end) * sr)))
+    if b <= a:
+        return np.zeros(1, dtype=np.float32)
+    return clip[a:b].copy()
+
+
+def envelope_correlation(original: np.ndarray, dubbed: np.ndarray, sr: int) -> float:
+    """Pearson correlation of 20 ms RMS envelopes, resampled to the shorter clip."""
+    orig_env, _ = frame_rms_envelope(to_mono(original), sr, frame_ms=20.0)
+    dub_env, _ = frame_rms_envelope(to_mono(dubbed), sr, frame_ms=20.0)
+    n = min(int(orig_env.size), int(dub_env.size))
+    if n < 3:
+        return 0.0
+    return pearson(orig_env[:n].tolist(), dub_env[:n].tolist())
+
+
+def compare_vocal_layers(
+    original_clip: np.ndarray,
+    dubbed_clip: np.ndarray,
+    sr: int,
+    *,
+    target_text: str,
+    original_duration: float,
+    dubbed_duration: float,
+    start_drift_s: float = 0.0,
+    end_overrun_s: float = 0.0,
+    transcribe_fn=None,
+    dubbed_wav: Path | None = None,
+) -> dict:
+    """Compare separated original vocals against the dubbed vocal layer."""
+    orig = to_mono(np.asarray(original_clip, dtype=np.float32))
+    dub = to_mono(np.asarray(dubbed_clip, dtype=np.float32))
+    orig_ac = estimate_clip_acoustics(orig, sr) if orig.size > 8 else None
+    dub_ac = estimate_clip_acoustics(dub, sr) if dub.size > 8 else None
+    orig_gender = orig_ac.gender if orig_ac is not None else "unknown"
+    dub_gender = dub_ac.gender if dub_ac is not None else "unknown"
+    orig_f0 = float(orig_ac.median_f0_hz) if orig_ac is not None else 0.0
+    dub_f0 = float(dub_ac.median_f0_hz) if dub_ac is not None else 0.0
+    gender_mismatch = genders_conflict(orig_gender, dub_gender)
+
+    intel = None
+    if dubbed_wav is not None and Path(dubbed_wav).exists():
+        intel = check_intelligibility(dubbed_wav, target_text, transcribe_fn=transcribe_fn)
+    words_ok = True if intel is None else bool(intel.ok)
+    wer = 0.0 if intel is None else float(intel.wer)
+
+    orig_dur = max(0.04, float(original_duration) or 0.04)
+    dub_dur = max(0.04, float(dubbed_duration) or 0.04)
+    pace_ratio = dub_dur / orig_dur
+    rushed = pace_ratio < PACE_RUSHED_RATIO and orig_dur >= 0.45
+    slow = pace_ratio > PACE_SLOW_RATIO and orig_dur >= 0.45
+    drift_fail = abs(float(start_drift_s)) > SYNC_DRIFT_FAIL_S
+    overrun_fail = float(end_overrun_s) > SYNC_OVERRUN_FAIL_S
+    prosody_corr = envelope_correlation(orig, dub, sr) if orig.size > 8 and dub.size > 8 else 0.0
+    orig_feat = intensity_features(orig, sr)
+    dub_feat = intensity_features(dub, sr)
+    intensity = compare_intensity(orig_feat, dub_feat)
+    prosody_fail = prosody_corr < PROSODY_CORR_FAIL and orig_dur >= 0.8 and bool(intensity.get("mismatch"))
+
+    reasons: list[str] = []
+    if not words_ok:
+        reasons.append("intelligibility")
+    if gender_mismatch:
+        reasons.append("gender_mismatch")
+    if rushed:
+        reasons.append("rushed_pace")
+    if slow:
+        reasons.append("slow_pace")
+    if drift_fail:
+        reasons.append("start_drift")
+    if overrun_fail:
+        reasons.append("end_overrun")
+    if prosody_fail:
+        reasons.append("prosody_mismatch")
+
+    return {
+        "ok": not reasons,
+        "reasons": reasons,
+        "original_gender": orig_gender,
+        "dubbed_gender": dub_gender,
+        "original_f0_hz": round(orig_f0, 2),
+        "dubbed_f0_hz": round(dub_f0, 2),
+        "gender_mismatch": gender_mismatch,
+        "wer": round(wer, 4),
+        "intelligibility_ok": words_ok,
+        "transcript": "" if intel is None else intel.transcript,
+        "pace_ratio": round(pace_ratio, 4),
+        "rushed": rushed,
+        "slow": slow,
+        "start_drift_s": float(start_drift_s),
+        "end_overrun_s": float(end_overrun_s),
+        "prosody_correlation": round(float(prosody_corr), 4),
+        "intensity_mismatch": bool(intensity.get("mismatch")),
+        "needs_resynth": bool(
+            (not words_ok) or gender_mismatch or rushed or slow or drift_fail or overrun_fail
+        ),
     }
 
 
