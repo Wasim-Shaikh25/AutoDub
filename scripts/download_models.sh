@@ -36,12 +36,9 @@ if os.environ.get("DOWNLOAD_MUSETALK", "1") == "1":
 PY
 
 python - <<'PY'
-try:
-    from demucs.pretrained import get_model
-    get_model("htdemucs")
-    print("Demucs htdemucs cached.")
-except Exception as exc:
-    print("Demucs cache skipped:", exc)
+from demucs.pretrained import get_model
+get_model("htdemucs")
+print("Demucs htdemucs cached.")
 PY
 
 if [[ "${DOWNLOAD_INDEXTTS:-0}" == "1" ]]; then

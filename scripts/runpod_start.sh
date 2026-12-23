@@ -9,7 +9,7 @@ export AUTODUB_MEDIA_ROOT="${AUTODUB_MEDIA_ROOT:-/data}"
 export AUTODUB_MUSETALK_DIR="${AUTODUB_MUSETALK_DIR:-$MODELS/musetalk}"
 export AUTODUB_LATENTSYNC_DIR="${AUTODUB_LATENTSYNC_DIR:-$MODELS/latentsync}"
 export AUTODUB_INDEXTTS_MODEL_DIR="${AUTODUB_INDEXTTS_MODEL_DIR:-$MODELS/indextts2}"
-export AUTODUB_LIPSYNC="${AUTODUB_LIPSYNC:-musetalk}"
+export AUTODUB_LIPSYNC="${AUTODUB_LIPSYNC:-none}"
 export HF_HOME="${HF_HOME:-$MODELS/hf}"
 export TORCH_HOME="${TORCH_HOME:-$MODELS/torch}"
 export TRANSFORMERS_CACHE="${TRANSFORMERS_CACHE:-$MODELS/hf}"
@@ -28,7 +28,7 @@ rubberband --help >/dev/null 2>&1 && echo "rubberband-cli ready" || echo "rubber
 if [[ "${DOWNLOAD_MODELS_ON_START:-1}" == "1" ]]; then
   if [[ ! -f "$MODELS/.autodub_cache_ready" ]]; then
     echo "Caching models once onto $MODELS"
-    DOWNLOAD_MUSETALK=1 bash /app/scripts/download_models.sh || echo "Model cache step reported a warning"
+    DOWNLOAD_MUSETALK="${DOWNLOAD_MUSETALK:-0}" bash /app/scripts/download_models.sh
     touch "$MODELS/.autodub_cache_ready"
   else
     echo "Reusing cached models in $MODELS"

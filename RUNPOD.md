@@ -1,6 +1,6 @@
 # RunPod GPU deployment
 
-Goal: dub a **12-episode × 60-minute** season, including default MuseTalk lip-sync, on a RunPod Community Cloud **24 GB** GPU (RTX 4090 or RTX 3090) for about **$2** of GPU time, with models cached on a network volume.
+Goal: dub a **12-episode × 60-minute** season on a RunPod Community Cloud **24 GB** GPU (RTX 4090 or RTX 3090) for about **$2** of GPU time, with models cached on a network volume. Lip-sync stays **off by default**; pass `--lip-sync` only when you want MuseTalk.
 
 Prices move. Treat the numbers below as a planning sheet and check the live RunPod rate before you start.
 
@@ -29,17 +29,17 @@ A first boot that downloads Demucs + Whisper + Chatterbox/IndexTTS2 + MuseTalk c
    - Volume mount: `/workspace` (models at `/workspace/models`)
    - Episodes: `/data` or `/workspace/media`
    - Expose HTTP port **7860** for the Web UI
-   - Env: `HF_TOKEN`, optional LLM vars, `AUTODUB_MODELS_DIR=/workspace/models`, `AUTODUB_LIPSYNC=musetalk`, optional `RUNPOD_API_KEY` + `RUNPOD_POD_ID`
+   - Env: `HF_TOKEN`, optional LLM vars, `AUTODUB_MODELS_DIR=/workspace/models`, `AUTODUB_LIPSYNC=none`, optional `RUNPOD_API_KEY` + `RUNPOD_POD_ID`
 3. Copy the season onto the volume, e.g. `/data/season/ep01.mp4` …
 4. The container start script caches models once:
 
 ```bash
 bash scripts/runpod_start.sh
-# or, explicitly:
+# or, explicitly, when you plan to enable lip-sync:
 DOWNLOAD_MUSETALK=1 bash scripts/download_models.sh
 ```
 
-MuseTalk checkpoints are stored in `/workspace/models/musetalk`. LatentSync is optional (`DOWNLOAD_LATENTSYNC=1`).
+The start script writes `/workspace/models/.autodub_cache_ready` only after model downloads succeed. MuseTalk checkpoints are stored in `/workspace/models/musetalk` when `DOWNLOAD_MUSETALK=1`. LatentSync is optional (`DOWNLOAD_LATENTSYNC=1`).
 
 The default Docker image installs Chatterbox, ffmpeg (NVENC when the host provides it), `rubberband-cli`, CUDA torch for Demucs / faster-whisper / Chatterbox, and MuseTalk code. To bake IndexTTS2 into the image:
 
@@ -56,7 +56,6 @@ autodub batch /data/season --out /data/season_dubbed \
   --tts indextts2 \
   --translator nllb \
   --one-shot-llm \
-  --lip-sync \
   --lipsync-batch-size 16 \
   --half \
   --auto-stop-pod \
@@ -65,7 +64,7 @@ autodub batch /data/season --out /data/season_dubbed \
 
 The batch prints per-episode wall clock and estimated GPU cost, then writes `batch_summary.json`.
 
-Or start the UI (default container command) on port **7860**. MuseTalk is selected by default.
+Or start the UI (default container command) on port **7860**. Lip-sync stays off unless you enable it in the UI or pass `--lip-sync`.
 
 ## Rough stage budget (cached models, 4090, selective MuseTalk)
 
@@ -110,7 +109,8 @@ Volumes:
 
 - Creates `/data` and `/workspace/models`
 - Points Hugging Face / Torch / MuseTalk caches at the volume
-- Downloads MuseTalk and core weights once
+- Downloads core weights once (`DOWNLOAD_MUSETALK=1` to also cache MuseTalk)
+- Writes `.autodub_cache_ready` only after those downloads succeed
 - Prints `nvidia-smi`, NVENC, and rubberband status
 - Starts `autodub serve` on `$PORT` (default 7860)
 - Or runs a one-shot CLI if `AUTODUB_CLI` is set, e.g. `AUTODUB_CLI="batch /data/season --out /data/out --auto-stop-pod"`
@@ -126,4 +126,4 @@ Volumes:
 - Use `autodub find-dense-window episode.mp4 --seconds 600` before a 10-minute smoke test so you do not bench a quiet opening.
 - Multi-person shots pick the face with the highest mouth-motion variance and leave silent listeners untouched.
 - Source FPS is preserved, including 23.976 and 29.97, with short mask blending at window edges.
-- The Web UI has no multi-user auth unless you set `AUTODUB_API_TOKEN`.
+- The Web UI has no multi-user auth unless you set `AUTODUB_API_TOKEN`. When that token is set, the UI prompts for it and the API accepts `Authorization: Bearer` or the `autodub_token` HttpOnly cookie from `POST /api/auth`.
