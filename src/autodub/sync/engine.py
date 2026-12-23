@@ -177,6 +177,7 @@ def plan_placements(
         warnings: list[str] = []
         borrowed_before = 0.0
         borrowed_after = 0.0
+        # clip.start/end are true speech bounds; VAD pad is never applied here.
         placed_start = clip.start
         window = original_duration
 

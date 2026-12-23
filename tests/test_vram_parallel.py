@@ -279,7 +279,7 @@ def test_parallel_tts_oom_steps_down_and_keeps_finished_wavs(tmp_path: Path, mon
         )
     seen: list[tuple[int, tuple[str, ...]]] = []
 
-    def fake_pool(batch, settings, workers):
+    def fake_pool(batch, settings, workers, **_kwargs):
         seen.append((workers, tuple(job["id"] for job in batch)))
         rows = []
         for i, job in enumerate(batch):

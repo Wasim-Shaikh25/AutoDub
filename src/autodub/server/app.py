@@ -7,30 +7,73 @@ import os
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
+from fastapi import Cookie, FastAPI, File, Form, Header, HTTPException, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, ValidationError
 
 from autodub.config import get_settings
 from autodub.device import describe_device, resolve_device
 from autodub.gpu import describe_profile
-from autodub.server.jobs import get_store
+from autodub.server.jobs import get_store, public_job_dict, resolve_job_llm_credentials, settings_from_job_config
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 VIDEO_EXTS = {".mp4", ".mkv", ".mov", ".webm", ".m4v"}
+AUTH_COOKIE = "autodub_token"
+UPLOAD_CHUNK_SIZE = 1024 * 1024
 
 app = FastAPI(title="AutoDub", version="0.1.0")
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 
-def _check_token(authorization: str | None) -> None:
+class AuthRequest(BaseModel):
+    token: str = ""
+
+
+def _configured_token() -> str:
     settings = get_settings()
-    token = settings.api_token or os.environ.get("AUTODUB_API_TOKEN", "")
-    if not token:
+    return (settings.api_token or os.environ.get("AUTODUB_API_TOKEN", "") or "").strip()
+
+
+def _provided_token(authorization: str | None, cookie_token: str | None) -> str:
+    if authorization:
+        scheme, _, value = authorization.partition(" ")
+        if scheme.lower() == "bearer" and value.strip():
+            return value.strip()
+    return (cookie_token or "").strip()
+
+
+def _check_token(
+    authorization: str | None,
+    autodub_token: str | None = None,
+) -> None:
+    expected = _configured_token()
+    if not expected:
         return
-    expected = f"Bearer {token}"
-    if authorization != expected:
+    if _provided_token(authorization, autodub_token) != expected:
         raise HTTPException(status_code=401, detail="Unauthorized")
+
+
+def _safe_upload_name(filename: str | None, default: str) -> str:
+    name = Path(filename or default).name.strip()
+    return name or default
+
+
+async def _save_upload(upload: UploadFile, dest: Path) -> None:
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with dest.open("wb") as out:
+        while True:
+            chunk = await upload.read(UPLOAD_CHUNK_SIZE)
+            if not chunk:
+                break
+            out.write(chunk)
+
+
+def _resolve_job_llm_fields(llm_base_url: str, llm_api_key: str, settings) -> tuple[str, str]:
+    return resolve_job_llm_credentials(
+        {"llm_base_url": llm_base_url, "llm_api_key": llm_api_key},
+        settings,
+    )
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -51,12 +94,36 @@ def health() -> dict[str, Any]:
         "gpu": describe_profile(),
         "tts_workers": settings.tts_workers,
         "lipsync_workers": settings.lipsync_workers,
+        "auth_required": bool(_configured_token()),
     }
 
 
+@app.post("/api/auth")
+def login(payload: AuthRequest) -> JSONResponse:
+    expected = _configured_token()
+    if not expected:
+        return JSONResponse({"ok": True, "auth_required": False})
+    if (payload.token or "").strip() != expected:
+        raise HTTPException(status_code=401, detail="Unauthorized")
+    response = JSONResponse({"ok": True, "auth_required": True})
+    response.set_cookie(
+        key=AUTH_COOKIE,
+        value=expected,
+        httponly=True,
+        samesite="strict",
+        path="/",
+        secure=False,
+    )
+    return response
+
+
 @app.get("/api/browse")
-def browse(path: str = "", authorization: str | None = Header(default=None)) -> dict[str, Any]:
-    _check_token(authorization)
+def browse(
+    path: str = "",
+    authorization: str | None = Header(default=None),
+    autodub_token: str | None = Cookie(default=None),
+) -> dict[str, Any]:
+    _check_token(authorization, autodub_token)
     settings = get_settings()
     root = settings.media_root.resolve()
     target = (root / path).resolve() if path else root
@@ -82,6 +149,7 @@ def browse(path: str = "", authorization: str | None = Header(default=None)) -> 
 @app.post("/api/jobs")
 async def create_job(
     authorization: str | None = Header(default=None),
+    autodub_token: str | None = Cookie(default=None),
     video: UploadFile | None = File(default=None),
     subtitle: UploadFile | None = File(default=None),
     media_path: str | None = Form(default=None),
@@ -102,12 +170,15 @@ async def create_job(
     lipsync_workers: str = Form(default="auto"),
     max_stretch_pct: float = Form(default=8.0),
     resume: bool = Form(default=True),
-    use_line_emotion_ref: bool = Form(default=False),
+    use_line_emotion_ref: bool = Form(default=True),
     lipsync: str = Form(default="none"),
     lip_sync: bool = Form(default=False),
     audio_only: bool = Form(default=False),
     preserve_bg_vocals: bool = Form(default=True),
+    preserve_ambient_bed: bool = Form(default=True),
     fg_snr_db: float = Form(default=8.0),
+    loudness_mode: str = Form(default="match"),
+    words_per_second: float = Form(default=2.5),
     lipsync_batch_size: int = Form(default=16),
     min_face_px: int = Form(default=80),
     use_subtitles: bool = Form(default=True),
@@ -115,7 +186,7 @@ async def create_job(
     cinema_blend: bool = Form(default=True),
     pick_dense_window: float = Form(default=0.0),
 ) -> dict[str, Any]:
-    _check_token(authorization)
+    _check_token(authorization, autodub_token)
     settings = get_settings()
     store = get_store(settings)
     uploads = settings.data_dir / "uploads"
@@ -126,8 +197,8 @@ async def create_job(
         suffix = Path(video.filename).suffix.lower() or ".mp4"
         if suffix not in VIDEO_EXTS:
             raise HTTPException(status_code=400, detail="Unsupported video type")
-        dest = uploads / f"{os.urandom(6).hex()}_{Path(video.filename).name}"
-        dest.write_bytes(await video.read())
+        dest = uploads / f"{os.urandom(6).hex()}_{_safe_upload_name(video.filename, 'upload.mp4')}"
+        await _save_upload(video, dest)
         video_path = dest
     elif media_path:
         root = settings.media_root.resolve()
@@ -145,10 +216,11 @@ async def create_job(
         suffix = Path(subtitle.filename).suffix.lower()
         if suffix not in {".srt", ".ass", ".ssa", ".vtt"}:
             raise HTTPException(status_code=400, detail="Unsupported subtitle type")
-        dest = uploads / f"{os.urandom(6).hex()}_{Path(subtitle.filename).name}"
-        dest.write_bytes(await subtitle.read())
+        dest = uploads / f"{os.urandom(6).hex()}_{_safe_upload_name(subtitle.filename, 'upload.srt')}"
+        await _save_upload(subtitle, dest)
         subtitle_path = str(dest)
 
+    resolved_url, resolved_key = _resolve_job_llm_fields(llm_base_url, llm_api_key, settings)
     config = {
         "source_lang": source_lang,
         "target_lang": target_lang,
@@ -158,8 +230,8 @@ async def create_job(
         "one_shot_llm": bool(one_shot_llm or translator == "llm"),
         "backend": backend,
         "device": device,
-        "llm_base_url": llm_base_url or settings.llm_base_url,
-        "llm_api_key": llm_api_key or settings.llm_api_key,
+        "llm_base_url": resolved_url,
+        "llm_api_key": resolved_key,
         "llm_model": llm_model or settings.llm_model,
         "min_gap_ms": min_gap_ms,
         "max_rewrite_attempts": max_rewrite_attempts,
@@ -171,7 +243,10 @@ async def create_job(
         "audio_only": bool(audio_only),
         "lipsync": "none" if audio_only else (lipsync if lipsync not in {"", "none"} else ("musetalk" if lip_sync else "none")),
         "preserve_bg_vocals": preserve_bg_vocals,
+        "preserve_ambient_bed": preserve_ambient_bed,
         "fg_snr_db": fg_snr_db,
+        "loudness_mode": loudness_mode,
+        "words_per_second": words_per_second,
         "lipsync_batch_size": lipsync_batch_size,
         "min_face_px": min_face_px,
         "use_subtitles": use_subtitles,
@@ -180,23 +255,34 @@ async def create_job(
         "cinema_blend": cinema_blend,
         "pick_dense_window": pick_dense_window,
     }
-    job = store.create(video_path, config, settings)
-    return job.to_dict()
+    try:
+        settings_from_job_config(settings, config)
+        job = store.create(video_path, config, settings)
+    except ValidationError as exc:
+        raise HTTPException(status_code=422, detail=exc.errors()) from exc
+    return public_job_dict(job)
 
 
 @app.get("/api/jobs")
-def list_jobs(authorization: str | None = Header(default=None)) -> dict[str, Any]:
-    _check_token(authorization)
+def list_jobs(
+    authorization: str | None = Header(default=None),
+    autodub_token: str | None = Cookie(default=None),
+) -> dict[str, Any]:
+    _check_token(authorization, autodub_token)
     return {"jobs": get_store().list_jobs()}
 
 
 @app.get("/api/jobs/{job_id}")
-def get_job(job_id: str, authorization: str | None = Header(default=None)) -> dict[str, Any]:
-    _check_token(authorization)
+def get_job(
+    job_id: str,
+    authorization: str | None = Header(default=None),
+    autodub_token: str | None = Cookie(default=None),
+) -> dict[str, Any]:
+    _check_token(authorization, autodub_token)
     job = get_store().get(job_id)
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")
-    payload = job.to_dict()
+    payload = public_job_dict(job)
     report_path = _report_path(job)
     if report_path and report_path.exists():
         payload["sync_report"] = json.loads(report_path.read_text(encoding="utf-8"))
@@ -204,8 +290,12 @@ def get_job(job_id: str, authorization: str | None = Header(default=None)) -> di
 
 
 @app.get("/api/jobs/{job_id}/events")
-async def job_events(job_id: str, authorization: str | None = Header(default=None)):
-    _check_token(authorization)
+async def job_events(
+    job_id: str,
+    authorization: str | None = Header(default=None),
+    autodub_token: str | None = Cookie(default=None),
+):
+    _check_token(authorization, autodub_token)
     import asyncio
 
     async def gen():
@@ -215,7 +305,7 @@ async def job_events(job_id: str, authorization: str | None = Header(default=Non
             if not job:
                 yield "data: {\"error\": \"not found\"}\n\n"
                 break
-            payload = json.dumps(job.to_dict())
+            payload = json.dumps(public_job_dict(job))
             if payload != last:
                 yield f"data: {payload}\n\n"
                 last = payload
@@ -227,8 +317,13 @@ async def job_events(job_id: str, authorization: str | None = Header(default=Non
 
 
 @app.get("/api/jobs/{job_id}/download/{kind}")
-def download(job_id: str, kind: str, authorization: str | None = Header(default=None)):
-    _check_token(authorization)
+def download(
+    job_id: str,
+    kind: str,
+    authorization: str | None = Header(default=None),
+    autodub_token: str | None = Cookie(default=None),
+):
+    _check_token(authorization, autodub_token)
     job = get_store().get(job_id)
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")

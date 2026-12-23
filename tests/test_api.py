@@ -44,6 +44,8 @@ def test_web_ui_renders(tmp_data: Path):
     assert "audio_only" in js.text
     assert "syncAudioOnlyUi" in js.text
     assert "download/audio" in js.text
+    assert "textContent" in js.text
+    assert "/api/auth" in js.text
 
 
 def test_health_and_browse(tmp_data: Path, synth_video: Path):

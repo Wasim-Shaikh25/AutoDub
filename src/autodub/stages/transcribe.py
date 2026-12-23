@@ -132,7 +132,11 @@ def run_transcribe(
         asr_min_logprob=settings.asr_min_logprob,
         asr_max_no_speech=settings.asr_max_no_speech,
     )
-    bleed_windows = speech_windows_for_bleed(segments, unsubtitled)
+    bleed_windows = speech_windows_for_bleed(
+        segments,
+        unsubtitled,
+        pad_s=settings.vad_pad_s,
+    )
     save_alignment_meta(
         work_dir,
         pad_s=settings.vad_pad_s,

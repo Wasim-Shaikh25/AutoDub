@@ -85,6 +85,85 @@ FILLER = {
     "maybe",
 }
 
+# Never drop these: removing them mangles questions, pronouns, and clause structure.
+PROTECTED = {
+    "i",
+    "you",
+    "he",
+    "she",
+    "we",
+    "they",
+    "me",
+    "him",
+    "her",
+    "us",
+    "them",
+    "my",
+    "your",
+    "his",
+    "our",
+    "their",
+    "a",
+    "an",
+    "the",
+    "is",
+    "are",
+    "was",
+    "were",
+    "be",
+    "been",
+    "am",
+    "do",
+    "does",
+    "did",
+    "can",
+    "could",
+    "will",
+    "would",
+    "shall",
+    "should",
+    "may",
+    "might",
+    "must",
+    "have",
+    "has",
+    "had",
+    "not",
+    "no",
+    "n't",
+    "that",
+    "this",
+    "these",
+    "those",
+    "so",
+    "then",
+    "if",
+    "because",
+    "and",
+    "or",
+    "but",
+    "to",
+    "of",
+    "in",
+    "on",
+    "for",
+    "with",
+    "as",
+    "at",
+    "from",
+    "what",
+    "who",
+    "whom",
+    "whose",
+    "which",
+    "when",
+    "where",
+    "why",
+    "how",
+    "there",
+    "here",
+}
+
 # Stage 4 only removes these when a line is already over budget.
 _SAFE_DISCOURSE_RE = re.compile(
     r"(?i)(?:^|[\s,])(?:well|you know|actually|basically)\s*,\s*"
@@ -137,20 +216,40 @@ def upfront_budgets(duration_s: float, words_per_second: float | None = None) ->
 
 
 def compress_english(text: str, duration_s: float) -> str:
-    """Stage 5 rewrite compressor. Never used as the Stage 4 first-pass condenser."""
+    """Shorten a line by dropping optional fillers only. Never delete grammar."""
     original = (text or "").strip()
-    if not original:
+    words = [w for w in original.replace("—", " ").split() if w]
+    if not words:
         return original
-    tightened = condense_to_window(original, duration_s, words_per_second=2.5)
     budget = target_word_budget(duration_s)
-    words = [w for w in tightened.split() if w]
-    kept = [w for w in words if _token_key(w) not in FILLER]
+
+    def _stem(token: str) -> str:
+        return token.lower().strip(".,!?;:\"'")
+
+    kept = [w for w in words if _stem(w) not in FILLER or _stem(w) in PROTECTED]
     if not kept:
-        kept = words
+        kept = list(words)
+    # If still over budget, drop remaining optional fillers / intensifiers from
+    # the end, never pronouns, auxiliaries, or clause markers, and never chop
+    # the sentence down to a prefix.
     if len(kept) > budget:
-        kept = kept[:budget]
-    out = _clean_dangling_punct(" ".join(kept).strip())
-    return _restore_terminal_punct(original, out) or original
+        trimmed: list[str] = []
+        overflow = len(kept) - budget
+        for word in reversed(kept):
+            stem = _stem(word)
+            if overflow > 0 and stem in FILLER and stem not in PROTECTED:
+                overflow -= 1
+                continue
+            trimmed.append(word)
+        kept = list(reversed(trimmed)) or kept
+    out = " ".join(kept).strip()
+    if original.endswith("?") and not out.endswith("?"):
+        out += "?"
+    elif original.endswith("!") and not out.endswith("!"):
+        out += "!"
+    elif original.endswith(".") and out and not out.endswith((".", "!", "?")):
+        out += "."
+    return out or original
 
 
 def condense_to_window(
@@ -216,6 +315,7 @@ def _restore_terminal_punct(original: str, condensed: str) -> str:
     elif original.endswith(".") and not out.endswith((".", "!", "?")):
         out += "."
     return out
+
 
 
 _EXPAND_MAP = {

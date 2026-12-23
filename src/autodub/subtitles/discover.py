@@ -55,7 +55,7 @@ def discover_subtitles(
 
     sidecar = find_sidecar(video, source_lang=source_lang, target_lang=target_lang)
     if sidecar:
-        return sidecar
+        return _apply_slice_offset(sidecar, video)
 
     embedded = extract_embedded_subtitles(
         video,
@@ -73,11 +73,31 @@ def find_sidecar(video: Path, *, source_lang: str, target_lang: str) -> Subtitle
     stem = video.stem
     parent = video.parent
     candidates: list[Path] = []
-    for lang in _lang_tags(target_lang) + _lang_tags(source_lang):
-        for ext in SIDECAR_EXTS:
-            candidates.append(parent / f"{stem}.{lang}{ext}")
-    for ext in SIDECAR_EXTS:
-        candidates.append(parent / f"{stem}{ext}")
+    stems = [stem]
+    for suffix in (".dense",):
+        if stem.endswith(suffix):
+            stems.append(stem[: -len(suffix)])
+    if stem.startswith("chunk_"):
+        meta = _read_slice_meta(video)
+        source_stem = Path(str(meta.get("source") or "")).stem
+        if source_stem:
+            stems.append(source_stem)
+    seen_stems: list[str] = []
+    for item in stems:
+        if item and item not in seen_stems:
+            seen_stems.append(item)
+    search_dirs = [parent]
+    meta = _read_slice_meta(video)
+    source_path = Path(str(meta.get("source") or ""))
+    if source_path.parent.exists():
+        search_dirs.append(source_path.parent)
+    for folder in search_dirs:
+        for stem_name in seen_stems:
+            for lang in _lang_tags(target_lang) + _lang_tags(source_lang):
+                for ext in SIDECAR_EXTS:
+                    candidates.append(folder / f"{stem_name}.{lang}{ext}")
+            for ext in SIDECAR_EXTS:
+                candidates.append(folder / f"{stem_name}{ext}")
     seen: set[Path] = set()
     ranked: list[tuple[int, Path, str]] = []
     for path in candidates:
@@ -320,6 +340,122 @@ def _lang_from_name(path: Path, source_lang: str, target_lang: str) -> str:
             if f".{tag}." in name or name.endswith(f".{tag}{path.suffix.lower()}"):
                 return _normalize_lang(lang)
     return ""
+
+
+def slice_meta_path(video: Path) -> Path:
+    video = Path(video)
+    return video.with_suffix(video.suffix + ".slice.json")
+
+
+def _read_slice_meta(video: Path) -> dict:
+    path = slice_meta_path(video)
+    if not path.exists():
+        alt = Path(video).with_suffix(".slice.json")
+        path = alt if alt.exists() else path
+    if not path.exists():
+        return {}
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def offset_cues_for_slice(cues: list, start: float, end: float) -> list:
+    from autodub.subtitles.models import SubtitleCue
+
+    shifted = []
+    window = max(0.0, float(end) - float(start))
+    for i, cue in enumerate(cues, start=1):
+        if cue.end <= start or cue.start >= end:
+            continue
+        shifted.append(
+            SubtitleCue(
+                start=max(0.0, float(cue.start) - float(start)),
+                end=min(window, max(0.04, float(cue.end) - float(start))),
+                text=cue.text,
+                raw_text=cue.raw_text,
+                index=i,
+            )
+        )
+    return shifted
+
+
+def _format_srt_ts(seconds: float) -> str:
+    ms = int(round(max(0.0, seconds) * 1000))
+    h, rem = divmod(ms, 3_600_000)
+    m, rem = divmod(rem, 60_000)
+    s, milli = divmod(rem, 1000)
+    return f"{h:02d}:{m:02d}:{s:02d},{milli:03d}"
+
+
+def write_srt_cues(path: Path, cues: list) -> Path:
+    lines: list[str] = []
+    for i, cue in enumerate(cues, start=1):
+        lines.append(str(i))
+        lines.append(f"{_format_srt_ts(cue.start)} --> {_format_srt_ts(cue.end)}")
+        lines.append(cue.text)
+        lines.append("")
+    Path(path).write_text("\n".join(lines), encoding="utf-8")
+    return Path(path)
+
+
+def write_sliced_sidecars(
+    source_video: Path,
+    sliced_video: Path,
+    *,
+    start: float,
+    end: float,
+    source_lang: str,
+    target_lang: str,
+    explicit: Path | str | None = None,
+) -> None:
+    """Write slice metadata and timestamp-shifted sidecars next to a cut clip."""
+    source_video = Path(source_video)
+    sliced_video = Path(sliced_video)
+    meta = {
+        "source": str(source_video.resolve()),
+        "start": float(start),
+        "end": float(end),
+        "sidecars_offset": True,
+    }
+    slice_meta_path(sliced_video).write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    sources: list[Path] = []
+    if explicit:
+        explicit_path = Path(explicit)
+        if explicit_path.exists():
+            sources.append(explicit_path)
+    found = find_sidecar(source_video, source_lang=source_lang, target_lang=target_lang)
+    if found and found.path:
+        sources.append(Path(found.path))
+    for lang in _lang_tags(target_lang) + _lang_tags(source_lang):
+        for ext in SIDECAR_EXTS:
+            candidate = source_video.parent / f"{source_video.stem}.{lang}{ext}"
+            if candidate.exists():
+                sources.append(candidate)
+    seen: set[Path] = set()
+    for src in sources:
+        src = src.resolve()
+        if src in seen or not src.exists():
+            continue
+        seen.add(src)
+        cues = parse_subtitle_file(src)
+        shifted = offset_cues_for_slice(cues, start, end)
+        lang = _lang_from_name(src, source_lang, target_lang)
+        dest_name = f"{sliced_video.stem}.{lang}{src.suffix.lower() or '.srt'}" if lang else f"{sliced_video.stem}{src.suffix.lower() or '.srt'}"
+        write_srt_cues(sliced_video.parent / dest_name, shifted)
+
+
+def _apply_slice_offset(discovery: SubtitleDiscovery, video: Path) -> SubtitleDiscovery:
+    meta = _read_slice_meta(video)
+    if not meta or not discovery.usable:
+        return discovery
+    path = Path(discovery.path) if discovery.path else None
+    if path is not None and path.stem.startswith(Path(video).stem):
+        return discovery
+    start = float(meta.get("start") or 0.0)
+    end = float(meta.get("end") or start)
+    discovery.cues = offset_cues_for_slice(discovery.cues, start, end)
+    return discovery
 
 
 def _role_for_lang(language: str, source_lang: str, target_lang: str) -> str | None:

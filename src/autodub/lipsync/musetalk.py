@@ -309,10 +309,14 @@ def _find_output(result_dir: Path, version: str, result_name: str) -> Path | Non
     expected = result_dir / version / result_name
     if expected.exists() and expected.stat().st_size > 0:
         return expected
-    videos = [
+    # Only accept files whose name matches this window. Never return an
+    # unrelated newest mp4 from another window if the expected output is missing.
+    wanted = Path(result_name).name
+    matches = [
         p
-        for p in result_dir.rglob("*.mp4")
-        if not p.name.endswith("_concat.mp4") and not p.name.startswith("temp_") and p.stat().st_size > 0
+        for p in result_dir.rglob(wanted)
+        if p.is_file() and p.stat().st_size > 0 and not p.name.endswith("_concat.mp4")
     ]
-    videos.sort(key=lambda p: p.stat().st_mtime, reverse=True)
-    return videos[0] if videos else None
+    if len(matches) == 1:
+        return matches[0]
+    return None

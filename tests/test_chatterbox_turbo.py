@@ -275,9 +275,9 @@ def test_dockerfile_pins_chatterbox_and_installs_diffusers():
     dockerfile = Path(__file__).resolve().parents[1] / "Dockerfile"
     text = dockerfile.read_text(encoding="utf-8")
     assert "diffusers==0.29.0" in text
-    assert "chatterbox-tts==0.1.7" in text or "chatterbox-tts==0.1.6" in text
-    constraints = (Path(__file__).resolve().parents[1] / "constraints-docker.txt").read_text(encoding="utf-8")
-    assert "torch>=2.4.0,<2.5.0" in constraints
-    assert "numpy>=1.26.0,<2.1.0" in constraints
-    assert "transformers>=4.41.0,<5.0.0" in constraints
+    assert "chatterbox-tts==0.1.7" in text
+    assert "torch==2.6.0" in text
+    assert "transformers==5.2.0" in text
+    assert "numpy>=1.26,<2.0" in text
+    assert "from chatterbox.tts_turbo import ChatterboxTurboTTS" in text
 

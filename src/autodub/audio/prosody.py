@@ -7,7 +7,7 @@ from pathlib import Path
 
 import numpy as np
 
-from autodub.audio.io import load_wav, to_mono
+from autodub.audio.io import load_wav, load_wav_slice, to_mono
 from autodub.audio.vad import frame_rms_envelope, speech_threshold
 from autodub.emotion import EmotionTag, clamp_intensity, normalize_emotion
 
@@ -108,12 +108,16 @@ def extract_line_prosody(
     end: float,
     *,
     pause_s: float = 0.25,
+    mono: np.ndarray | None = None,
+    sr: int | None = None,
 ) -> ProsodyFeatures:
-    audio, sr = load_wav(vocals_path)
-    mono = to_mono(audio)
-    a = max(0, int(start * sr))
-    b = min(len(mono), int(end * sr))
-    return extract_prosody(mono[a:b], sr, pause_s=pause_s)
+    if mono is not None and sr:
+        clip_sr = int(sr)
+        a = max(0, int(start * clip_sr))
+        b = min(len(mono), int(end * clip_sr))
+        return extract_prosody(np.asarray(mono[a:b], dtype=np.float32), clip_sr, pause_s=pause_s)
+    audio, clip_sr = load_wav_slice(vocals_path, start, end)
+    return extract_prosody(to_mono(audio), clip_sr, pause_s=pause_s)
 
 
 def classify_intensity(mean: float, peak: float, std: float) -> str:

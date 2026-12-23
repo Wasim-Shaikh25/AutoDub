@@ -174,21 +174,33 @@ def normalize_tts_name(value: object) -> str:
     return aliases.get(text, text or "chatterbox")
 
 
+def apply_settings_overrides(settings: Settings, overrides: dict[str, object]) -> Settings:
+    """Merge overrides through Pydantic validation so invalid enums fail cleanly."""
+    cleaned = {k: v for k, v in overrides.items() if v is not None}
+    if not cleaned:
+        return settings
+    if "tts" in cleaned:
+        cleaned["tts"] = normalize_tts_name(cleaned["tts"])
+    if "tts_workers" in cleaned:
+        cleaned["tts_workers"] = Settings._coerce_workers(cleaned["tts_workers"])
+    if "lipsync_workers" in cleaned:
+        cleaned["lipsync_workers"] = Settings._coerce_workers(cleaned["lipsync_workers"])
+    if "face_gate_workers" in cleaned:
+        cleaned["face_gate_workers"] = Settings._coerce_workers(cleaned["face_gate_workers"])
+    payload = settings.model_dump()
+    payload.update(cleaned)
+    validated = Settings.model_validate(payload)
+    if validated.one_shot_llm and validated.translator == "nllb":
+        payload = validated.model_dump()
+        payload["translator"] = "llm"
+        validated = Settings.model_validate(payload)
+    return validated
+
+
 def get_settings(**overrides: object) -> Settings:
     settings = Settings()
     if overrides:
-        cleaned = {k: v for k, v in overrides.items() if v is not None}
-        if "tts" in cleaned:
-            cleaned["tts"] = normalize_tts_name(cleaned["tts"])
-        if "tts_workers" in cleaned:
-            cleaned["tts_workers"] = Settings._coerce_workers(cleaned["tts_workers"])
-        if "lipsync_workers" in cleaned:
-            cleaned["lipsync_workers"] = Settings._coerce_workers(cleaned["lipsync_workers"])
-        if "face_gate_workers" in cleaned:
-            cleaned["face_gate_workers"] = Settings._coerce_workers(cleaned["face_gate_workers"])
-        settings = settings.model_copy(update=cleaned)
-        if settings.one_shot_llm and settings.translator == "nllb":
-            settings = settings.model_copy(update={"translator": "llm"})
+        settings = apply_settings_overrides(settings, overrides)
     settings.data_dir.mkdir(parents=True, exist_ok=True)
     settings.models_dir.mkdir(parents=True, exist_ok=True)
     return settings

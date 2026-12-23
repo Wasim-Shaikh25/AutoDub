@@ -12,7 +12,24 @@ from autodub.audio.io import duration_seconds, load_wav
 
 logger = logging.getLogger(__name__)
 
-CACHE_VERSION = 2
+CACHE_VERSION = 3
+
+
+def file_digest(path: str | Path | None) -> str:
+    """Content digest so regenerated refs never reuse stale cached audio."""
+    if not path:
+        return ""
+    target = Path(path)
+    if not target.exists() or not target.is_file():
+        return str(path)
+    hasher = hashlib.sha256()
+    stat = target.stat()
+    mtime_ns = int(getattr(stat, "st_mtime_ns", int(stat.st_mtime * 1e9)))
+    hasher.update(f"{stat.st_size}:{mtime_ns}".encode("utf-8"))
+    with target.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b""):
+            hasher.update(chunk)
+    return hasher.hexdigest()
 
 
 def segment_fingerprint(
@@ -42,8 +59,8 @@ def segment_fingerprint(
         "sample_rate": int(sample_rate),
         "exaggeration": round(float(exaggeration), 4),
         "cfg_weight": round(float(cfg_weight), 4),
-        "speaker_ref": speaker_ref or "",
-        "emotion_ref": emotion_ref or "",
+        "speaker_ref": file_digest(speaker_ref) if speaker_ref else "",
+        "emotion_ref": file_digest(emotion_ref) if emotion_ref else "",
         "sync_mode": sync_mode,
         "max_rewrite_attempts": int(max_rewrite_attempts),
     }
@@ -64,7 +81,13 @@ def wav_duration(path: Path) -> float:
     return float(duration_seconds(audio, sr))
 
 
-def load_cached_segment(stage_dir: Path, segment_id: str, fingerprint: str) -> dict[str, Any] | None:
+def load_cached_segment(
+    stage_dir: Path,
+    segment_id: str,
+    fingerprint: str,
+    *,
+    require_finalized: bool = True,
+) -> dict[str, Any] | None:
     wav = cache_wav_path(stage_dir, segment_id)
     meta_path = cache_meta_path(stage_dir, segment_id)
     if not wav.exists() or wav.stat().st_size <= 0 or not meta_path.exists():
@@ -74,6 +97,8 @@ def load_cached_segment(stage_dir: Path, segment_id: str, fingerprint: str) -> d
     except Exception:
         return None
     if str(meta.get("fingerprint") or "") != fingerprint:
+        return None
+    if require_finalized and meta.get("finalized") is False:
         return None
     try:
         duration = float(meta.get("duration") or 0.0) or wav_duration(wav)
@@ -100,6 +125,7 @@ def save_cached_segment(
     raw_duration: float | None = None,
     emotion: str = "neutral",
     emotion_intensity: float = 0.4,
+    finalized: bool = True,
 ) -> Path:
     stage_dir = Path(stage_dir)
     stage_dir.mkdir(parents=True, exist_ok=True)
@@ -122,6 +148,7 @@ def save_cached_segment(
         "emotion": emotion,
         "emotion_intensity": float(emotion_intensity),
         "wav": dest.name,
+        "finalized": bool(finalized),
     }
     meta_path = cache_meta_path(stage_dir, segment_id)
     tmp_meta = meta_path.with_suffix(".json.tmp")

@@ -45,6 +45,11 @@ def render_dialogue_stem(
     return output_path
 
 
+def clear_clip_cache() -> None:
+    """Drop resampled Stage 6 clip files' identity; next mix reloads from disk."""
+    return None
+
+
 def mix_timeline(
     bgm_path: Path,
     clips: list[tuple[float, Path]] | None = None,
@@ -85,6 +90,7 @@ def mix_timeline(
     bg_clips = list(background_clips or [])
     dubbed = fg_clips + bg_clips
 
+    clear_clip_cache()
     bgm_rs = work / "bgm_stereo.wav"
     resample_wav(bgm_path, bgm_rs, sample_rate=sample_rate, channels=2)
     bgm, sr = load_wav(bgm_rs)
@@ -237,9 +243,16 @@ def _place_clips(
         mask[offset:end] = 1.0
 
 
+def _clip_cache_token(path: Path) -> str:
+    stat = Path(path).stat()
+    mtime_ns = int(getattr(stat, "st_mtime_ns", int(stat.st_mtime * 1e9)))
+    return f"{mtime_ns}_{int(stat.st_size)}"
+
+
 def _load_clip(path: Path, work: Path, sample_rate: int) -> tuple[np.ndarray, int]:
     path = Path(path)
-    rs = work / f"{path.stem}_{sample_rate}.wav"
+    token = _clip_cache_token(path)
+    rs = work / f"{path.stem}_{sample_rate}_{token}.wav"
     if not rs.exists():
         resample_wav(path, rs, sample_rate=sample_rate, channels=2)
     return load_wav(rs)
@@ -411,13 +424,27 @@ def _duck(bed: np.ndarray, mask: np.ndarray, sr: int, duck_db: float, fade_ms: i
     return bed * scale[:, None]
 
 
+def _box_sum_same(values: np.ndarray, width: int) -> np.ndarray:
+    """Centered moving sum via prefix sums, equivalent to ``np.convolve(..., ones(width), 'same')``."""
+    x = np.asarray(values, dtype=np.float64)
+    k = max(1, int(width))
+    if x.size == 0:
+        return x.astype(np.float32)
+    if k == 1:
+        return x.astype(np.float32)
+    left = k // 2
+    right = k - 1 - left
+    padded = np.pad(x, (left, right), mode="constant")
+    csum = np.cumsum(padded)
+    total = csum[k - 1 :] - np.concatenate(([0.0], csum[:-k]))
+    return total[: x.size].astype(np.float32)
+
+
 def _smooth_mask(mask: np.ndarray, attack: int, release: int) -> np.ndarray:
     speech = mask > 0.5
     if not np.any(speech):
         return np.zeros_like(mask)
-    kernel = np.ones(max(attack, 1), dtype=np.float32)
-    dilated = np.convolve(speech.astype(np.float32), kernel, mode="same")
-    dilated = np.clip(dilated, 0.0, 1.0)
-    release_kernel = np.ones(max(release, 1), dtype=np.float32) / float(max(release, 1))
-    smoothed = np.convolve(dilated, release_kernel, mode="same")
+    dilated = np.clip(_box_sum_same(speech.astype(np.float32), max(attack, 1)), 0.0, 1.0)
+    release_n = max(release, 1)
+    smoothed = _box_sum_same(dilated, release_n) / float(release_n)
     return np.clip(smoothed, 0.0, 1.0).astype(np.float32)

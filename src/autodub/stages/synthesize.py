@@ -125,6 +125,12 @@ def run_synthesize(
     release_cuda_memory("before Stage 5 TTS workers")
 
     prepared, faults = prepare_stage5_lines(work_dir, segments, refs, settings, raw_dir)
+    vocals_path = work_dir / "stage1" / "vocals.wav"
+    vocals_mono = None
+    vocals_sr = None
+    if vocals_path.exists():
+        _vocals_audio, vocals_sr = load_wav(vocals_path)
+        vocals_mono = to_mono(_vocals_audio)
 
     clips_for_slack = [
         TimedClip(item["seg"].id, item["seg"].speaker, item["seg"].start, item["seg"].end, item["seg"].duration, 0, item["seg"].layer)
@@ -139,13 +145,22 @@ def run_synthesize(
 
     pending_jobs: list[dict] = []
     cached_ids: set[str] = set()
+    raw_ready_ids: set[str] = set()
     for item in prepared:
-        cached = load_cached_segment(stage_dir, item["seg"].id, item["fingerprint"])
+        cached = load_cached_segment(stage_dir, item["seg"].id, item["fingerprint"], require_finalized=True)
         if cached:
             shutil.copy2(cached["path"], item["raw_path"])
             item["cached"] = cached
             cached_ids.add(item["seg"].id)
             logger.info("Stage 5 resume: skipping cached %s (%.2fs)", item["seg"].id, cached["duration"])
+            continue
+        raw_cached = load_cached_segment(
+            stage_dir, item["seg"].id, item["fingerprint"], require_finalized=False
+        )
+        if raw_cached:
+            shutil.copy2(raw_cached["path"], item["raw_path"])
+            raw_ready_ids.add(item["seg"].id)
+            logger.info("Stage 5 resume: reusing raw take %s; rewrite still pending", item["seg"].id)
             continue
         pending_jobs.append(_tts_job(item, item["text"], item["raw_path"], settings))
 
@@ -158,10 +173,17 @@ def run_synthesize(
     try:
         if pending_jobs:
             try:
-                synthesize_jobs_parallel(pending_jobs, settings, workers=workers, tts=tts_owned)
+                synthesize_jobs_parallel(
+                    pending_jobs,
+                    settings,
+                    workers=workers,
+                    tts=tts_owned,
+                    on_complete=lambda row: _cache_raw_job(stage_dir, prepared, row),
+                )
             except Exception as exc:  # noqa: BLE001 — isolate leftover lines below
                 logger.warning("Stage 5 TTS pool failed (%s); retrying remaining lines one by one", exc)
                 _synthesize_remaining_serial(pending_jobs, settings, tts_owned)
+                _cache_finished_raw_lines(stage_dir, prepared, cached_ids)
 
         _trim_prepared_takes(prepared, settings, cached_ids)
         tts_owned = _guard_runaway_takes(
@@ -248,10 +270,12 @@ def run_synthesize(
                 if not rewrite_jobs:
                     break
                 try:
-                    synthesize_jobs_parallel(rewrite_jobs, settings, workers=workers, tts=tts_owned)
+                    # Never pass a main-process TTS instance here: that forces
+                    # tts.parallel to run every rewrite serially.
+                    synthesize_jobs_parallel(rewrite_jobs, settings, workers=workers, tts=None)
                 except Exception as exc:  # noqa: BLE001
                     logger.warning("Rewrite TTS failed (%s); keeping previous takes", exc)
-                    _synthesize_remaining_serial(rewrite_jobs, settings, tts_owned)
+                    _synthesize_remaining_serial(rewrite_jobs, settings, None)
                 still_open: list[dict] = []
                 for item in active:
                     cand_path = item.get("rewrite_path")
@@ -300,6 +324,7 @@ def run_synthesize(
         emotions: dict[str, tuple[str, float]] = {}
         attempts_log: dict[str, list[dict]] = {}
         raw_durations: dict[str, float] = {}
+        pending_finalize: list[dict] = []
         for item in prepared:
             seg = item["seg"]
             originals[seg.id] = item["original"]
@@ -310,6 +335,9 @@ def run_synthesize(
                 rewrite_count = int(cached.get("rewrite_count") or 0)
                 raw_durations[seg.id] = float(cached.get("raw_duration") or tts_dur)
                 attempts_log[seg.id] = list(cached.get("attempts") or [])
+                item["final_text"] = text
+                item["final_duration"] = tts_dur
+                item["final_rewrite_count"] = rewrite_count
             else:
                 window = window_by_id.get(seg.id, seg.duration)
                 chosen = pick_closest(item.get("candidates") or [RewriteCandidate(item["text"], item.get("tts_dur") or 0.25, 0, str(item["raw_path"]))], window)
@@ -321,30 +349,52 @@ def run_synthesize(
                 rewrite_count = chosen.attempt
                 raw_durations[seg.id] = float(item.get("raw_duration") or tts_dur)
                 attempts_log[seg.id] = list(item.get("attempt_rows") or [])
-                _resynthesize_paused_line(item, text, settings, tts_owned)
-                if item["raw_path"].exists():
-                    try:
-                        _trim_wav_path(item["raw_path"], item, settings)
-                        tts_dur = wav_duration(item["raw_path"])
-                    except Exception:
-                        pass
+                item["final_text"] = text
+                item["final_duration"] = tts_dur
+                item["final_rewrite_count"] = rewrite_count
+                pending_finalize.append(item)
+            texts[seg.id] = item["final_text"]
+
+        _resynthesize_paused_lines(pending_finalize, texts, settings)
+        for item in pending_finalize:
+            seg = item["seg"]
+            tts_dur = float(item.get("final_duration") or 0.25)
+            if item["raw_path"].exists():
                 try:
-                    save_cached_segment(
-                        stage_dir,
-                        seg.id,
-                        wav_src=item["raw_path"],
-                        fingerprint=item["fingerprint"],
-                        text=text,
-                        speaker=seg.speaker,
-                        duration=tts_dur,
-                        rewrite_count=rewrite_count,
-                        attempts=attempts_log[seg.id],
-                        raw_duration=raw_durations[seg.id],
-                        emotion=seg.emotion,
-                        emotion_intensity=seg.emotion_intensity,
-                    )
-                except Exception as exc:  # noqa: BLE001
-                    logger.warning("Could not persist Stage 5 cache for %s: %s", seg.id, exc)
+                    _trim_wav_path(item["raw_path"], item, settings)
+                    tts_dur = wav_duration(item["raw_path"])
+                except Exception:
+                    pass
+                _guard_single_take(item, settings, window_by_id, faults)
+                try:
+                    tts_dur = wav_duration(item["raw_path"])
+                except Exception:
+                    pass
+            item["final_duration"] = tts_dur
+            try:
+                save_cached_segment(
+                    stage_dir,
+                    seg.id,
+                    wav_src=item["raw_path"],
+                    fingerprint=item["fingerprint"],
+                    text=item["final_text"],
+                    speaker=seg.speaker,
+                    duration=tts_dur,
+                    rewrite_count=int(item.get("final_rewrite_count") or 0),
+                    attempts=attempts_log[seg.id],
+                    raw_duration=raw_durations[seg.id],
+                    emotion=seg.emotion,
+                    emotion_intensity=seg.emotion_intensity,
+                    finalized=True,
+                )
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Could not persist Stage 5 cache for %s: %s", seg.id, exc)
+
+        for item in prepared:
+            seg = item["seg"]
+            text = str(item.get("final_text") or item["text"])
+            tts_dur = float(item.get("final_duration") or 0.25)
+            rewrite_count = int(item.get("final_rewrite_count") or 0)
             clip = TimedClip(seg.id, seg.speaker, seg.start, seg.end, tts_dur, rewrite_count, seg.layer)
             clips.append(clip)
             texts[seg.id] = text
@@ -403,16 +453,22 @@ def run_synthesize(
                 fit_path,
                 target_db=target_db,
             )
-            vocals_path = work_dir / "stage1" / "vocals.wav"
             if settings.envelope_transfer and vocals_path.exists():
                 try:
-                    transfer_line_envelope(
-                        fit_path,
-                        vocals_path,
-                        float(seg.start),
-                        float(seg.end),
-                        fit_path,
-                    )
+                    if vocals_mono is not None and vocals_sr:
+                        from autodub.audio.envelope import transfer_intensity_envelope
+
+                        a = max(0, int(float(seg.start) * vocals_sr))
+                        b = min(len(vocals_mono), int(float(seg.end) * vocals_sr))
+                        transfer_intensity_envelope(fit_path, vocals_mono[a:b], vocals_sr, fit_path)
+                    else:
+                        transfer_line_envelope(
+                            fit_path,
+                            vocals_path,
+                            float(seg.start),
+                            float(seg.end),
+                            fit_path,
+                        )
                     matched_db = float(seg.target_db or matched_db)
                 except Exception as exc:  # noqa: BLE001
                     logger.warning("Envelope transfer skipped for %s: %s", decision.segment_id, exc)
@@ -486,8 +542,17 @@ def prepare_stage5_lines(
     workers = max(1, min(len(segments), int(os.cpu_count() or 1)))
     logger.info("Stage 5 preparing %s lines with %s CPU threads", len(segments), workers)
 
+    vocals_mono = None
+    vocals_sr = None
+    vocals_path = work_dir / "stage1" / "vocals.wav"
+    if vocals_path.exists():
+        audio, vocals_sr = load_wav(vocals_path)
+        vocals_mono = to_mono(audio)
+
     def _one(seg: DialogueSegment) -> dict | None:
-        return _prepare_stage5_line(work_dir, seg, refs, settings, raw_dir)
+        return _prepare_stage5_line(
+            work_dir, seg, refs, settings, raw_dir, vocals_mono=vocals_mono, vocals_sr=vocals_sr
+        )
 
     prepared: list[dict] = []
     if workers == 1 or len(segments) == 1:
@@ -507,6 +572,8 @@ def _prepare_stage5_line(
     refs: dict,
     settings: Settings,
     raw_dir: Path,
+    vocals_mono=None,
+    vocals_sr: int | None = None,
 ) -> dict | None:
     text = (seg.translated or "").strip()
     if not text or looks_like_source_language(text, settings.source_lang, settings.target_lang):
@@ -516,7 +583,7 @@ def _prepare_stage5_line(
             return None
     originals_text = text
     _boost_emotion_from_line(work_dir, seg)
-    prosody = _apply_acoustic_prosody(work_dir, seg, settings)
+    prosody = _apply_acoustic_prosody(work_dir, seg, settings, vocals_mono=vocals_mono, vocals_sr=vocals_sr)
     if not seg.original_translated:
         seg.original_translated = text
     budget = target_word_budget(seg.duration, settings.words_per_second)
@@ -564,32 +631,44 @@ def _prepare_stage5_line(
     }
 
 
+def _cache_raw_job(stage_dir: Path, prepared: list[dict], row: dict) -> None:
+    job_id = str(row.get("id") or "")
+    item = next((entry for entry in prepared if entry["seg"].id == job_id), None)
+    if item is None:
+        return
+    _cache_one_raw_line(stage_dir, item)
+
+
+def _cache_one_raw_line(stage_dir: Path, item: dict) -> None:
+    raw_path = Path(item["raw_path"])
+    if not raw_path.exists() or raw_path.stat().st_size <= 0:
+        return
+    try:
+        duration = wav_duration(raw_path)
+        save_cached_segment(
+            stage_dir,
+            item["seg"].id,
+            wav_src=raw_path,
+            fingerprint=item["fingerprint"],
+            text=item["text"],
+            speaker=item["seg"].speaker,
+            duration=duration,
+            rewrite_count=0,
+            raw_duration=duration,
+            emotion=item["seg"].emotion,
+            emotion_intensity=item["seg"].emotion_intensity,
+            finalized=False,
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Could not persist Stage 5 raw cache for %s: %s", item["seg"].id, exc)
+
+
 def _cache_finished_raw_lines(stage_dir: Path, prepared: list[dict], cached_ids: set[str]) -> None:
     """Persist completed per-line WAVs immediately so an OOM retry never drops finished work."""
     for item in prepared:
-        seg_id = item["seg"].id
-        if seg_id in cached_ids:
+        if item["seg"].id in cached_ids:
             continue
-        raw_path = Path(item["raw_path"])
-        if not raw_path.exists() or raw_path.stat().st_size <= 0:
-            continue
-        try:
-            duration = wav_duration(raw_path)
-            save_cached_segment(
-                stage_dir,
-                seg_id,
-                wav_src=raw_path,
-                fingerprint=item["fingerprint"],
-                text=item["text"],
-                speaker=item["seg"].speaker,
-                duration=duration,
-                rewrite_count=0,
-                raw_duration=duration,
-                emotion=item["seg"].emotion,
-                emotion_intensity=item["seg"].emotion_intensity,
-            )
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("Could not persist Stage 5 cache for %s after TTS: %s", seg_id, exc)
+        _cache_one_raw_line(stage_dir, item)
 
 
 def _tts_job(item: dict, text: str, output: Path, settings: Settings, job_id: str | None = None) -> dict:
@@ -781,10 +860,23 @@ def _speaker_ref(work_dir: Path, refs: dict[str, str], seg: DialogueSegment) -> 
     return _same_gender_cluster_ref(work_dir, refs, seg, line_gender)
 
 
-def _apply_acoustic_prosody(work_dir: Path, seg: DialogueSegment, settings: Settings):
+def _apply_acoustic_prosody(
+    work_dir: Path,
+    seg: DialogueSegment,
+    settings: Settings,
+    vocals_mono=None,
+    vocals_sr: int | None = None,
+):
     vocals = work_dir / "stage1" / "vocals.wav"
     try:
-        features = extract_line_prosody(vocals, seg.start, seg.end, pause_s=settings.internal_pause_s)
+        features = extract_line_prosody(
+            vocals,
+            seg.start,
+            seg.end,
+            pause_s=settings.internal_pause_s,
+            mono=vocals_mono,
+            sr=vocals_sr,
+        )
     except Exception:
         from autodub.audio.prosody import ProsodyFeatures
 
@@ -922,43 +1014,53 @@ def _turbo_safe_speaker_ref(
     return speaker_ref
 
 
-def _resynthesize_paused_line(item: dict, text: str, settings: Settings, tts) -> None:
+def _paused_line_needed(item: dict, text: str) -> bool:
     features = item.get("prosody")
     pauses = list(getattr(features, "pauses", None) or [])
     if len(pauses) < 1:
-        return
+        return False
     words = [w for w in (text or "").split() if w]
-    if len(words) < 2:
+    return len(words) >= 2
+
+
+def _resynthesize_paused_lines(items: list[dict], texts: dict[str, str], settings: Settings) -> None:
+    pending = [item for item in items if _paused_line_needed(item, texts.get(item["seg"].id, item.get("text") or ""))]
+    if not pending:
         return
-    owned = tts
-    close = False
-    if owned is None:
-        owned = build_tts(settings)
-        close = True
+    owned = build_tts(settings)
     try:
-        mapped = item.get("mapped") or {}
-        synthesize_with_pauses(
-            owned,
-            text,
-            item["raw_path"],
-            pauses=pauses,
-            line_duration=float(item["seg"].duration),
-            language=settings.target_lang,
-            speaker_ref=item.get("speaker_ref"),
-            exaggeration=float(mapped.get("exaggeration") or settings.chatterbox_exaggeration),
-            cfg_weight=mapped.get("cfg_weight"),
-            emotion=str(mapped.get("emotion") or item["seg"].emotion),
-            emotion_intensity=float(mapped.get("emotion_intensity") or item["seg"].emotion_intensity),
-            emotion_ref=item.get("emotion_ref"),
-            target_duration=item["seg"].duration,
-            sample_rate=settings.sample_rate,
-        )
-        item["tts_dur"] = wav_duration(item["raw_path"])
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("Pause-aligned resynthesis skipped for %s: %s", item["seg"].id, exc)
+        for item in pending:
+            text = texts.get(item["seg"].id, item.get("text") or "")
+            features = item.get("prosody")
+            pauses = list(getattr(features, "pauses", None) or [])
+            mapped = item.get("mapped") or {}
+            try:
+                synthesize_with_pauses(
+                    owned,
+                    text,
+                    item["raw_path"],
+                    pauses=pauses,
+                    line_duration=float(item["seg"].duration),
+                    language=settings.target_lang,
+                    speaker_ref=item.get("speaker_ref"),
+                    exaggeration=float(mapped.get("exaggeration") or settings.chatterbox_exaggeration),
+                    cfg_weight=mapped.get("cfg_weight"),
+                    emotion=str(mapped.get("emotion") or item["seg"].emotion),
+                    emotion_intensity=float(mapped.get("emotion_intensity") or item["seg"].emotion_intensity),
+                    emotion_ref=item.get("emotion_ref"),
+                    target_duration=item["seg"].duration,
+                    sample_rate=settings.sample_rate,
+                )
+                item["tts_dur"] = wav_duration(item["raw_path"])
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Pause-aligned resynthesis skipped for %s: %s", item["seg"].id, exc)
     finally:
-        if close:
-            owned.unload()
+        owned.unload()
+
+
+def _resynthesize_paused_line(item: dict, text: str, settings: Settings, tts) -> None:
+    _ = tts
+    _resynthesize_paused_lines([item], {item["seg"].id: text}, settings)
 
 
 def _original_pause_seconds(item: dict) -> list[float]:
@@ -1016,7 +1118,6 @@ def _guard_runaway_takes(
 ) -> TTSBackend | None:
     retries = max(0, min(MAX_GUARD_RETRIES, int(getattr(settings, "tts_guard_retries", MAX_GUARD_RETRIES) or 0)))
     owned = tts
-    built = False
     try:
         for item in prepared:
             raw_path = Path(item["raw_path"])
@@ -1062,10 +1163,14 @@ def _guard_runaway_takes(
                 job["cfg_weight"] = params["cfg_weight"]
                 job["temperature"] = params["temperature"]
                 try:
-                    if owned is None:
-                        owned = build_tts(settings)
-                        built = True
-                    synthesize_jobs_parallel([job], settings, workers=1, tts=owned)
+                    # Use a caller-supplied backend when present (tests); otherwise
+                    # keep retries off the main-process model so later rewrites stay parallel.
+                    synthesize_jobs_parallel(
+                        [job],
+                        settings,
+                        workers=1 if tts is not None else max(1, workers),
+                        tts=tts,
+                    )
                     _trim_wav_path(retry_path, item, settings)
                     new_dur = wav_duration(retry_path)
                     takes.append(
@@ -1109,10 +1214,32 @@ def _guard_runaway_takes(
                 chosen.runaway,
             )
     finally:
-        if built and tts is None:
-            # Keep the rebuilt backend for later rewrite / pause synthesis; caller unloads.
-            return owned
-    return owned
+        pass
+    # Never hand a newly built main-process TTS instance to later rewrite work.
+    return tts
+
+
+def _guard_single_take(item: dict, settings: Settings, window_by_id: dict, faults: list[dict]) -> None:
+    raw_path = Path(item["raw_path"])
+    if not raw_path.exists():
+        return
+    try:
+        duration = wav_duration(raw_path)
+    except Exception:
+        return
+    window = float(item["seg"].duration)
+    take = score_take(path=str(raw_path), duration=duration, text=item.get("text") or "", window=window, attempt=0)
+    if not take.runaway:
+        return
+    _guard_runaway_takes(
+        [item],
+        settings,
+        set(),
+        window_by_id,
+        None,
+        workers=1,
+        faults=faults,
+    )
 
 
 def _cap_stretch_target(raw_path: Path, target_duration: float, *, max_stretch_pct: float) -> float:

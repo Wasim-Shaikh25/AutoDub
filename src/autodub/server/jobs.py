@@ -11,9 +11,87 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
-from autodub.config import Settings, get_settings
+from autodub.config import Settings, apply_settings_overrides, get_settings
 from autodub.models import JobRecord
 from autodub.pipeline import DubPipeline
+
+SECRET_CONFIG_KEYS = ("llm_api_key", "hf_token", "api_token")
+
+JOB_SETTING_KEYS = (
+    "source_lang",
+    "target_lang",
+    "sync_mode",
+    "tts",
+    "translator",
+    "one_shot_llm",
+    "device",
+    "backend",
+    "llm_base_url",
+    "llm_api_key",
+    "llm_model",
+    "min_gap_ms",
+    "max_rewrite_attempts",
+    "tts_workers",
+    "lipsync_workers",
+    "retry_attempts",
+    "max_stretch_pct",
+    "smooth_stretch_max",
+    "cautious_stretch_max",
+    "use_line_emotion_ref",
+    "lipsync",
+    "audio_only",
+    "preserve_bg_vocals",
+    "preserve_ambient_bed",
+    "fg_snr_db",
+    "bg_speech_snr_db",
+    "lipsync_batch_size",
+    "lipsync_half",
+    "min_face_px",
+    "loudness_mode",
+    "words_per_second",
+    "use_subtitles",
+    "subtitle_path",
+    "subtitle_first",
+    "cinema_blend",
+)
+
+
+def redact_config(config: dict[str, Any] | None) -> dict[str, Any]:
+    payload = dict(config or {})
+    for key in SECRET_CONFIG_KEYS:
+        if key in payload:
+            payload[key] = ""
+    return payload
+
+
+def public_job_dict(job: JobRecord) -> dict[str, Any]:
+    payload = job.to_dict()
+    payload["config"] = redact_config(payload.get("config") or {})
+    return payload
+
+
+def resolve_job_llm_credentials(cfg: dict[str, Any], settings: Settings) -> tuple[str, str]:
+    """Return (base_url, api_key) without attaching the server key to a custom URL."""
+    client_url = str(cfg.get("llm_base_url") or "").strip()
+    client_key = str(cfg.get("llm_api_key") or "").strip()
+    server_url = str(settings.llm_base_url or "").strip()
+    server_key = str(settings.llm_api_key or "").strip()
+    if client_url:
+        custom_url = client_url.rstrip("/") != server_url.rstrip("/")
+        if client_key:
+            return client_url, client_key
+        if custom_url:
+            return client_url, ""
+        return client_url, server_key
+    return server_url, client_key or server_key
+
+
+def settings_from_job_config(base_settings: Settings, cfg: dict[str, Any]) -> Settings:
+    overrides = {k: cfg[k] for k in JOB_SETTING_KEYS if k in cfg and cfg[k] is not None}
+    url, key = resolve_job_llm_credentials(cfg, base_settings)
+    overrides["llm_base_url"] = url
+    overrides["llm_api_key"] = key
+    return apply_settings_overrides(base_settings, overrides)
 
 
 class JobStore:
@@ -24,6 +102,7 @@ class JobStore:
         self._lock = threading.Lock()
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="autodub")
         self._load_existing()
+        self._resubmit_queued()
 
     def _job_dir(self, job_id: str) -> Path:
         return self.root / job_id
@@ -31,30 +110,41 @@ class JobStore:
     def _persist(self, job: JobRecord) -> None:
         path = self._job_dir(job.id) / "job.json"
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(job.to_dict(), indent=2), encoding="utf-8")
+        tmp = path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(public_job_dict(job), indent=2), encoding="utf-8")
+        tmp.replace(path)
 
     def _load_existing(self) -> None:
         for path in self.root.glob("*/job.json"):
             try:
                 data = json.loads(path.read_text(encoding="utf-8"))
                 job = JobRecord(**{k: data[k] for k in JobRecord.__dataclass_fields__ if k in data})
-                if job.status == "running":
+                job.config = redact_config(job.config)
+                if job.status in {"running", "queued"}:
                     job.status = "queued"
                     job.message = "Re-queued after restart"
                 self._jobs[job.id] = job
             except Exception:
                 continue
 
+    def _resubmit_queued(self) -> None:
+        settings = get_settings()
+        queued_ids = [job.id for job in self._jobs.values() if job.status == "queued"]
+        for job_id in queued_ids:
+            self._persist(self._jobs[job_id])
+            self._executor.submit(self._run_job, job_id, settings)
+
     def list_jobs(self) -> list[dict[str, Any]]:
         with self._lock:
             jobs = sorted(self._jobs.values(), key=lambda j: j.created_at, reverse=True)
-            return [j.to_dict() for j in jobs]
+            return [public_job_dict(j) for j in jobs]
 
     def get(self, job_id: str) -> JobRecord | None:
         with self._lock:
             return self._jobs.get(job_id)
 
     def create(self, video_path: Path, config: dict[str, Any], settings: Settings) -> JobRecord:
+        settings_from_job_config(settings, config)
         job_id = uuid.uuid4().hex[:12]
         now = time.time()
         out = self._job_dir(job_id) / "output"
@@ -91,48 +181,16 @@ class JobStore:
             return
         self._update(job_id, status="running", message="Starting pipeline")
         cfg = job.config or {}
-        settings = base_settings.model_copy(
-            update={
-                k: cfg[k]
-                for k in (
-                    "source_lang",
-                    "target_lang",
-                    "sync_mode",
-                    "tts",
-                    "translator",
-                    "one_shot_llm",
-                    "device",
-                    "backend",
-                    "llm_base_url",
-                    "llm_api_key",
-                    "llm_model",
-                    "min_gap_ms",
-                    "max_rewrite_attempts",
-                    "tts_workers",
-                    "lipsync_workers",
-                    "retry_attempts",
-                    "max_stretch_pct",
-                    "smooth_stretch_max",
-                    "cautious_stretch_max",
-                    "use_line_emotion_ref",
-                    "lipsync",
-                    "audio_only",
-                    "preserve_bg_vocals",
-                    "preserve_ambient_bed",
-                    "fg_snr_db",
-                    "bg_speech_snr_db",
-                    "lipsync_batch_size",
-                    "lipsync_half",
-                    "min_face_px",
-                    "loudness_mode",
-                    "use_subtitles",
-                    "subtitle_path",
-                    "subtitle_first",
-                    "cinema_blend",
-                )
-                if k in cfg and cfg[k] is not None
-            }
-        )
+        try:
+            settings = settings_from_job_config(base_settings, cfg)
+        except Exception as exc:
+            self._update(
+                job_id,
+                status="failed",
+                error=str(exc),
+                message=f"Failed: {exc}",
+            )
+            return
 
         def on_progress(stage: int, pct: float, message: str) -> None:
             self._update(job_id, stage=stage, progress=pct, message=message, stage_name=message)

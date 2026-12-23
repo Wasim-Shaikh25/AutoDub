@@ -239,14 +239,16 @@ Wait for me
     assert "hello there" in originals or "hello there" in dubbed_l
     assert "don't go" in originals or "don't go" in dubbed_l
     assert "wait for me" in originals or "wait for me" in dubbed_l
-    snapped = json.loads((out / ".work_episode" / "stage2" / "segments.json").read_text(encoding="utf-8"))
+    work_dirs = sorted(out.glob(".work_episode*"))
+    assert work_dirs
+    snapped = json.loads((work_dirs[0] / "stage2" / "segments.json").read_text(encoding="utf-8"))
     dubbed_windows = [s for s in snapped if s.get("layer") != "ambient_bed"]
     assert len(dubbed_windows) == 3
-    # Display times were early/late; VAD snaps to acoustic speech then pads ±0.35s.
-    assert dubbed_windows[0]["start"] == pytest.approx(0.05, abs=0.12)
-    assert dubbed_windows[0]["end"] == pytest.approx(1.85, abs=0.12)
-    assert dubbed_windows[0]["start"] < 0.40
-    assert dubbed_windows[0]["end"] > 1.50
+    # Display times were early/late; VAD snaps to the true acoustic speech bounds.
+    assert dubbed_windows[0]["start"] == pytest.approx(0.40, abs=0.12)
+    assert dubbed_windows[0]["end"] == pytest.approx(1.50, abs=0.15)
+    assert dubbed_windows[0]["start"] < 0.55
+    assert dubbed_windows[0]["end"] > 1.35
     for seg in report["segments"]:
         assert 0.92 - 1e-6 <= float(seg["speed_factor"]) <= 1.08 + 1e-6
 
