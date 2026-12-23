@@ -115,7 +115,12 @@ def test_embedded_extract_uses_mocked_ffprobe(tmp_path: Path, monkeypatch: pytes
 
     def fake_ffmpeg(args, check=True):
         extracted.parent.mkdir(parents=True, exist_ok=True)
-        extracted.write_text("1\n00:00:00,400 --> 00:00:01,400\nHello there\n", encoding="utf-8")
+        mapped = "3"
+        if "-map" in args:
+            mapped = str(args[args.index("-map") + 1]).split(":")[-1]
+        dest = tmp_path / "work" / f"embedded_{mapped}.srt"
+        text = "Hello there" if mapped == "3" else "안녕하세요"
+        dest.write_text(f"1\n00:00:00,400 --> 00:00:01,400\n{text}\n", encoding="utf-8")
         return None
 
     monkeypatch.setattr("autodub.subtitles.discover.probe_subtitle_streams", fake_probe)

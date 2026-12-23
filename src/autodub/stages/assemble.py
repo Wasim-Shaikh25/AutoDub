@@ -122,6 +122,7 @@ def run_assemble(
     subtitle_meta = load_subtitle_meta(work_dir)
     report["subtitle_mode"] = subtitle_meta.get("subtitle_mode") or report.get("subtitle_mode") or "none"
     report["subtitle_cue_count"] = int(subtitle_meta.get("cue_count") or report.get("subtitle_cue_count") or 0)
+    report["subtitle_language_check"] = subtitle_meta.get("language_check") or report.get("subtitle_language_check") or {}
     report_path = output_dir / f"{stem}.sync_report.json"
     report_path.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
     mixed_out = output_dir / f"{stem}.dubbed.wav"

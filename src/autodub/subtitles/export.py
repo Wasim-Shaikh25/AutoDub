@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from autodub.asr.hallucination import looks_like_source_language
 from autodub.models import DialogueSegment
+from autodub.subtitles.language import cue_matches_language
 
 
 def dubbed_subtitle_text(
@@ -19,6 +20,8 @@ def dubbed_subtitle_text(
     if not candidate:
         return ""
     if looks_like_source_language(candidate, source_lang, target_lang):
+        return ""
+    if not cue_matches_language(candidate, target_lang):
         return ""
     if candidate in {".", "...", "…"}:
         return ""

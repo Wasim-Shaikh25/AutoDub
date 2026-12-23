@@ -99,11 +99,13 @@ def run_transcribe(
                         seg.translated = ""
             discovery_meta["cue_count"] = len(discovery.cues)
             discovery_meta["subtitle_first"] = subtitle_first
+            discovery_meta["language_check"] = dict(discovery.language_check or {})
             logger.info(
-                "Using %s subtitles (%s cues) from %s",
+                "Using %s subtitles (%s cues) from %s; language check: %s",
                 discovery.mode,
                 discovery_meta["cue_count"],
                 discovery.path,
+                (discovery.language_check or {}).get("reason") or "n/a",
             )
     save_subtitle_meta(work_dir, discovery_meta)
 

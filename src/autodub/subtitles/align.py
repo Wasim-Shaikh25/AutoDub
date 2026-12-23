@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import defaultdict
 
 from autodub.models import DialogueSegment
+from autodub.subtitles.language import cue_matches_language
 from autodub.subtitles.models import SubtitleCue, SubtitleDiscovery
 
 
@@ -23,7 +24,10 @@ def snap_cues_to_vocals(
 
     grouped: dict[str, list[tuple[SubtitleCue, DialogueSegment]]] = defaultdict(list)
     unmatched: list[SubtitleCue] = []
+    target_lang = discovery.language if discovery.is_target else ""
     for cue in discovery.cues:
+        if discovery.is_target and target_lang and not cue_matches_language(cue.text, target_lang):
+            continue
         match = _best_vocal(cue, dubbed, max_gap_s=max_gap_s)
         if match is None:
             unmatched.append(cue)
