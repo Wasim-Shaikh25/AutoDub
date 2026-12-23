@@ -47,7 +47,9 @@ def test_three_layer_classification(tmp_path: Path):
     assert by_id["amb"].layer == "ambient_bed"
     assert by_id["murmur"].layer == "ambient_bed"
     assert by_id["bg"].original_db < by_id["fg"].original_db - 6.0
+    # Loud fixture foreground stays at the measured active-speech level.
     assert abs(by_id["fg"].target_db - by_id["fg"].original_db) < 1e-6
+    assert by_id["fg"].target_db >= -22.0 - 1e-6
 
 
 def test_intensity_match_preserves_quiet_background(tmp_path: Path):

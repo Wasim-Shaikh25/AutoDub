@@ -30,16 +30,18 @@ _INDEX_VECTORS: dict[str, list[float]] = {
 }
 
 # Chatterbox: (base_exaggeration, intensity_gain, cfg_weight)
+# Excited / urgent / angry / crying lines get more exaggeration and a looser CFG
+# so the clone keeps feeling instead of a flat studio read.
 _CHATTERBOX: dict[str, tuple[float, float, float]] = {
-    "neutral": (0.40, 0.12, 0.50),
-    "happy": (0.52, 0.32, 0.40),
-    "angry": (0.62, 0.38, 0.32),
-    "sad": (0.50, 0.28, 0.45),
-    "excited": (0.64, 0.34, 0.30),
-    "fearful": (0.56, 0.32, 0.38),
-    "whisper": (0.32, 0.12, 0.58),
-    "sarcastic": (0.55, 0.28, 0.34),
-    "urgent": (0.60, 0.30, 0.30),
+    "neutral": (0.42, 0.14, 0.48),
+    "happy": (0.62, 0.36, 0.34),
+    "angry": (0.78, 0.40, 0.26),
+    "sad": (0.60, 0.34, 0.38),
+    "excited": (0.82, 0.38, 0.24),
+    "fearful": (0.70, 0.36, 0.30),
+    "whisper": (0.30, 0.12, 0.60),
+    "sarcastic": (0.64, 0.30, 0.30),
+    "urgent": (0.76, 0.36, 0.24),
 }
 
 _KO_CUES: list[tuple[str, tuple[str, ...]]] = [
@@ -144,8 +146,33 @@ def chatterbox_prosody(
     tag = EmotionTag(emotion, intensity).clamped()
     base, gain, cfg = _CHATTERBOX[tag.emotion]
     # Blend the configured defaults with the emotion curve so calm lines stay natural.
-    exaggeration = (0.35 * base_exaggeration) + (0.65 * (base + gain * tag.intensity))
-    cfg_weight = (0.4 * base_cfg) + (0.6 * cfg)
-    exaggeration = max(0.25, min(1.15, exaggeration))
-    cfg_weight = max(0.20, min(0.80, cfg_weight))
+    exaggeration = (0.25 * base_exaggeration) + (0.75 * (base + gain * tag.intensity))
+    cfg_weight = (0.3 * base_cfg) + (0.7 * cfg)
+    exaggeration = max(0.25, min(1.25, exaggeration))
+    cfg_weight = max(0.18, min(0.80, cfg_weight))
     return round(exaggeration, 3), round(cfg_weight, 3)
+
+
+def intensity_from_waveform(audio, sample_rate: int) -> float:
+    """Estimate vocal excitement from energy, dynamics, and high-band motion."""
+    import numpy as np
+
+    mono = np.asarray(audio, dtype=np.float32)
+    if mono.ndim > 1:
+        mono = mono.mean(axis=1)
+    if mono.size < 16:
+        return 0.35
+    hop = max(1, int(0.02 * sample_rate))
+    frames = [mono[i : i + hop] for i in range(0, len(mono), hop) if mono[i : i + hop].size]
+    if not frames:
+        return 0.35
+    rms = np.array([float(np.sqrt(np.mean(np.square(f)))) for f in frames], dtype=np.float32)
+    energy = float(np.median(rms))
+    dynamics = float(np.std(rms) / (np.mean(rms) + 1e-6))
+    peak = float(np.max(np.abs(mono)))
+    score = 0.25 + min(0.45, energy * 1.8) + min(0.25, dynamics * 0.35) + min(0.15, peak * 0.2)
+    return float(max(0.15, min(1.0, score)))
+
+
+def blend_emotion_intensity(tagged: float, audio_intensity: float) -> float:
+    return clamp_intensity(0.55 * float(tagged) + 0.45 * float(audio_intensity))

@@ -69,8 +69,8 @@ def test_chatterbox_angry_is_more_expressive_than_neutral():
     angry_ex, angry_cfg = chatterbox_prosody("angry", 0.95, base_exaggeration=0.5, base_cfg=0.5)
     assert angry_ex > calm_ex
     assert angry_cfg < calm_cfg
-    assert 0.25 <= calm_ex <= 1.15
-    assert 0.20 <= angry_cfg <= 0.80
+    assert 0.25 <= calm_ex <= 1.25
+    assert 0.18 <= angry_cfg <= 0.80
 
 
 def test_indextts_vector_is_eight_dims_and_bounded():

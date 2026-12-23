@@ -48,6 +48,11 @@ def run_speaker_refs(
     bank = VoiceBank(voice_bank_dir) if voice_bank_dir else None
 
     for speaker, segs in by_speaker.items():
+        shared = _shared_bank_clip(voice_bank_dir, speaker)
+        if shared is not None:
+            logger.info("Using shared voice-bank clip for %s -> %s", speaker, shared)
+            refs[speaker] = str(shared)
+            continue
         clip = _best_reference(mono, sr, segs)
         ref_path = stage_dir / f"{speaker}.wav"
         save_wav(ref_path, clip, sr)
@@ -58,6 +63,9 @@ def run_speaker_refs(
                 refs[speaker] = str(reused)
                 continue
             bank.put(speaker, ref_path, clip, sr)
+            named = Path(voice_bank_dir) / f"{speaker}.wav"
+            if not named.exists():
+                named.write_bytes(ref_path.read_bytes())
         refs[speaker] = str(ref_path)
 
     lines_dir = stage_dir / "lines"
@@ -92,7 +100,7 @@ def _best_reference(mono: np.ndarray, sr: int, segs: list[DialogueSegment]) -> n
         dur = len(clip) / sr
         if dur <= 0.2:
             continue
-        score = rms(clip) - abs(dur - TARGET_REF_S) * 0.01
+        score = _expressiveness(clip, sr) - abs(dur - TARGET_REF_S) * 0.01
         candidates.append((score, clip))
     if candidates:
         candidates.sort(key=lambda x: x[0], reverse=True)
@@ -118,6 +126,39 @@ def _best_reference(mono: np.ndarray, sr: int, segs: list[DialogueSegment]) -> n
         pad = int(MIN_REF_S * sr) - len(joined)
         joined = np.pad(joined, (0, max(0, pad)))
     return _trim(joined, sr, MAX_REF_S)
+
+
+def _shared_bank_clip(voice_bank_dir: Path | None, speaker: str) -> Path | None:
+    if not voice_bank_dir:
+        return None
+    root = Path(voice_bank_dir)
+    for name in (f"{speaker}.wav", f"{speaker}_ref.wav"):
+        path = root / name
+        if path.exists() and path.stat().st_size > 0:
+            return path
+    return None
+
+
+def _expressiveness(clip: np.ndarray, sr: int) -> float:
+    """Prefer clean, dynamic, emotionally varied turns over flat monotone clips."""
+    if clip.size == 0:
+        return 0.0
+    hop = max(1, int(0.02 * sr))
+    frames = [clip[i : i + hop] for i in range(0, len(clip), hop) if clip[i : i + hop].size]
+    if not frames:
+        return rms(clip)
+    energies = np.array([rms(f) for f in frames], dtype=np.float32)
+    dynamics = float(np.std(energies) / (np.mean(energies) + 1e-6))
+    # Spectral flux: more movement usually means a more expressive read.
+    flux = 0.0
+    prev = None
+    for frame in frames[::2]:
+        spec = np.abs(np.fft.rfft(frame.astype(np.float32)))
+        if prev is not None and spec.size == prev.size:
+            flux += float(np.mean(np.abs(spec - prev)))
+        prev = spec
+    flux = flux / max(1, len(frames) // 2)
+    return float(rms(clip) + 0.35 * dynamics + 0.05 * flux)
 
 
 def _slice(mono: np.ndarray, sr: int, start: float, end: float) -> np.ndarray:

@@ -47,7 +47,7 @@ RUN python3 -c "import autodub, faster_whisper, demucs, chatterbox, av; print('M
 # ---- MuseTalk (isolated py3.10 venv, prebuilt OpenMMLab wheels) --------------
 RUN python -m pip install uv \
     && uv venv --python 3.10 /opt/musetalk-venv \
-    && uv pip install --python /opt/musetalk-venv/bin/python pip setuptools wheel \
+    && uv pip install --python /opt/musetalk-venv/bin/python pip "setuptools<81" wheel \
     && uv pip install --python /opt/musetalk-venv/bin/python \
         torch==2.0.1 torchvision==0.15.2 torchaudio==2.0.2 --index-url https://download.pytorch.org/whl/cu118
 
@@ -57,7 +57,10 @@ RUN git clone --depth 1 https://github.com/TMElyralab/MuseTalk.git /opt/musetalk
     && uv pip install --python /opt/musetalk-venv/bin/python mmengine \
     && uv pip install --python /opt/musetalk-venv/bin/python "mmcv==2.0.1" \
         --find-links https://download.openmmlab.com/mmcv/dist/cu118/torch2.0.0/index.html --only-binary mmcv \
-    && uv pip install --python /opt/musetalk-venv/bin/python "mmdet==3.1.0" "mmpose==1.1.0" \
+    && uv pip install --python /opt/musetalk-venv/bin/python "setuptools<81" \
+    && uv pip install --python /opt/musetalk-venv/bin/python --no-build-isolation "chumpy==0.70" \
+    && uv pip install --python /opt/musetalk-venv/bin/python "mmdet==3.1.0" \
+    && uv pip install --python /opt/musetalk-venv/bin/python --no-build-isolation "mmpose==1.1.0" \
     && uv pip install --python /opt/musetalk-venv/bin/python "numpy==1.23.5" \
     && rm -f /tmp/mt_req.txt
 

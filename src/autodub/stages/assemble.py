@@ -6,6 +6,7 @@ import json
 import shutil
 from pathlib import Path
 
+from autodub.audio.cinema import blend_clip_for_cinema
 from autodub.audio.ffmpeg import mux_video, probe_duration
 from autodub.audio.loudness import resolve_target_lufs
 from autodub.audio.mix import mix_timeline, render_dialogue_stem
@@ -13,6 +14,7 @@ from autodub.config import Settings
 from autodub.models import LAYER_BACKGROUND_SPEECH, LAYER_FOREGROUND, DialogueSegment
 from autodub.stages.synthesize import load_fitted, load_sync_report
 from autodub.stages.transcribe import _write_srt, load_segments
+from autodub.subtitles.export import dubbed_export_segments
 from autodub.subtitles.meta import load_subtitle_meta
 
 
@@ -32,6 +34,28 @@ def run_assemble(
     vocals = work_dir / "stage1" / "vocals.wav"
     duration = probe_duration(video)
     mixed = stage_dir / "mixed.wav"
+
+    if settings.cinema_blend:
+        cinema_dir = stage_dir / "cinema"
+        cinema_dir.mkdir(parents=True, exist_ok=True)
+        blended_fitted = []
+        for item in fitted:
+            src = Path(item["path"])
+            dst = cinema_dir / src.name
+            start = float(item["start"])
+            blend_clip_for_cinema(
+                src,
+                dst,
+                reference_wav=vocals if vocals.exists() else None,
+                start=start,
+                layer=str(item.get("layer") or LAYER_FOREGROUND),
+                sample_rate=settings.sample_rate,
+                fade_ms=settings.cinema_fade_ms,
+            )
+            updated = dict(item)
+            updated["path"] = str(dst)
+            blended_fitted.append(updated)
+        fitted = blended_fitted
 
     fg_clips = [
         (float(item["start"]), Path(item["path"]))
@@ -65,6 +89,11 @@ def run_assemble(
         vocal_fade_ms=settings.vocal_fade_ms,
         foreground_clips=fg_clips,
         background_clips=bg_clips,
+        clip_fade_ms=settings.cinema_fade_ms if settings.cinema_blend else 12,
+        fg_floor_db=settings.fg_intelligibility_floor_db,
+        bg_floor_db=settings.bg_intelligibility_floor_db,
+        fg_smr_db=settings.fg_smr_db,
+        bg_smr_db=settings.bg_smr_db,
     )
 
     fg_stem = stage_dir / "dubbed_fg_vocals.wav"
@@ -78,6 +107,11 @@ def run_assemble(
 
     original_segments = load_segments(work_dir)
     dubbed_segments = _dubbed_segments(original_segments, report)
+    dubbed_segments = dubbed_export_segments(
+        dubbed_segments,
+        source_lang=settings.source_lang,
+        target_lang=settings.target_lang,
+    )
     original_srt = output_dir / f"{stem}.original.srt"
     dubbed_srt = output_dir / f"{stem}.dubbed.srt"
     _write_srt(original_segments, original_srt, field="text")
@@ -119,7 +153,7 @@ def _dubbed_segments(original: list[DialogueSegment], report: dict) -> list[Dial
     for seg in original:
         decision = by_id.get(seg.id)
         updated = DialogueSegment.from_dict(seg.to_dict())
-        updated.translated = translations.get(seg.id) or seg.translated or seg.text
+        updated.translated = translations.get(seg.id) or seg.translated or ""
         if decision:
             updated.start = float(decision["placed_start"])
             updated.end = float(decision["placed_end"])

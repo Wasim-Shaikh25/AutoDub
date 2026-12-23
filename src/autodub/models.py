@@ -43,6 +43,7 @@ class DialogueSegment:
     target_db: float = 0.0
     no_speech_prob: float = 0.0
     avg_logprob: float = 0.0
+    compression_ratio: float = 0.0
     words: list[dict[str, Any]] = field(default_factory=list)
 
     @property

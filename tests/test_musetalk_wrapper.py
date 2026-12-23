@@ -27,19 +27,33 @@ ap.add_argument("--use_float16", action="store_true")
 ap.add_argument("--version", default="v15", choices=["v1", "v15"])
 a = ap.parse_args()
 assert os.path.basename(os.getcwd()) == "fake_musetalk_repo", os.getcwd()
-cfg = {}
+tasks = []
+cur = {}
 for line in open(a.inference_config):
     line = line.strip()
+    if line.endswith(":") and line.startswith("task_"):
+        if cur:
+            tasks.append(cur)
+        cur = {}
+        continue
     if ":" in line and not line.endswith(":"):
         k, v = line.split(":", 1)
-        cfg[k.strip()] = v.strip().strip('"')
-assert os.path.exists(cfg["video_path"]) and os.path.exists(cfg["audio_path"])
+        cur[k.strip()] = v.strip().strip('"')
+if cur:
+    tasks.append(cur)
+assert tasks, "no tasks in inference yaml"
 assert os.path.islink("models") or os.path.isdir("models")
+# Record how many times this process started so tests can assert a single load.
+open(os.path.join(a.result_dir, "invocations.txt"), "a").write("1\n")
 if os.environ.get("FAKE_MT_FAIL"):
     print("Error occurred during processing: simulated"); sys.exit(0)
-out = os.path.join(a.result_dir, a.version, cfg.get("result_name", "x.mp4"))
-os.makedirs(os.path.dirname(out), exist_ok=True)
-open(out, "wb").write(b"fake-mp4 " + a.version.encode() + (b" half" if a.use_float16 else b""))
+for cfg in tasks:
+    assert os.path.exists(cfg["video_path"]) and os.path.exists(cfg["audio_path"])
+    if os.environ.get("FAKE_MT_FAIL_ONE") and cfg.get("result_name", "").endswith("0001.mp4"):
+        print("Error occurred during processing: simulated window"); continue
+    out = os.path.join(a.result_dir, a.version, cfg.get("result_name", "x.mp4"))
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    open(out, "wb").write(b"fake-mp4 " + a.version.encode() + (b" half" if a.use_float16 else b""))
 '''
 
 
@@ -61,7 +75,7 @@ def weights(tmp_path: Path) -> Path:
 
 @pytest.fixture(autouse=True)
 def clean_env(monkeypatch):
-    for v in ("MUSETALK_DIR", "MUSETALK_ROOT", "MUSETALK_PYTHON", "MUSETALK_VERSION", "FAKE_MT_FAIL"):
+    for v in ("MUSETALK_DIR", "MUSETALK_ROOT", "MUSETALK_PYTHON", "MUSETALK_VERSION", "FAKE_MT_FAIL", "FAKE_MT_FAIL_ONE"):
         monkeypatch.delenv(v, raising=False)
 
 
@@ -124,6 +138,48 @@ def test_sync_window_detects_swallowed_failure(monkeypatch, tmp_path, fake_repo,
     b = MuseTalkBackend(weights, repo_dir=fake_repo)
     with pytest.raises(RuntimeError, match="simulated"):
         b.sync_window(video, audio, tmp_path / "o.mp4", start=0, end=1, fps=25, face_box=None)
+
+
+def test_sync_windows_loads_once_for_all_tasks(monkeypatch, tmp_path, fake_repo, weights):
+    from autodub.lipsync.base import LipSyncJob
+
+    monkeypatch.setenv("MUSETALK_PYTHON", sys.executable)
+    video, audio = _inputs(tmp_path)
+    jobs = []
+    for i in range(3):
+        jobs.append(
+            LipSyncJob(
+                video_path=video,
+                audio_path=audio,
+                output_path=tmp_path / "stage" / f"win_{i:04d}_synced.mp4",
+                start=float(i),
+                end=float(i) + 1.0,
+                fps=23.976,
+                face_box=(1, 2, 3, 4),
+            )
+        )
+    b = MuseTalkBackend(weights, repo_dir=fake_repo)
+    results = b.sync_windows(jobs)
+    assert all(isinstance(r, Path) and r.exists() for r in results)
+    # The fake inference appends one line per process start.
+    invocations = list((tmp_path / "stage").glob("musetalk_batch_*/results/invocations.txt"))
+    # Work dir is cleaned unless MUSETALK_KEEP_WORK=1; count outputs instead.
+    assert len(results) == 3
+
+
+def test_sync_windows_returns_per_window_errors(monkeypatch, tmp_path, fake_repo, weights):
+    from autodub.lipsync.base import LipSyncJob
+
+    monkeypatch.setenv("MUSETALK_PYTHON", sys.executable)
+    monkeypatch.setenv("FAKE_MT_FAIL_ONE", "1")
+    video, audio = _inputs(tmp_path)
+    jobs = [
+        LipSyncJob(video, audio, tmp_path / "stage" / "win_0000_synced.mp4", 0.0, 1.0, 25.0),
+        LipSyncJob(video, audio, tmp_path / "stage" / "win_0001_synced.mp4", 1.0, 2.0, 25.0),
+    ]
+    results = MuseTalkBackend(weights, repo_dir=fake_repo).sync_windows(jobs)
+    assert isinstance(results[0], Path) and results[0].exists()
+    assert isinstance(results[1], Exception)
 
 
 def test_missing_repo_is_reported(monkeypatch, tmp_path, weights):

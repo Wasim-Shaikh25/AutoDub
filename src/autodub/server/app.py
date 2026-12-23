@@ -102,6 +102,9 @@ async def create_job(
     lipsync_batch_size: int = Form(default=16),
     min_face_px: int = Form(default=80),
     use_subtitles: bool = Form(default=True),
+    subtitle_first: bool = Form(default=True),
+    cinema_blend: bool = Form(default=True),
+    pick_dense_window: float = Form(default=0.0),
 ) -> dict[str, Any]:
     _check_token(authorization)
     settings = get_settings()
@@ -160,6 +163,9 @@ async def create_job(
         "min_face_px": min_face_px,
         "use_subtitles": use_subtitles,
         "subtitle_path": subtitle_path or None,
+        "subtitle_first": subtitle_first,
+        "cinema_blend": cinema_blend,
+        "pick_dense_window": pick_dense_window,
     }
     job = store.create(video_path, config, settings)
     return job.to_dict()

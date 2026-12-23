@@ -275,7 +275,7 @@ def test_source_sidecar_replaces_asr_text(tmp_data: Path, synth_video: Path):
 def test_no_subtitles_falls_back_to_whisper(tmp_data: Path, synth_video: Path):
     _write(
         synth_video.with_name("episode.en.srt"),
-        "1\n00:00:00,100 --> 00:00:01,800\nHello there\n",
+        "1\n00:00:00,100 --> 00:00:01,800\nSidecarOnlyPhrase\n",
     )
     settings = get_settings(
         backend="stub",
@@ -292,7 +292,7 @@ def test_no_subtitles_falls_back_to_whisper(tmp_data: Path, synth_video: Path):
     assert report["subtitle_mode"] == "none"
     assert report["subtitle_cue_count"] == 0
     assert "안녕하세요" in original or "가지 마" in original
-    assert "Hello there" not in dubbed
+    assert "SidecarOnlyPhrase" not in dubbed
 
 
 def test_explicit_subtitle_path(tmp_data: Path, synth_video: Path, tmp_path: Path):

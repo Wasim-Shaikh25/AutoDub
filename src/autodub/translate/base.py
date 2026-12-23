@@ -117,7 +117,26 @@ _EXPAND_MAP = {
     "i love you.": "I love you so much.",
     "what did you say?": "Wait, what did you say?",
     "okay.": "Okay, I understand.",
+    "mom?": "Mom, are you there?",
+    "dad?": "Dad, are you there?",
+    "oh, my god.": "Oh my God, what happened?",
+    "oh my god.": "Oh my God, what happened?",
 }
+
+# Unique, content-aware tails. Never stamp the same "Please / I mean it / you know"
+# boilerplate onto every short line.
+_EXPAND_TAILS = (
+    "right now",
+    "over here",
+    "for a second",
+    "if you can",
+    "before you go",
+    "like I said",
+    "this time",
+    "with me",
+)
+
+_BOILERPLATE_MARKERS = ("i mean it", "you know.")
 
 
 def expand_english(text: str, duration_s: float, words_per_second: float = 2.5) -> str:
@@ -131,11 +150,15 @@ def expand_english(text: str, duration_s: float, words_per_second: float = 2.5) 
     if len(words) >= budget:
         return stripped or text
     lower = stripped.lower()
-    if not lower.startswith(("please", "wait", "look", "hey")):
-        body = stripped[0].lower() + stripped[1:] if stripped else stripped
-        stripped = f"Please, {body}" if body else "Please."
-    elif "i mean" not in lower:
-        stripped = stripped.rstrip(".!?") + ". I mean it."
-    else:
-        stripped = stripped.rstrip(".!?") + ", you know."
-    return stripped or text
+    if any(marker in lower for marker in _BOILERPLATE_MARKERS):
+        return stripped or text
+    tail = _EXPAND_TAILS[sum(ord(ch) for ch in stripped) % len(_EXPAND_TAILS)]
+    if tail in lower:
+        return stripped or text
+    punct = ""
+    body = stripped
+    if body.endswith((".", "!", "?")):
+        punct = body[-1]
+        body = body[:-1].rstrip()
+    expanded = f"{body} {tail}{punct or '.'}".strip()
+    return expanded or text
