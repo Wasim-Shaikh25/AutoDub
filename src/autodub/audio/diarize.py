@@ -297,13 +297,14 @@ def yin_f0_contour(
     cuda_contour = _cuda_yin_f0_contour(clip, sr, hop, win, min_lag, max_lag)
     if cuda_contour is not None:
         return cuda_contour
-    contour: list[float] = []
-    for start in range(0, max(1, clip.size - win + 1), hop):
-        frame = clip[start : start + win]
-        f0 = _yin_frame(frame, sr, min_lag, max_lag)
+    starts = list(range(0, max(1, clip.size - win + 1), hop))
+    if not starts:
+        return [0.0]
+    frames = np.stack([clip[start : start + win] for start in starts], axis=0)
+    contour = _yin_frames(frames, sr, min_lag, max_lag)
+    for i, f0 in enumerate(contour):
         if f0 <= 0.0:
-            f0 = _autocorr_frame(frame, sr, min_lag, max_lag)
-        contour.append(f0)
+            contour[i] = _autocorr_frame(frames[i], sr, min_lag, max_lag)
     return contour or [0.0]
 
 
@@ -821,6 +822,71 @@ def _yin_frame(frame: np.ndarray, sr: int, min_lag: int, max_lag: int) -> float:
     if f0 < F0_MIN_HZ or f0 > F0_MAX_HZ:
         return 0.0
     return f0
+
+
+def _yin_frames(frames: np.ndarray, sr: int, min_lag: int, max_lag: int) -> list[float]:
+    """Batch YIN over stacked analysis frames."""
+    if frames.ndim != 2 or frames.shape[0] == 0:
+        return [0.0]
+    n = int(frames.shape[1])
+    max_lag = min(int(max_lag), n - 1)
+    if n < max_lag + 2 or max_lag <= min_lag:
+        return [0.0] * int(frames.shape[0])
+    windowed = frames.astype(np.float64)
+    windowed = windowed - windowed.mean(axis=1, keepdims=True)
+    energy = np.sum(windowed * windowed, axis=1)
+    nfft = 1 << (2 * n - 1).bit_length()
+    spec = np.fft.rfft(windowed, n=nfft, axis=1)
+    acf = np.fft.irfft(spec * np.conjugate(spec), n=nfft, axis=1)[:, : max_lag + 1]
+    sq = windowed * windowed
+    csum = np.concatenate([np.zeros((windowed.shape[0], 1), dtype=np.float64), np.cumsum(sq, axis=1)], axis=1)
+    taus = np.arange(1, max_lag + 1)
+    left = csum[:, n - taus] - csum[:, :1]
+    right = csum[:, n:] - csum[:, taus]
+    d = np.zeros((windowed.shape[0], max_lag + 1), dtype=np.float64)
+    d[:, 1:] = left + right - 2.0 * acf[:, 1:]
+    cmnd = np.ones_like(d)
+    running = np.cumsum(d, axis=1)
+    cmnd[:, 1:] = d[:, 1:] * taus / (running[:, 1:] + 1e-12)
+
+    out: list[float] = []
+    for i in range(windowed.shape[0]):
+        if float(energy[i]) < 1e-6:
+            out.append(0.0)
+            continue
+        tau: float | None = None
+        row = cmnd[i]
+        for candidate in range(min_lag, max_lag + 1):
+            if row[candidate] < YIN_THRESHOLD:
+                while candidate + 1 <= max_lag and row[candidate + 1] < row[candidate]:
+                    candidate += 1
+                tau = float(candidate)
+                break
+        if tau is None:
+            region = row[min_lag : max_lag + 1]
+            if region.size == 0:
+                out.append(0.0)
+                continue
+            rel = int(np.argmin(region))
+            if float(region[rel]) > 0.45:
+                out.append(0.0)
+                continue
+            tau = float(min_lag + rel)
+        tau_i = int(round(tau))
+        if 1 <= tau_i < max_lag:
+            s0, s1, s2 = row[tau_i - 1], row[tau_i], row[tau_i + 1]
+            denom = 2.0 * (2.0 * s1 - s2 - s0)
+            if abs(denom) > 1e-12:
+                tau = tau_i + (s2 - s0) / denom
+        if tau <= 0:
+            out.append(0.0)
+            continue
+        f0 = float(sr) / float(tau)
+        if f0 < F0_MIN_HZ or f0 > F0_MAX_HZ:
+            out.append(0.0)
+            continue
+        out.append(f0)
+    return out
 
 
 def _yin_difference(windowed: np.ndarray, max_lag: int) -> np.ndarray:

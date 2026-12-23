@@ -33,12 +33,15 @@ def frame_rms_envelope(
     hop = max(1, int(round(sr * frame_ms / 1000.0)))
     if clip.size == 0:
         return np.zeros(0, dtype=np.float32), hop / float(sr)
-    n_frames = int(np.ceil(clip.size / hop))
-    env = np.zeros(n_frames, dtype=np.float32)
-    for i in range(n_frames):
-        frame = clip[i * hop : min(clip.size, (i + 1) * hop)]
-        if frame.size:
-            env[i] = float(np.sqrt(np.mean(np.square(frame))))
+    n_full = int(clip.size // hop)
+    rem = int(clip.size % hop)
+    parts: list[np.ndarray] = []
+    if n_full:
+        frames = clip[: n_full * hop].reshape(n_full, hop)
+        parts.append(np.sqrt(np.mean(np.square(frames), axis=1)))
+    if rem:
+        parts.append(np.array([np.sqrt(np.mean(np.square(clip[n_full * hop :])))], dtype=np.float32))
+    env = np.concatenate(parts).astype(np.float32) if parts else np.zeros(0, dtype=np.float32)
     return env, hop / float(sr)
 
 

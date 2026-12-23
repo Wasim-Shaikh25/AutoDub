@@ -101,6 +101,60 @@ def test_prepare_119_synthetic_lines_finishes_in_a_few_seconds(tmp_path: Path):
     assert gender_compute_count() <= 119 + 8
 
 
+def test_prepare_119_lines_at_44khz_with_many_speakers_stays_fast(tmp_path: Path):
+    """Live pods write 44.1 kHz refs; prep must stay in seconds, not minutes."""
+    work = tmp_path / "work"
+    (work / "stage1").mkdir(parents=True)
+    lines = work / "stage3" / "lines"
+    lines.mkdir(parents=True)
+    sr = 44100
+    n_lines = 119
+    n_speakers = 35
+    duration = 60.0
+    vocals = np.zeros(int(duration * sr), dtype=np.float32)
+    refs: dict[str, str] = {}
+    segments: list[DialogueSegment] = []
+    for i in range(n_speakers):
+        freq = 115.0 if i % 2 == 0 else 220.0
+        path = work / "stage3" / f"SPEAKER_{i:02d}.wav"
+        sf.write(str(path), _sawtooth(freq, 6.0, sr=sr), sr)
+        refs[f"SPEAKER_{i:02d}"] = str(path)
+    for i in range(n_lines):
+        start = i * (duration / n_lines)
+        line_dur = 0.7 if i % 3 == 0 else (2.2 if i % 3 == 1 else 4.5)
+        end = min(duration - 0.05, start + line_dur)
+        speaker_i = i % n_speakers
+        gender = "female" if speaker_i % 2 == 0 else "male"
+        freq = 220.0 if gender == "female" else 115.0
+        a, b = int(start * sr), int(end * sr)
+        clip = _sawtooth(freq, max(0.2, (b - a) / sr), sr=sr)
+        n = min(clip.size, max(0, b - a), vocals.size - a)
+        if n > 0:
+            vocals[a : a + n] = clip[:n]
+        sf.write(str(lines / f"seg_{i:04d}.wav"), clip, sr)
+        segments.append(
+            DialogueSegment(
+                id=f"seg_{i:04d}",
+                start=start,
+                end=end,
+                text="hola",
+                translated="Hello there friend",
+                speaker=f"SPEAKER_{speaker_i:02d}",
+                gender=gender,
+                median_f0_hz=freq,
+            )
+        )
+    sf.write(str(work / "stage1" / "vocals.wav"), vocals, sr)
+    clear_wav_analysis_cache()
+    settings = get_settings(backend="stub", tts="chatterbox-turbo", translator="stub", device="cpu")
+    started = time.perf_counter()
+    prepared, _faults = prepare_stage5_lines(work, segments, refs, settings, work / "raw")
+    elapsed = time.perf_counter() - started
+    assert len(prepared) == n_lines
+    assert gender_compute_count() <= n_speakers + n_lines
+    assert elapsed < 8.0, f"44.1 kHz Stage 5 prep took {elapsed:.2f}s for 119 lines"
+
+
 def test_resolve_device_cuda_and_cpu_fallback(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr("autodub.device.cuda_available", lambda: True)
     assert resolve_device("auto") == "cuda"
