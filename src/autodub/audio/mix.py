@@ -6,10 +6,13 @@ from pathlib import Path
 
 import numpy as np
 
+from concurrent.futures import ThreadPoolExecutor
+
 from autodub.audio.dynamics import compress_vocals, soft_limit, speech_activity_envelope
 from autodub.audio.ffmpeg import apply_loudnorm, resample_wav
 from autodub.audio.intensity import BG_BELOW_FG_DB, dialogue_target_db, rms_to_db, slice_db
 from autodub.audio.io import load_wav, save_wav, to_mono, to_stereo
+from autodub.gpu import cpu_prep_workers
 from autodub.models import LAYER_BACKGROUND_SPEECH, LAYER_FOREGROUND
 
 
@@ -26,6 +29,7 @@ def render_dialogue_stem(
     work.mkdir(parents=True, exist_ok=True)
     total_frames = int(round((media_duration or 0.0) * sample_rate))
     loaded: list[tuple[int, np.ndarray]] = []
+    _preload_clips([clip_path for _start, clip_path in clips], work, sample_rate)
     for start, clip_path in clips:
         clip_audio, _ = _load_clip(clip_path, work, sample_rate)
         clip_audio = to_stereo(clip_audio)
@@ -99,6 +103,7 @@ def mix_timeline(
     total_frames = bgm.shape[0]
     if media_duration:
         total_frames = max(total_frames, int(round(media_duration * sr)))
+    _preload_clips([clip_path for _start, clip_path in dubbed], work, sample_rate)
     for start, clip_path in dubbed:
         clip_audio, _ = _load_clip(clip_path, work, sample_rate)
         end_frame = int(round(start * sr)) + clip_audio.shape[0]
@@ -247,6 +252,24 @@ def _clip_cache_token(path: Path) -> str:
     stat = Path(path).stat()
     mtime_ns = int(getattr(stat, "st_mtime_ns", int(stat.st_mtime * 1e9)))
     return f"{mtime_ns}_{int(stat.st_size)}"
+
+
+def _preload_clips(paths: list[Path], work: Path, sample_rate: int) -> None:
+    unique: list[Path] = []
+    seen: set[str] = set()
+    for path in paths:
+        key = str(path)
+        if key in seen:
+            continue
+        seen.add(key)
+        unique.append(Path(path))
+    workers = cpu_prep_workers(pending=len(unique) or 1)
+    if workers == 1 or len(unique) <= 1:
+        for path in unique:
+            _load_clip(path, work, sample_rate)
+        return
+    with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="stage6-mix") as pool:
+        list(pool.map(lambda p: _load_clip(p, work, sample_rate), unique))
 
 
 def _load_clip(path: Path, work: Path, sample_rate: int) -> tuple[np.ndarray, int]:

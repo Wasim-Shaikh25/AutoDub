@@ -57,27 +57,20 @@ def run_translate(
     cache_dir = stage_dir / "cache"
     cache_dir.mkdir(parents=True, exist_ok=True)
     try:
+        pending: list[DialogueSegment] = []
+        prepared: dict[str, TranslationResult | None] = {}
+        skip_ids: set[str] = set()
+        subtitle_ids: set[str] = set()
         for seg in segments:
             if not seg.is_dubbed:
-                updated = DialogueSegment.from_dict(seg.to_dict())
-                updated.translated = ""
-                translated.append(updated)
-                logger.info("Skipping ambient bed %s (layer=%s)", seg.id, seg.layer)
+                skip_ids.add(seg.id)
                 continue
             existing = (seg.translated or "").strip()
             if existing and looks_like_source_language(existing, settings.source_lang, settings.target_lang):
                 existing = ""
             if target_subs and existing:
-                updated = DialogueSegment.from_dict(seg.to_dict())
-                updated.translated = existing
-                tag = infer_emotion_offline(updated.translated)
-                updated.emotion = tag.emotion
-                updated.emotion_intensity = tag.intensity
-                translated.append(updated)
-                logger.info("Using target subtitle for %s: %s", seg.id, updated.translated)
+                subtitle_ids.add(seg.id)
                 continue
-            if translator is None:
-                translator = build_translator(settings)
             cached = _load_translate_cache(cache_dir, seg)
             result = None
             if cached is not None:
@@ -95,24 +88,83 @@ def run_translate(
                 else:
                     logger.warning("Discarding cached translation for %s (%s)", seg.id, checked.reason)
             if result is None:
-                try:
-                    result = retry_call(
-                        lambda s=seg: translator.translate_line(
-                            s.text,
-                            source_lang=settings.source_lang,
-                            target_lang=settings.target_lang,
-                            duration_s=s.duration,
-                            speaker=s.speaker,
-                        ).normalized(),
-                        attempts=attempts,
-                        backoff_s=backoff,
-                        label=f"translate {seg.id}",
-                    )
-                    _save_translate_cache(cache_dir, seg, result)
-                except Exception as exc:  # noqa: BLE001 — isolate a single line
-                    logger.warning("Translation failed for %s after retries: %s", seg.id, exc)
-                    faults.append({"segment_id": seg.id, "stage": 4, "error": str(exc), "fallback": "empty"})
-                    result = TranslationResult.from_text("", source_text=seg.text).normalized()
+                pending.append(seg)
+            else:
+                prepared[seg.id] = result
+
+        if pending:
+            if translator is None:
+                translator = build_translator(settings)
+            batch_items = [
+                {
+                    "text": seg.text,
+                    "duration_s": seg.duration,
+                    "speaker": seg.speaker,
+                    "id": seg.id,
+                }
+                for seg in pending
+            ]
+            batch_results: list[TranslationResult] | None = None
+            try:
+                logger.info("Stage 4 translating %s lines (batched when the backend supports it)", len(pending))
+                batch_results = retry_call(
+                    lambda: translator.translate_batch(
+                        batch_items,
+                        source_lang=settings.source_lang,
+                        target_lang=settings.target_lang,
+                    ),
+                    attempts=attempts,
+                    backoff_s=backoff,
+                    label="translate batch",
+                )
+                if not batch_results or len(batch_results) != len(pending):
+                    batch_results = None
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Stage 4 batch translation failed (%s); retrying line by line", exc)
+                batch_results = None
+            for index, seg in enumerate(pending):
+                result = None
+                if batch_results is not None:
+                    result = batch_results[index].normalized()
+                if result is None or not (result.text or "").strip():
+                    try:
+                        result = retry_call(
+                            lambda s=seg: translator.translate_line(
+                                s.text,
+                                source_lang=settings.source_lang,
+                                target_lang=settings.target_lang,
+                                duration_s=s.duration,
+                                speaker=s.speaker,
+                            ).normalized(),
+                            attempts=attempts,
+                            backoff_s=backoff,
+                            label=f"translate {seg.id}",
+                        )
+                    except Exception as exc:  # noqa: BLE001 — isolate a single line
+                        logger.warning("Translation failed for %s after retries: %s", seg.id, exc)
+                        faults.append({"segment_id": seg.id, "stage": 4, "error": str(exc), "fallback": "empty"})
+                        result = TranslationResult.from_text("", source_text=seg.text).normalized()
+                _save_translate_cache(cache_dir, seg, result)
+                prepared[seg.id] = result
+
+        for seg in segments:
+            if seg.id in skip_ids:
+                updated = DialogueSegment.from_dict(seg.to_dict())
+                updated.translated = ""
+                translated.append(updated)
+                logger.info("Skipping ambient bed %s (layer=%s)", seg.id, seg.layer)
+                continue
+            if seg.id in subtitle_ids:
+                existing = (seg.translated or "").strip()
+                updated = DialogueSegment.from_dict(seg.to_dict())
+                updated.translated = existing
+                tag = infer_emotion_offline(updated.translated)
+                updated.emotion = tag.emotion
+                updated.emotion_intensity = tag.intensity
+                translated.append(updated)
+                logger.info("Using target subtitle for %s: %s", seg.id, updated.translated)
+                continue
+            result = prepared.get(seg.id) or TranslationResult.from_text("", source_text=seg.text).normalized()
             updated = DialogueSegment.from_dict(seg.to_dict())
             candidate = (result.text or "").strip()
             if looks_like_source_language(candidate, settings.source_lang, settings.target_lang):

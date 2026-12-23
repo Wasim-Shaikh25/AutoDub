@@ -76,6 +76,34 @@ class FallbackTranslator(Translator):
                 speaker=speaker,
             ).normalized()
 
+    def translate_batch(
+        self,
+        items: list[dict],
+        *,
+        source_lang: str,
+        target_lang: str,
+    ) -> list[TranslationResult]:
+        try:
+            results = self.primary.translate_batch(
+                items,
+                source_lang=source_lang,
+                target_lang=target_lang,
+            )
+            if len(results) == len(items):
+                return [row.normalized() for row in results]
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Primary batch translation failed (%s); falling back per line", exc)
+        return [
+            self.translate_line(
+                str(item.get("text") or ""),
+                source_lang=source_lang,
+                target_lang=target_lang,
+                duration_s=float(item.get("duration_s") or 1.0),
+                speaker=str(item.get("speaker") or ""),
+            )
+            for item in items
+        ]
+
     def rewrite_concise(self, source_text: str, current_translation: str, **kwargs) -> str:
         try:
             rewritten = self.primary.rewrite_concise(source_text, current_translation, **kwargs)

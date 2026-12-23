@@ -261,20 +261,49 @@ def _whisper_available() -> bool:
 _WHISPER_MODEL = None
 
 
+def intelligibility_whisper_device(requested: str = "auto") -> tuple[str, str]:
+    """CUDA when available, otherwise CPU int8. Tiny models fit beside TTS workers."""
+    from autodub.device import compute_type_for, resolve_device
+
+    device = resolve_device(requested)
+    return device, compute_type_for(device)
+
+
 def _whisper_transcribe(wav_path: Path) -> str:
     global _WHISPER_MODEL
     from faster_whisper import WhisperModel
 
     if _WHISPER_MODEL is None:
         last_error: Exception | None = None
+        device, compute_type = intelligibility_whisper_device()
         for name in ("tiny.en", "base.en"):
             try:
-                _WHISPER_MODEL = WhisperModel(name, device="cpu", compute_type="int8")
-                logger.info("Loaded faster-whisper %s for TTS intelligibility checks", name)
+                _WHISPER_MODEL = WhisperModel(name, device=device, compute_type=compute_type)
+                logger.info(
+                    "Loaded faster-whisper %s for TTS intelligibility checks on %s (%s)",
+                    name,
+                    device,
+                    compute_type,
+                )
                 break
             except Exception as exc:  # noqa: BLE001
                 last_error = exc
                 _WHISPER_MODEL = None
+                if device == "cuda":
+                    logger.warning("CUDA intelligibility ASR failed (%s); falling back to CPU", exc)
+                    device, compute_type = "cpu", "int8"
+                    try:
+                        _WHISPER_MODEL = WhisperModel(name, device=device, compute_type=compute_type)
+                        logger.info(
+                            "Loaded faster-whisper %s for TTS intelligibility checks on %s (%s)",
+                            name,
+                            device,
+                            compute_type,
+                        )
+                        break
+                    except Exception as cpu_exc:  # noqa: BLE001
+                        last_error = cpu_exc
+                        _WHISPER_MODEL = None
         if _WHISPER_MODEL is None:
             raise RuntimeError(f"could not load tiny.en/base.en ({last_error})")
     segments, _info = _WHISPER_MODEL.transcribe(str(wav_path), language="en", vad_filter=False)

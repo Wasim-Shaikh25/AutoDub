@@ -63,6 +63,12 @@ def extract_prosody(
 ) -> ProsodyFeatures:
     clip = to_mono(np.asarray(mono, dtype=np.float32))
     duration = clip.size / float(sr) if sr else 0.0
+    # F0 on a long concatenated window is wasted work; keep the original duration
+    # but analyse pitch on a capped voiced slice.
+    analysis = clip
+    max_n = int(3.0 * sr) if sr else clip.size
+    if clip.size > max_n > 0:
+        analysis = clip[:max_n]
     env, hop_s = frame_rms_envelope(clip, sr, frame_ms=frame_ms)
     if env.size == 0:
         return ProsodyFeatures(duration=duration, hop_s=hop_s)
@@ -73,7 +79,7 @@ def extract_prosody(
     intensity_trend = _trend(env)
     intensity_class = classify_intensity(intensity_mean, intensity_peak, intensity_std)
 
-    f0 = f0_contour(clip, sr, hop_s=hop_s)
+    f0 = f0_contour(analysis, sr, hop_s=hop_s)
     voiced_f0 = np.array([v for v in f0 if v > 0], dtype=np.float32)
     f0_median = float(np.median(voiced_f0)) if voiced_f0.size else 0.0
     f0_std = float(np.std(voiced_f0)) if voiced_f0.size else 0.0
