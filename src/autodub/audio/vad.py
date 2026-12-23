@@ -157,22 +157,67 @@ def uncovered_speech_regions(
     regions: list[SpeechRegion],
     windows: list[tuple[float, float]],
     *,
-    min_uncovered_s: float = 0.18,
+    min_uncovered_s: float = 0.20,
     cover_ratio: float = 0.45,
 ) -> list[SpeechRegion]:
-    """Return VAD regions that are not already covered by dialogue windows."""
+    """Return uncovered speech pieces after subtracting dialogue windows.
+
+    Partially covered regions are not dropped wholesale: only the covered
+    sub-intervals are removed, and leftover speech >= ``min_uncovered_s`` is
+    kept so original vocals cannot leak into the mix.
+    """
     leftover: list[SpeechRegion] = []
+    cover = _merge_windows_local(windows)
     for region in regions:
-        covered = 0.0
-        for start, end in windows:
-            covered += region.overlap(start, end)
         if region.duration <= 1e-6:
             continue
-        if covered / region.duration >= cover_ratio:
-            continue
-        if region.duration >= min_uncovered_s:
-            leftover.append(region)
+        pieces = _subtract_windows(region.start, region.end, cover)
+        for start, end in pieces:
+            if end - start >= min_uncovered_s:
+                leftover.append(SpeechRegion(start, end))
+        _ = cover_ratio  # retained for call-site compatibility
     return leftover
+
+
+def _merge_windows_local(
+    windows: list[tuple[float, float]],
+    gap_s: float = 0.02,
+) -> list[tuple[float, float]]:
+    if not windows:
+        return []
+    ordered = sorted((float(a), float(b)) for a, b in windows if b > a)
+    if not ordered:
+        return []
+    merged = [ordered[0]]
+    for start, end in ordered[1:]:
+        prev_s, prev_e = merged[-1]
+        if start <= prev_e + gap_s:
+            merged[-1] = (prev_s, max(prev_e, end))
+        else:
+            merged.append((start, end))
+    return merged
+
+
+def _subtract_windows(
+    start: float,
+    end: float,
+    windows: list[tuple[float, float]],
+) -> list[tuple[float, float]]:
+    pieces = [(float(start), float(end))]
+    for cov_s, cov_e in windows:
+        next_pieces: list[tuple[float, float]] = []
+        for a, b in pieces:
+            if cov_e <= a or cov_s >= b:
+                next_pieces.append((a, b))
+                continue
+            if cov_s > a:
+                next_pieces.append((a, min(b, cov_s)))
+            if cov_e < b:
+                next_pieces.append((max(a, cov_e), b))
+        pieces = [(a, b) for a, b in next_pieces if b - a > 1e-4]
+        if not pieces:
+            break
+    return pieces
 
 
 def _close_short_gaps(voiced: np.ndarray, max_gap: int) -> np.ndarray:

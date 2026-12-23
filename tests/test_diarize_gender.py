@@ -52,9 +52,10 @@ def _write_voiced_bed(
 ) -> Path:
     audio = np.zeros(int(duration * sr), dtype=np.float32)
     synth = _sawtooth if kind == "saw" else _pulse_train
-    for start, end, freq, _name in spans:
+    for start, end, freq, name in spans:
         a, b = int(start * sr), int(end * sr)
-        audio[a:b] = synth(freq, (b - a) / sr, sr=sr)
+        clip = synth(freq, (b - a) / sr, sr=sr)
+        audio[a:b] = clip[: b - a]
     path.parent.mkdir(parents=True, exist_ok=True)
     sf.write(str(path), audio, sr)
     return path
@@ -80,7 +81,7 @@ MIXED_SPANS = [
     (2.70, 4.80, 225.0, "female-a"),
     (5.10, 7.20, 118.0, "male-b"),
     (7.50, 9.60, 230.0, "female-b"),
-    (9.90, 12.00, 280.0, "child-a"),
+    (9.90, 12.00, 320.0, "child-a"),
 ]
 
 
@@ -90,7 +91,20 @@ def test_classify_gender_pitch_bands():
     assert classify_gender(168.0, duration_s=1.0, voiced_frames=20) == "unknown"
     assert classify_gender(175.0, duration_s=1.0, voiced_frames=20) == "female"
     assert classify_gender(225.0, duration_s=1.0, voiced_frames=20) == "female"
-    assert classify_gender(280.0, duration_s=1.0, voiced_frames=20) == "child"
+    assert classify_gender(255.0, duration_s=1.0, voiced_frames=20) == "female"
+    assert classify_gender(280.0, duration_s=1.0, voiced_frames=20) == "female"
+    assert classify_gender(320.0, duration_s=1.0, voiced_frames=20) == "female"
+    assert (
+        classify_gender(
+            320.0,
+            duration_s=1.0,
+            voiced_frames=20,
+            f0_p10=310.0,
+            spectral_centroid_hz=1950.0,
+            highband_ratio=0.22,
+        )
+        == "child"
+    )
     assert classify_gender(0.0, duration_s=1.0, voiced_frames=20) == "unknown"
     assert classify_gender(120.0, duration_s=0.05, voiced_frames=1) == "unknown"
     assert genders_conflict("male", "female")
@@ -98,16 +112,40 @@ def test_classify_gender_pitch_bands():
     assert not genders_conflict("male", "unknown")
 
 
+def _child_voice(duration: float, sr: int = SR, f0: float = 320.0) -> np.ndarray:
+    n = int(duration * sr)
+    t = np.arange(n, dtype=np.float32) / sr
+    period = max(1, int(round(sr / f0)))
+    pulse = np.zeros(n, dtype=np.float32)
+    pulse[::period] = 1.0
+    env = np.convolve(pulse, np.hanning(max(9, int(0.01 * sr))).astype(np.float32), mode="same")
+    env /= float(env.max()) or 1.0
+    wave = (
+        1.00 * np.sin(2 * np.pi * 1000 * t)
+        + 0.80 * np.sin(2 * np.pi * 2200 * t)
+        + 0.55 * np.sin(2 * np.pi * 3400 * t)
+    )
+    return (0.35 * wave * env).astype(np.float32)
+
+
 @pytest.mark.parametrize("kind", ["saw", "pulse"])
 @pytest.mark.parametrize(
     "freq,gender",
-    [(115.0, "male"), (225.0, "female"), (280.0, "child")],
+    [(115.0, "male"), (225.0, "female"), (280.0, "female")],
 )
 def test_f0_and_gender_on_synthetic_voices(kind: str, freq: float, gender: str):
     clip = _sawtooth(freq, 1.2) if kind == "saw" else _pulse_train(freq, 1.2)
     acoustics = estimate_clip_acoustics(clip, SR)
     assert acoustics.gender == gender
     assert acoustics.median_f0_hz == pytest.approx(freq, rel=0.08)
+
+
+def test_child_voice_requires_high_f0_and_spectral_cues():
+    acoustics = estimate_clip_acoustics(_sawtooth(320.0, 1.2), SR)
+    assert acoustics.median_f0_hz == pytest.approx(320.0, rel=0.08)
+    assert acoustics.gender == "child"
+    high_female = estimate_clip_acoustics(_sawtooth(270.0, 1.2), SR)
+    assert high_female.gender == "female"
 
 
 def test_segment_model_gender_defaults_are_backwards_compatible():
@@ -221,7 +259,7 @@ def test_stage3_refs_are_gender_pure_without_hf_token(tmp_path: Path, monkeypatc
         elif expected == "female":
             assert 175.0 <= f0 < 255.0
         elif expected == "child":
-            assert f0 >= 255.0
+            assert f0 >= 295.0
 
     loaded = load_refs(work)
     assert set(loaded) == set(refs)

@@ -52,8 +52,11 @@ def run_extract(video: Path, work_dir: Path, settings: Settings) -> dict[str, st
                 cpu_settings = settings.model_copy(update={"device": "cpu"})
                 _demucs_separate(audio_path, vocals_path, bgm_path, cpu_settings)
             else:
-                logger.warning("Demucs failed after retries (%s); falling back to unseparated audio", exc)
-                _stub_separate(audio_path, vocals_path, bgm_path)
+                raise RuntimeError(
+                    "Demucs vocal separation failed "
+                    f"({exc}). Refusing to fall back to the original Korean mix, "
+                    "which would leak source-language audio into a succeeded job."
+                ) from exc
 
     return {
         "audio": str(audio_path),

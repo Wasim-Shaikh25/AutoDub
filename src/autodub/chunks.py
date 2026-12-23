@@ -126,6 +126,17 @@ def run_chunk(
     sliced = chunk_dir / f"chunk_{index:03d}{Path(video).suffix or '.mp4'}"
     if not sliced.exists():
         slice_media(video, sliced, start, end)
+    from autodub.subtitles.discover import write_sliced_sidecars
+
+    write_sliced_sidecars(
+        video,
+        sliced,
+        start=start,
+        end=end,
+        source_lang=settings.source_lang,
+        target_lang=settings.target_lang,
+        explicit=settings.subtitle_path,
+    )
     pipeline = DubPipeline(settings)
     outputs = pipeline.run(
         sliced,

@@ -6,7 +6,7 @@ from pathlib import Path
 
 import numpy as np
 
-from autodub.audio.io import load_wav, save_wav, to_mono
+from autodub.audio.io import load_wav, load_wav_slice, save_wav, to_mono
 from autodub.audio.vad import frame_rms_envelope
 
 
@@ -92,8 +92,5 @@ def transfer_line_envelope(
     output_path: Path | None = None,
     **kwargs,
 ) -> Path:
-    audio, sr = load_wav(vocals_path)
-    mono = to_mono(audio)
-    a = max(0, int(start * sr))
-    b = min(len(mono), int(end * sr))
-    return transfer_intensity_envelope(tts_path, mono[a:b], sr, output_path, **kwargs)
+    audio, sr = load_wav_slice(vocals_path, start, end)
+    return transfer_intensity_envelope(tts_path, to_mono(audio), sr, output_path, **kwargs)

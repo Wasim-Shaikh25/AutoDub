@@ -13,6 +13,20 @@ def load_wav(path: Path | str) -> tuple[np.ndarray, int]:
     return audio, int(sr)
 
 
+def load_wav_slice(path: Path | str, start_s: float, end_s: float) -> tuple[np.ndarray, int]:
+    """Read only ``[start_s, end_s)`` from a WAV without loading the whole file."""
+    info = sf.info(str(path))
+    sr = int(info.samplerate)
+    start = max(0, int(round(float(start_s) * sr)))
+    stop = max(start, int(round(float(end_s) * sr)))
+    frames = max(0, min(int(info.frames) - start, stop - start))
+    if frames <= 0:
+        channels = max(1, int(info.channels) or 1)
+        return np.zeros((0, channels), dtype=np.float32), sr
+    audio, sr = sf.read(str(path), start=start, frames=frames, always_2d=True, dtype="float32")
+    return audio, int(sr)
+
+
 def save_wav(path: Path | str, audio: np.ndarray, sample_rate: int) -> Path:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)

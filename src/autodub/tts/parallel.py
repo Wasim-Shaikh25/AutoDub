@@ -8,7 +8,7 @@ import multiprocessing as mp
 import os
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from autodub.config import Settings
 from autodub.gpu import (
@@ -96,7 +96,11 @@ def _run_tts_job(job: dict[str, Any]) -> dict[str, Any]:
         return {"id": job.get("id"), "ok": False, "error": str(exc), "oom": oom}
 
 
-def synthesize_jobs_inprocess(jobs: list[dict[str, Any]], tts: TTSBackend) -> list[dict[str, Any]]:
+def synthesize_jobs_inprocess(
+    jobs: list[dict[str, Any]],
+    tts: TTSBackend,
+    on_complete: Callable[[dict[str, Any]], None] | None = None,
+) -> list[dict[str, Any]]:
     results = []
     for job in jobs:
         output = Path(job["output"])
@@ -116,7 +120,10 @@ def synthesize_jobs_inprocess(jobs: list[dict[str, Any]], tts: TTSBackend) -> li
             target_duration=job.get("target_duration"),
             temperature=job.get("temperature"),
         )
-        results.append({"id": job["id"], "ok": True, "path": str(output), "oom": False})
+        row = {"id": job["id"], "ok": True, "path": str(output), "oom": False}
+        results.append(row)
+        if on_complete is not None:
+            on_complete(row)
     return results
 
 
@@ -126,6 +133,7 @@ def synthesize_jobs_parallel(
     *,
     workers: int,
     tts: TTSBackend | None = None,
+    on_complete: Callable[[dict[str, Any]], None] | None = None,
 ) -> list[dict[str, Any]]:
     """Synthesize jobs, preserving input order. Falls back to fewer workers on OOM."""
     if not jobs:
@@ -134,7 +142,7 @@ def synthesize_jobs_parallel(
     if tts is not None or workers <= 1 or len(jobs) == 1:
         owned = tts or build_tts(settings)
         try:
-            return synthesize_jobs_inprocess(jobs, owned)
+            return synthesize_jobs_inprocess(jobs, owned, on_complete=on_complete)
         finally:
             if tts is None:
                 owned.unload()
@@ -159,7 +167,7 @@ def synthesize_jobs_parallel(
     )
     while remaining and current_workers >= 1:
         try:
-            batch = _run_pool(remaining, settings, current_workers)
+            batch = _run_pool(remaining, settings, current_workers, on_complete=on_complete) if on_complete is not None else _run_pool(remaining, settings, current_workers)
         except Exception as exc:  # noqa: BLE001 — pool crash / OOM
             last_error = str(exc)
             logger.warning("TTS pool of %s workers failed (%s)", current_workers, exc)
@@ -216,7 +224,12 @@ def _keep_finished_outputs(jobs: list[dict[str, Any]], collected: dict[str, dict
             collected[job_id] = {"id": job_id, "ok": True, "path": str(output), "oom": False}
 
 
-def _run_pool(jobs: list[dict[str, Any]], settings: Settings, workers: int) -> list[dict[str, Any]]:
+def _run_pool(
+    jobs: list[dict[str, Any]],
+    settings: Settings,
+    workers: int,
+    on_complete: Callable[[dict[str, Any]], None] | None = None,
+) -> list[dict[str, Any]]:
     payload = settings_payload(settings)
     gpus = probe_gpus() if (settings.device or "auto") != "cpu" else []
     assignments = gpu_assignments(workers, gpus)
@@ -233,5 +246,8 @@ def _run_pool(jobs: list[dict[str, Any]], settings: Settings, workers: int) -> l
     ) as pool:
         futures = {pool.submit(_run_tts_job, job): job["id"] for job in jobs}
         for fut in as_completed(futures):
-            results.append(fut.result())
+            row = fut.result()
+            results.append(row)
+            if on_complete is not None and row.get("ok"):
+                on_complete(row)
     return results

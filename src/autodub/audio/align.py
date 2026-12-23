@@ -46,10 +46,10 @@ def align_segments_to_vocals(
                 updated.end,
                 search_s=search_s,
             )
-            # Snap to the true acoustic bounds, then add safety padding so
-            # residual Korean at cue heads/tails is covered.
-            updated.start = max(0.0, acoustic_start - pad_s)
-            updated.end = min(duration, max(updated.start + 0.08, acoustic_end + pad_s))
+            # Keep start/end on the true acoustic speech bounds. The VAD pad is
+            # applied later only to bleed-mask / Korean-suppression windows.
+            updated.start = max(0.0, acoustic_start)
+            updated.end = min(duration, max(updated.start + 0.08, acoustic_end))
         aligned.append(updated)
 
     aligned = _separate_overlaps(aligned, min_gap_s=min_gap_s, duration=duration)
@@ -66,8 +66,23 @@ def align_segments_to_vocals(
 def speech_windows_for_bleed(
     segments: list[DialogueSegment],
     unsubtitled: list[SpeechRegion] | None = None,
+    *,
+    pad_s: float = DEFAULT_PAD_S,
+    duration: float | None = None,
 ) -> list[tuple[float, float]]:
-    windows = [(float(s.start), float(s.end)) for s in segments if s.is_dubbed]
+    """Bleed-mask windows: true speech bounds expanded by ``pad_s``.
+
+    Dub placement must keep using the unpadded segment start/end.
+    """
+    windows = []
+    for seg in segments:
+        if not seg.is_dubbed:
+            continue
+        start = max(0.0, float(seg.start) - float(pad_s))
+        end = float(seg.end) + float(pad_s)
+        if duration is not None:
+            end = min(float(duration), end)
+        windows.append((start, end))
     for region in unsubtitled or []:
         windows.append((float(region.start), float(region.end)))
     return _merge_windows(windows)

@@ -12,6 +12,7 @@ import numpy as np
 from autodub.audio.diarize import (
     GENDER_UNKNOWN,
     assign_speakers,
+    estimate_clip_acoustics,
     estimate_wav_gender,
     gender_pure_segments,
     genders_conflict,
@@ -77,26 +78,11 @@ def run_speaker_refs(
                 len(pure),
                 len(segs),
             )
-        shared = _shared_bank_clip(voice_bank_dir, speaker)
-        if shared is not None:
-            shared_gender, _shared_f0 = estimate_wav_gender(shared)
-            if genders_conflict(gender, shared_gender):
-                logger.warning(
-                    "Skipping voice-bank clip %s for %s: gender %s conflicts with speaker gender %s",
-                    shared,
-                    speaker,
-                    shared_gender,
-                    gender,
-                )
-            else:
-                logger.info("Using shared voice-bank clip for %s -> %s", speaker, shared)
-                refs[speaker] = str(shared)
-                continue
         clip = _best_reference(mono, sr, pure)
         ref_path = stage_dir / f"{speaker}.wav"
         save_wav(ref_path, clip, sr)
         if bank:
-            reused = bank.match(clip, sr)
+            reused = bank.match(clip, sr, gender=gender)
             if reused:
                 reused_gender, _reused_f0 = estimate_wav_gender(reused)
                 if genders_conflict(gender, reused_gender):
@@ -111,7 +97,7 @@ def run_speaker_refs(
                     logger.info("Reusing voice-bank clip for %s -> %s", speaker, reused)
                     refs[speaker] = str(reused)
                     continue
-            bank.put(speaker, ref_path, clip, sr)
+            bank.put(speaker, ref_path, clip, sr, gender=gender)
             named = Path(voice_bank_dir) / f"{speaker}.wav"
             if not named.exists():
                 named.write_bytes(ref_path.read_bytes())
@@ -177,17 +163,6 @@ def _best_reference(mono: np.ndarray, sr: int, segs: list[DialogueSegment]) -> n
     return _trim(joined, sr, MAX_REF_S)
 
 
-def _shared_bank_clip(voice_bank_dir: Path | None, speaker: str) -> Path | None:
-    if not voice_bank_dir:
-        return None
-    root = Path(voice_bank_dir)
-    for name in (f"{speaker}.wav", f"{speaker}_ref.wav"):
-        path = root / name
-        if path.exists() and path.stat().st_size > 0:
-            return path
-    return None
-
-
 def _expressiveness(clip: np.ndarray, sr: int) -> float:
     """Prefer clean, dynamic, emotionally varied turns over flat monotone clips."""
     if clip.size == 0:
@@ -238,44 +213,77 @@ class VoiceBank:
     def _save(self) -> None:
         self.index_path.write_text(json.dumps(self.index, indent=2), encoding="utf-8")
 
-    def match(self, clip: np.ndarray, sr: int, threshold: float = 0.92) -> Path | None:
-        fingerprint = _fingerprint(clip, sr)
+    def match(
+        self,
+        clip: np.ndarray,
+        sr: int,
+        threshold: float = 0.94,
+        gender: str | None = None,
+    ) -> Path | None:
+        acoustics = estimate_clip_acoustics(to_mono(clip), sr)
+        query_gender = (gender or acoustics.gender or GENDER_UNKNOWN).strip().lower()
+        fingerprint = _voice_embedding(acoustics)
         best = None
         best_score = threshold
         for entry in self.index.get("speakers") or []:
-            score = _cosine(fingerprint, np.array(entry["fingerprint"], dtype=np.float32))
+            entry_gender = str(entry.get("gender") or GENDER_UNKNOWN).strip().lower()
+            if genders_conflict(query_gender, entry_gender):
+                continue
+            if (
+                query_gender not in {"", GENDER_UNKNOWN}
+                and entry_gender not in {"", GENDER_UNKNOWN}
+                and query_gender != entry_gender
+            ):
+                continue
+            stored = np.array(entry.get("fingerprint") or [], dtype=np.float32)
+            if stored.size != fingerprint.size:
+                continue
+            entry_f0 = float(entry.get("median_f0_hz") or 0.0)
+            if acoustics.median_f0_hz > 0 and entry_f0 > 0 and abs(acoustics.median_f0_hz - entry_f0) > 28.0:
+                continue
+            score = _cosine(fingerprint, stored)
             if score > best_score:
                 best_score = score
                 best = self.root / entry["file"]
         return best if best and best.exists() else None
 
-    def put(self, speaker: str, ref_path: Path, clip: np.ndarray, sr: int) -> None:
+    def put(self, speaker: str, ref_path: Path, clip: np.ndarray, sr: int, gender: str | None = None) -> None:
         dest = self.root / f"{speaker}_{len(self.index.get('speakers') or []):03d}.wav"
         dest.write_bytes(Path(ref_path).read_bytes())
+        acoustics = estimate_clip_acoustics(to_mono(clip), sr)
         speakers = list(self.index.get("speakers") or [])
         speakers.append(
             {
                 "speaker": speaker,
                 "file": dest.name,
-                "fingerprint": _fingerprint(clip, sr).tolist(),
+                "gender": (gender or acoustics.gender or GENDER_UNKNOWN),
+                "median_f0_hz": float(acoustics.median_f0_hz),
+                "fingerprint": _voice_embedding(acoustics).tolist(),
             }
         )
         self.index["speakers"] = speakers
         self._save()
 
 
-def _fingerprint(clip: np.ndarray, sr: int) -> np.ndarray:
-    mono = clip.astype(np.float32)
-    if mono.size == 0:
-        return np.zeros(16, dtype=np.float32)
-    # Cheap spectral envelope so season batches can reuse a similar voice.
-    window = np.abs(np.fft.rfft(mono[: min(len(mono), sr * 4)]))
-    if window.size < 16:
-        window = np.pad(window, (0, 16 - window.size))
-    bins = np.array_split(window, 16)
-    feat = np.array([float(np.mean(b)) for b in bins], dtype=np.float32)
-    norm = np.linalg.norm(feat) or 1.0
-    return feat / norm
+def _voice_embedding(acoustics) -> np.ndarray:
+    f0_iqr = max(0.0, float(acoustics.f0_p90) - float(acoustics.f0_p10))
+    parts = [
+        np.array(
+            [
+                float(acoustics.median_f0_hz) / 400.0,
+                f0_iqr / 80.0,
+                float(acoustics.f0_std) / 80.0,
+                float(acoustics.spectral_centroid_hz) / 4000.0,
+            ],
+            dtype=np.float32,
+        ),
+        (np.asarray(acoustics.mfcc_mean, dtype=np.float32) / 40.0),
+        (np.asarray(acoustics.mfcc_std, dtype=np.float32) / 20.0),
+    ]
+    vec = np.concatenate(parts)
+    vec[0] *= 2.2
+    norm = float(np.linalg.norm(vec)) or 1.0
+    return (vec / norm).astype(np.float32)
 
 
 def _cosine(a: np.ndarray, b: np.ndarray) -> float:

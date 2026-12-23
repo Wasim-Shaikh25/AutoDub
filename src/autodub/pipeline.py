@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import shutil
 from pathlib import Path
 from typing import Callable
 
@@ -63,11 +64,23 @@ class DubPipeline:
             write_dense_report(dense, output_dir / f"{video.stem}.dense_window.json")
             sliced = output_dir / f"{video.stem}.dense{video.suffix or '.mp4'}"
             cut_window(video, sliced, float(dense["start"]), float(dense["end"]))
+            from autodub.subtitles.discover import write_sliced_sidecars
+
+            write_sliced_sidecars(
+                video,
+                sliced,
+                start=float(dense["start"]),
+                end=float(dense["end"]),
+                source_lang=self.settings.source_lang,
+                target_lang=self.settings.target_lang,
+                explicit=self.settings.subtitle_path,
+            )
             video = sliced
-        work_dir = Path(work_dir) if work_dir else output_dir / f".work_{video.stem}"
+        work_dir = Path(work_dir) if work_dir else output_dir / _checkpoint_dirname(video, self.settings)
         work_dir.mkdir(parents=True, exist_ok=True)
         ckpt = CheckpointStore(work_dir)
         if not resume:
+            _clear_resume_caches(work_dir)
             ckpt.save(
                 {
                     "version": 1,
@@ -75,6 +88,7 @@ class DubPipeline:
                     "current_stage": 0,
                     "artifacts": {},
                     "video": str(video),
+                    "cache_key": _checkpoint_key(video, self.settings),
                 }
             )
 
@@ -143,6 +157,35 @@ class DubPipeline:
         if not outputs:
             outputs = dict(ckpt.artifact("outputs") or {})
         return outputs
+
+
+def _checkpoint_key(video: Path, settings: Settings) -> str:
+    lipsync = "none" if settings.audio_only else (settings.lipsync or "none")
+    return "|".join(
+        [
+            Path(video).stem,
+            str(settings.tts or ""),
+            str(settings.target_lang or ""),
+            "audio" if settings.audio_only else "video",
+            str(lipsync),
+        ]
+    )
+
+
+def _checkpoint_dirname(video: Path, settings: Settings) -> str:
+    lipsync = "none" if settings.audio_only else (settings.lipsync or "none")
+    safe = (
+        f"{Path(video).stem}__{settings.tts}__{settings.target_lang}"
+        f"__ao{int(bool(settings.audio_only))}__ls{lipsync}"
+    )
+    return f".work_{safe}"
+
+
+def _clear_resume_caches(work_dir: Path) -> None:
+    for name in ("stage4", "stage5"):
+        path = Path(work_dir) / name
+        if path.exists():
+            shutil.rmtree(path, ignore_errors=True)
 
 
 def _duration(artifacts: dict, video: Path) -> float:

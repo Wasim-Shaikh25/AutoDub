@@ -46,16 +46,16 @@ def test_align_expands_dialogue_window_with_padding(tmp_path: Path):
     ]
     aligned, regions, unsubtitled = align_segments_to_vocals(segments, wav, pad_s=0.35, search_s=0.70)
     line = aligned[0]
-    # True speech is ~0.50–1.40; padding expands further.
-    assert line.start <= 0.25
-    assert line.end >= 1.70
-    assert line.start < 0.85
-    assert line.end > 1.20
+    # True speech is ~0.50–1.40. Placement stays on those acoustic bounds.
+    assert 0.45 <= line.start <= 0.58
+    assert 1.32 <= line.end <= 1.50
     leftover = uncovered_speech_regions(regions, [(line.start, line.end)])
     # The second burst at 2.10s was never subtitled.
     assert leftover or unsubtitled
-    windows = speech_windows_for_bleed(aligned, unsubtitled)
+    windows = speech_windows_for_bleed(aligned, unsubtitled, pad_s=0.35)
     assert any(start <= 2.15 <= end or start <= 2.30 <= end for start, end in windows)
+    # Bleed masks still receive the 0.35s pad.
+    assert any(start <= line.start - 0.30 for start, _end in windows)
 
 
 def test_bleed_suppression_removes_vocal_band_from_bgm(tmp_path: Path):
