@@ -79,6 +79,13 @@ class DubPipeline:
             )
 
         logger.info("Dubbing %s on %s", video.name, describe_device(self.device))
+        if self.settings.audio_only:
+            logger.info("Audio-only mode is active: video mux and Stage 7 lip-sync will be skipped")
+            if (self.settings.lipsync or "none") != "none":
+                logger.info(
+                    "Lip-sync skipped because audio-only mode is active (requested lipsync=%s)",
+                    self.settings.lipsync,
+                )
         profile = describe_profile()
         logger.info(
             "GPU profile: %s device(s); auto TTS workers=%s lip-sync workers=%s",
@@ -106,7 +113,12 @@ class DubPipeline:
                 if stage in {6, 7}:
                     outputs = dict(ckpt.artifact("outputs") or outputs)
                 continue
-            self.progress(stage, (stage - 1) / TOTAL_STAGES, f"Stage {stage}/{TOTAL_STAGES} {STAGE_NAMES[stage]}")
+            if stage == 6 and self.settings.audio_only:
+                self.progress(stage, (stage - 1) / TOTAL_STAGES, "Stage 6/7 assemble audio (video mux skipped)")
+            elif stage == 7 and self.settings.audio_only:
+                self.progress(stage, (stage - 1) / TOTAL_STAGES, "Skipping Stage 7 lip-sync because audio-only mode is active")
+            else:
+                self.progress(stage, (stage - 1) / TOTAL_STAGES, f"Stage {stage}/{TOTAL_STAGES} {STAGE_NAMES[stage]}")
             result = retry_call(fn, attempts=attempts, backoff_s=backoff, label=f"stage {stage} {STAGE_NAMES[stage]}")
             if isinstance(result, dict):
                 artifacts.update({k: v for k, v in result.items() if not isinstance(v, (list, dict))})
@@ -117,7 +129,12 @@ class DubPipeline:
                     artifacts["outputs"] = result
             ckpt.mark_complete(stage, artifacts if stage not in {6, 7} else {**artifacts, "outputs": outputs})
             unload()
-            self.progress(stage, stage / TOTAL_STAGES, f"Finished stage {stage}: {STAGE_NAMES[stage]}")
+            if stage == 6 and self.settings.audio_only:
+                self.progress(stage, stage / TOTAL_STAGES, "Finished stage 6: assemble audio")
+            elif stage == 7 and self.settings.audio_only:
+                self.progress(stage, stage / TOTAL_STAGES, "Skipped stage 7: lip-sync (audio-only mode)")
+            else:
+                self.progress(stage, stage / TOTAL_STAGES, f"Finished stage {stage}: {STAGE_NAMES[stage]}")
             if stop_after and stage >= stop_after:
                 break
 

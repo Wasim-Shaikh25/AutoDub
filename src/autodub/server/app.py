@@ -105,6 +105,7 @@ async def create_job(
     use_line_emotion_ref: bool = Form(default=False),
     lipsync: str = Form(default="none"),
     lip_sync: bool = Form(default=False),
+    audio_only: bool = Form(default=False),
     preserve_bg_vocals: bool = Form(default=True),
     fg_snr_db: float = Form(default=8.0),
     lipsync_batch_size: int = Form(default=16),
@@ -167,7 +168,8 @@ async def create_job(
         "max_stretch_pct": max_stretch_pct,
         "resume": resume,
         "use_line_emotion_ref": use_line_emotion_ref,
-        "lipsync": lipsync if lipsync not in {"", "none"} else ("musetalk" if lip_sync else "none"),
+        "audio_only": bool(audio_only),
+        "lipsync": "none" if audio_only else (lipsync if lipsync not in {"", "none"} else ("musetalk" if lip_sync else "none")),
         "preserve_bg_vocals": preserve_bg_vocals,
         "fg_snr_db": fg_snr_db,
         "lipsync_batch_size": lipsync_batch_size,
@@ -236,11 +238,20 @@ def download(job_id: str, kind: str, authorization: str | None = Header(default=
         "dubbed_srt": "dubbed_srt",
         "sync_report": "sync_report",
         "mixed_wav": "mixed_wav",
+        "audio": "dubbed_audio",
+        "mixed_m4a": "mixed_m4a",
     }
     key = mapping.get(kind)
-    if not key or key not in (job.outputs or {}):
-        raise HTTPException(status_code=404, detail="Artifact not ready")
-    path = Path(job.outputs[key])
+    outputs = job.outputs or {}
+    if kind == "audio":
+        path_value = outputs.get("dubbed_audio") or outputs.get("mixed_m4a") or outputs.get("mixed_wav")
+        if not path_value:
+            raise HTTPException(status_code=404, detail="Artifact not ready")
+        path = Path(path_value)
+    else:
+        if not key or key not in outputs or not outputs.get(key):
+            raise HTTPException(status_code=404, detail="Artifact not ready")
+        path = Path(outputs[key])
     if not path.exists():
         raise HTTPException(status_code=404, detail="File missing")
     return FileResponse(path, filename=path.name)

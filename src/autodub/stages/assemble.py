@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import json
+import logging
 import shutil
 from pathlib import Path
 
 from autodub.audio.align import load_bleed_windows
 from autodub.audio.bleed import suppress_vocal_bleed
 from autodub.audio.cinema import blend_clip_for_cinema
-from autodub.audio.ffmpeg import mux_video, probe_duration
+from autodub.audio.ffmpeg import encode_audio, mux_video, probe_duration
 from autodub.audio.loudness import resolve_target_lufs
 from autodub.audio.mix import mix_timeline, render_dialogue_stem
 from autodub.config import Settings
@@ -18,6 +19,8 @@ from autodub.stages.synthesize import load_fitted, load_sync_report
 from autodub.stages.transcribe import _write_srt, load_segments
 from autodub.subtitles.export import dubbed_export_segments
 from autodub.subtitles.meta import load_subtitle_meta
+
+logger = logging.getLogger(__name__)
 
 
 def run_assemble(
@@ -121,7 +124,10 @@ def run_assemble(
 
     stem = video.stem
     dubbed_video = output_dir / f"{stem}.dubbed{video.suffix or '.mp4'}"
-    mux_video(video, mixed, dubbed_video)
+    if settings.audio_only:
+        logger.info("Audio-only mode: skipping video mux and encoding; writing dubbed audio only")
+    else:
+        mux_video(video, mixed, dubbed_video)
 
     original_segments = load_segments(work_dir)
     dubbed_segments = _dubbed_segments(original_segments, report)
@@ -149,7 +155,6 @@ def run_assemble(
     shutil.copy2(fg_stem, fg_out)
 
     outputs = {
-        "video": str(dubbed_video),
         "original_srt": str(original_srt),
         "dubbed_srt": str(dubbed_srt),
         "sync_report": str(report_path),
@@ -157,6 +162,25 @@ def run_assemble(
         "dubbed_fg_vocals": str(fg_out),
         "loudness_lufs": str(target_lufs),
     }
+    if settings.audio_only:
+        m4a_out = output_dir / f"{stem}.dubbed.m4a"
+        try:
+            encode_audio(mixed_out, m4a_out)
+            primary_audio = m4a_out
+            mixed_m4a = str(m4a_out)
+        except Exception as exc:  # noqa: BLE001 — WAV remains a valid primary output
+            logger.warning("AAC encode skipped (%s); using dubbed WAV as the primary audio output", exc)
+            primary_audio = mixed_out
+            mixed_m4a = ""
+        report["audio_only"] = True
+        report_path.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
+        outputs = {
+            "dubbed_audio": str(primary_audio),
+            "mixed_m4a": mixed_m4a,
+            **outputs,
+        }
+    else:
+        outputs = {"video": str(dubbed_video), **outputs}
     (stage_dir / "outputs.json").write_text(json.dumps(outputs, indent=2), encoding="utf-8")
     (stage_dir / "stems.json").write_text(
         json.dumps({"dubbed_fg_vocals": str(fg_stem), "dubbed_bg_vocals": str(bg_stem)}, indent=2),

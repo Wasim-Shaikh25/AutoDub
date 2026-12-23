@@ -145,10 +145,14 @@
           </label>
         </div>
         <label class="check">
+          <input name="audio_only" type="checkbox" value="true" />
+          Audio only: write the dubbed audio track and skip video mux plus lip-sync
+        </label>
+        <label class="check" id="lip-sync-toggle">
           <input name="lip_sync" type="checkbox" value="true" />
           Enable lip-sync (MuseTalk). Off by default: dubbed audio and subtitles are muxed with stream copy
         </label>
-        <p class="muted">Lip-sync is optional. Leave it off for a near-instant `-c:v copy` mux. Turn it on to run VRAM-sized MuseTalk workers and keyframe-aligned stitching.</p>
+        <p class="muted" id="lipsync-help">Lip-sync is optional. Leave it off for a near-instant `-c:v copy` mux. Turn it on to run VRAM-sized MuseTalk workers and keyframe-aligned stitching.</p>
         <label class="check">
           <input name="preserve_bg_vocals" type="checkbox" value="true" checked />
           Keep Layer 3 ambient crowd bed and dub intelligible background speech at original quiet intensity
@@ -206,6 +210,7 @@
       </div>
       <div class="preview">
         <video id="player" controls></video>
+        <audio id="audio-player" controls hidden></audio>
         <div class="downloads" id="downloads"></div>
       </div>
     </section>

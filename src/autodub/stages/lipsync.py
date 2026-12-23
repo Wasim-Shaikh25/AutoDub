@@ -35,13 +35,37 @@ def run_lipsync(
     stage_dir = work_dir / "stage7"
     stage_dir.mkdir(parents=True, exist_ok=True)
     assembled = assembled or {}
+    outputs = dict(assembled)
+    if settings.audio_only:
+        requested = settings.lipsync or "none"
+        logger.info("Lip-sync skipped because audio-only mode is active")
+        if requested != "none":
+            logger.info(
+                "Requested lipsync=%s was ignored because audio-only mode is active",
+                requested,
+            )
+        outputs.pop("video", None)
+        report = {
+            "lipsync": "none",
+            "skipped": True,
+            "reason": "audio-only mode is active",
+            "audio_only": True,
+            "requested_lipsync": requested,
+            "windows": [],
+        }
+        report_path = stage_dir / "lipsync_report.json"
+        report_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
+        outputs["lipsync"] = "none"
+        outputs["lipsync_report"] = str(report_path)
+        outputs["audio_only"] = "true"
+        return outputs
+
     source_video = Path(assembled.get("video") or next(output_dir.glob(f"{video.stem}.dubbed.*")))
     mixed_wav = Path(assembled.get("mixed_wav") or (output_dir / f"{video.stem}.dubbed.wav"))
     fg_stem = work_dir / "stage6" / "dubbed_fg_vocals.wav"
     if not fg_stem.exists():
         fg_stem = Path(assembled.get("dubbed_fg_vocals") or fg_stem)
 
-    outputs = dict(assembled)
     if settings.lipsync == "none":
         dubbed_srt = Path(assembled.get("dubbed_srt") or "")
         source_video = Path(assembled.get("video") or source_video)

@@ -51,6 +51,7 @@ def dub(
     translator: str = typer.Option("nllb", "--translator", help="nllb | llm | stub"),
     lipsync: str = typer.Option("none", "--lipsync", help="none | musetalk | latentsync | stub"),
     lip_sync: bool = typer.Option(False, "--lip-sync/--no-lip-sync", help="Opt in to Stage 7 MuseTalk lip-sync"),
+    audio_only: bool = typer.Option(False, "--audio-only/--no-audio-only", help="Write only the dubbed audio track; skip video mux and Stage 7 lip-sync"),
     one_shot_llm: bool = typer.Option(False, "--one-shot-llm/--no-one-shot-llm", help="Opt in to local 4-bit one-shot translation and duration sizing"),
     resume: bool = typer.Option(True, "--resume/--no-resume"),
     output: Path = typer.Option(Path("./outputs"), "--output", "-o"),
@@ -95,6 +96,7 @@ def dub(
         tts=tts,
         translator="llm" if one_shot_llm else translator,
         lipsync=_resolve_lipsync(lipsync, lip_sync),
+        audio_only=audio_only,
         one_shot_llm=one_shot_llm or translator == "llm",
         device=device,
         backend=backend,
@@ -124,6 +126,15 @@ def dub(
         retry_attempts=retry_attempts,
     )
     output.mkdir(parents=True, exist_ok=True)
+    if audio_only:
+        requested = _resolve_lipsync(lipsync, lip_sync)
+        if requested != "none":
+            logging.getLogger(__name__).info(
+                "Lip-sync skipped because audio-only mode is active (requested lipsync=%s)",
+                requested,
+            )
+        else:
+            logging.getLogger(__name__).info("Audio-only mode is active: video mux and Stage 7 lip-sync will be skipped")
     if chunks or chunk:
         summary = run_chunked_episode(
             video,
@@ -274,9 +285,10 @@ def merge_chunks_cmd(
     input_dir: Path = typer.Argument(..., exists=True, file_okay=False),
     stem: str = typer.Option("episode", "--stem"),
     duration: Optional[float] = typer.Option(None, "--duration"),
+    audio_only: bool = typer.Option(False, "--audio-only/--no-audio-only", help="Merge dubbed audio and subtitles only; skip video concat"),
 ) -> None:
     """Stitch chunk videos, audio, and subtitles into one episode."""
-    outputs = merge_chunks(input_dir, stem, duration=duration)
+    outputs = merge_chunks(input_dir, stem, duration=duration, audio_only=audio_only)
     console.print(outputs)
 
 
