@@ -46,22 +46,28 @@ def active_speech_rms(
     if clip.size == 0:
         return 0.0
     hop = max(1, int(sr * frame_ms / 1000.0))
-    energies: list[float] = []
-    for i in range(0, len(clip), hop):
-        frame = clip[i : i + hop]
-        if frame.size:
-            energies.append(float(np.sqrt(np.mean(np.square(frame)))))
-    if not energies:
+    n_full = int(clip.size // hop)
+    rem = int(clip.size % hop)
+    chunks: list[np.ndarray] = []
+    if n_full:
+        frames = clip[: n_full * hop].reshape(n_full, hop)
+        chunks.append(np.sqrt(np.mean(np.square(frames), axis=1)))
+    if rem:
+        chunks.append(np.array([np.sqrt(np.mean(np.square(clip[n_full * hop :])))], dtype=np.float64))
+    if not chunks:
         return 0.0
-    peak = max(energies)
+    energies = np.concatenate(chunks).astype(np.float32)
+    if energies.size == 0:
+        return 0.0
+    peak = float(np.max(energies))
     if peak <= 1e-8:
         return 0.0
     floor = max(peak * active_ratio, float(np.percentile(energies, 35)))
-    active = [e for e in energies if e >= floor]
-    if not active:
+    active = energies[energies >= floor]
+    if active.size == 0:
         active = energies
     # Median active-frame RMS is stable when a window is mostly silence.
-    return float(np.median(np.asarray(active, dtype=np.float32)))
+    return float(np.median(active))
 
 
 def active_speech_db(mono: np.ndarray, sr: int) -> float:

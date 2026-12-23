@@ -47,6 +47,8 @@ def segment_fingerprint(
     emotion_ref: str = "",
     sync_mode: str = "natural",
     max_rewrite_attempts: int = 1,
+    speaker_ref_digest: str | None = None,
+    emotion_ref_digest: str | None = None,
 ) -> str:
     payload = {
         "v": CACHE_VERSION,
@@ -59,8 +61,8 @@ def segment_fingerprint(
         "sample_rate": int(sample_rate),
         "exaggeration": round(float(exaggeration), 4),
         "cfg_weight": round(float(cfg_weight), 4),
-        "speaker_ref": file_digest(speaker_ref) if speaker_ref else "",
-        "emotion_ref": file_digest(emotion_ref) if emotion_ref else "",
+        "speaker_ref": speaker_ref_digest if speaker_ref_digest is not None else (file_digest(speaker_ref) if speaker_ref else ""),
+        "emotion_ref": emotion_ref_digest if emotion_ref_digest is not None else (file_digest(emotion_ref) if emotion_ref else ""),
         "sync_mode": sync_mode,
         "max_rewrite_attempts": int(max_rewrite_attempts),
     }

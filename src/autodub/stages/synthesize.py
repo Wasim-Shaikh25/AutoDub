@@ -69,7 +69,7 @@ from autodub.translate.factory import build_translator
 from autodub.translate.fallback import FallbackTranslator
 from autodub.translate.local_llm import LocalLLMTranslator
 from autodub.tts.base import TTSBackend
-from autodub.tts.cache import load_cached_segment, save_cached_segment, segment_fingerprint, wav_duration
+from autodub.tts.cache import file_digest, load_cached_segment, save_cached_segment, segment_fingerprint, wav_duration
 from autodub.tts.factory import build_tts
 from autodub.tts.guard import (
     MAX_GUARD_RETRIES,
@@ -632,10 +632,12 @@ class _Stage5PrepCache:
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self.gender: dict[str, str] = {}
-        self.clean: dict[str, bool] = {}
-        self.duration: dict[str, float] = {}
-        self.prosody: dict[str, object] = {}
+        self.gender: dict[tuple[str, int, int] | str, str] = {}
+        self.clean: dict[tuple[str, int, int] | str, bool] = {}
+        self.duration: dict[tuple[str, int, int] | str, float] = {}
+        self.prosody: dict[tuple[str, int, int] | str, object] = {}
+        self.audio: dict[tuple[str, int, int] | str, tuple[np.ndarray, int]] = {}
+        self.digest: dict[tuple[str, int, int] | str, str] = {}
 
     def prewarm(self, work_dir: Path, refs: dict, segments: list[DialogueSegment]) -> None:
         from autodub.audio.diarize import warm_wav_analysis_cache
@@ -659,13 +661,49 @@ class _Stage5PrepCache:
             self.gender_of(path)
             self.is_clean(path)
             self.duration_of(path)
-            self.prosody_of(path)
+            self.digest_of(path)
+            if path.parent.name == "lines":
+                self.prosody_of(path)
 
-    def _key(self, path: Path | str) -> str:
+    def _key(self, path: Path | str) -> tuple[str, int, int] | str:
+        from autodub.audio.diarize import wav_cache_key
+
+        key = wav_cache_key(path)
+        if key is not None:
+            return key
         try:
             return str(Path(path).resolve())
         except OSError:
             return str(path)
+
+    def load_mono(self, path: Path | str) -> tuple[np.ndarray, int]:
+        key = self._key(path)
+        with self._lock:
+            cached = self.audio.get(key)
+        if cached is not None:
+            return cached
+        audio, sr = load_wav(path)
+        packed = (to_mono(audio), int(sr))
+        with self._lock:
+            existing = self.audio.get(key)
+            if existing is not None:
+                return existing
+            self.audio[key] = packed
+            self.duration[key] = float(duration_seconds(packed[0], packed[1]))
+        return packed
+
+    def digest_of(self, path: Path | str | None) -> str:
+        if not path:
+            return ""
+        key = self._key(path)
+        with self._lock:
+            cached = self.digest.get(key)
+        if cached is not None:
+            return cached
+        value = file_digest(path)
+        with self._lock:
+            self.digest[key] = value
+        return value
 
     def gender_of(self, path: Path | None) -> str:
         if path is None or not Path(path).exists():
@@ -688,7 +726,11 @@ class _Stage5PrepCache:
             cached = self.clean.get(key)
         if cached is not None:
             return cached
-        value = _ref_is_clean_uncached(Path(path))
+        try:
+            mono, sr = self.load_mono(path)
+            value = duration_seconds(mono, sr) >= 0.45 and active_speech_rms(mono, sr) >= 0.02
+        except Exception:
+            value = False
         with self._lock:
             self.clean[key] = value
         return value
@@ -702,7 +744,8 @@ class _Stage5PrepCache:
         if cached is not None:
             return cached
         try:
-            value = float(wav_duration(path))
+            mono, sr = self.load_mono(path)
+            value = float(duration_seconds(mono, sr))
         except Exception:
             value = 0.0
         with self._lock:
@@ -718,7 +761,8 @@ class _Stage5PrepCache:
         if cached is not None:
             return cached
         try:
-            value = extract_line_prosody(Path(path), 0.0, 1e9, pause_s=0.25)
+            mono, sr = self.load_mono(path)
+            value = extract_line_prosody(Path(path), 0.0, 1e9, pause_s=0.25, mono=mono, sr=sr)
         except Exception:
             value = None
         with self._lock:
@@ -778,6 +822,8 @@ def _prepare_stage5_line(
         emotion_ref=str(emotion_ref) if emotion_ref else "",
         sync_mode=settings.sync_mode,
         max_rewrite_attempts=settings.max_rewrite_attempts,
+        speaker_ref_digest=cache.digest_of(speaker_ref) if cache is not None and speaker_ref else None,
+        emotion_ref_digest=cache.digest_of(emotion_ref) if cache is not None and emotion_ref else None,
     )
     return {
         "seg": seg,

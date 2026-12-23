@@ -11,6 +11,9 @@ from autodub.audio.io import load_wav, load_wav_slice, to_mono
 from autodub.audio.vad import frame_rms_envelope, speech_threshold
 from autodub.emotion import EmotionTag, clamp_intensity, normalize_emotion
 
+# Pitch tracking does not need 44.1/48 kHz; 16 kHz keeps Stage 5 prep cheap.
+F0_TRACK_SR = 16000
+
 
 @dataclass
 class PauseBeat:
@@ -182,10 +185,8 @@ def speaking_cadence(envelope: np.ndarray, hop_s: float) -> float:
     if envelope.size < 3 or hop_s <= 0:
         return 0.0
     thresh = speech_threshold(envelope)
-    peaks = 0
-    for i in range(1, envelope.size - 1):
-        if envelope[i] >= thresh and envelope[i] >= envelope[i - 1] and envelope[i] >= envelope[i + 1]:
-            peaks += 1
+    mid = envelope[1:-1]
+    peaks = int(np.sum((mid >= thresh) & (mid >= envelope[:-2]) & (mid >= envelope[2:])))
     duration = envelope.size * hop_s
     return float(peaks / max(duration, 1e-3))
 
@@ -193,6 +194,9 @@ def speaking_cadence(envelope: np.ndarray, hop_s: float) -> float:
 def f0_contour(mono: np.ndarray, sr: int, *, hop_s: float = 0.02) -> list[float]:
     """Autocorrelation F0 tracker, 70–400 Hz. Unvoiced frames are 0."""
     clip = to_mono(np.asarray(mono, dtype=np.float32))
+    if sr > F0_TRACK_SR:
+        clip = _resample_mono(clip, sr, F0_TRACK_SR)
+        sr = F0_TRACK_SR
     hop = max(1, int(round(hop_s * sr)))
     win = max(hop * 2, int(0.04 * sr))
     if clip.size < win:
@@ -349,7 +353,10 @@ def _frame_f0(frame: np.ndarray, sr: int, min_lag: int, max_lag: int) -> float:
     energy = float(np.dot(windowed, windowed))
     if energy < 1e-6:
         return 0.0
-    corr = np.correlate(windowed, windowed, mode="full")[frame.size - 1 :]
+    n = int(windowed.size)
+    nfft = 1 << (2 * n - 1).bit_length()
+    spec = np.fft.rfft(windowed.astype(np.float64), n=nfft)
+    corr = np.fft.irfft(spec * np.conjugate(spec), n=nfft)[:n]
     corr = corr / (corr[0] + 1e-8)
     region = corr[min_lag : max_lag + 1]
     if region.size == 0:
@@ -362,3 +369,15 @@ def _frame_f0(frame: np.ndarray, sr: int, min_lag: int, max_lag: int) -> float:
     if lag <= 0:
         return 0.0
     return float(sr) / float(lag)
+
+
+def _resample_mono(mono: np.ndarray, sr: int, target_sr: int) -> np.ndarray:
+    if sr <= 0 or target_sr <= 0 or sr == target_sr or mono.size == 0:
+        return np.asarray(mono, dtype=np.float32)
+    duration = mono.size / float(sr)
+    n = max(1, int(round(duration * target_sr)))
+    if mono.size == 1:
+        return np.full(n, float(mono[0]), dtype=np.float32)
+    x_old = np.linspace(0.0, 1.0, mono.size, endpoint=False)
+    x_new = np.linspace(0.0, 1.0, n, endpoint=False)
+    return np.interp(x_new, x_old, mono.astype(np.float64)).astype(np.float32)
