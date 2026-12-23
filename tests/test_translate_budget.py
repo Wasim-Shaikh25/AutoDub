@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+
 from autodub.translate.base import (
     condense_to_window,
     target_char_budget,
@@ -8,6 +10,36 @@ from autodub.translate.base import (
 )
 from autodub.translate.llm import LLMTranslator
 from autodub.translate.nllb import NLLBTranslator
+
+_BROKEN_GRAMMAR = (
+    "Is you?",
+    "I lied to me.",
+    "Don't do again.",
+    "Mr. Kim,.",
+    "What doing mom?",
+)
+_REVIEW_LINES = (
+    ("Is that you?", 5.0),
+    ("I know that you lied to me.", 1.5),
+    ("Don't do that again.", 1.2),
+    ("Are you sure about that?", 1.4),
+    ("Mr. Kim, please wait.", 1.0),
+    ("I'm so sorry, I didn't mean to hurt you.", 2.4),
+    ("Thank you so much for today.", 1.8),
+    ("What are you doing here, mom?", 1.2),
+)
+
+
+def _assert_natural_english(original: str, condensed: str) -> None:
+    assert condensed
+    assert condensed not in _BROKEN_GRAMMAR
+    assert not condensed.endswith(",.")
+    assert ",." not in condensed
+    assert not re.search(r"\s{2,}", condensed)
+    # Grammatical words from the source line must survive Stage 4.
+    for token in ("that", "so", "here"):
+        if re.search(rf"\b{token}\b", original, re.I):
+            assert re.search(rf"\b{token}\b", condensed, re.I), (original, condensed)
 
 
 def test_upfront_budget_tracks_window_duration():
@@ -18,56 +50,55 @@ def test_upfront_budget_tracks_window_duration():
     assert upfront_budgets(0.1)[0] == 1
 
 
-def test_condense_keeps_short_line_and_meaning():
+def test_condense_leaves_in_budget_lines_unchanged():
     assert condense_to_window("Don't go.", 1.6) == "Don't go."
-    wordy = "I really just actually want you to stay here with me tonight please"
-    condensed = condense_to_window(wordy, 2.0)
-    budget, _chars = upfront_budgets(2.0)
-    assert len(condensed.split()) <= budget
-    assert "stay" in condensed.lower()
-    assert condensed != wordy
+    assert condense_to_window("Is that you?", 5.0) == "Is that you?"
 
 
-def test_condense_respects_character_budget_on_long_tokens():
-    text = "Please remain seated throughout this extraordinarily uncomfortable conversation"
+def test_stage4_review_lines_keep_grammar_and_punctuation():
+    for text, duration in _REVIEW_LINES:
+        condensed = condense_to_window(text, duration)
+        _assert_natural_english(text, condensed)
+        words, chars = upfront_budgets(duration)
+        if len(text.split()) <= words and len(text) <= chars:
+            assert condensed == text
+
+
+def test_condense_uses_contractions_without_chopping_when_over_budget():
+    text = "I am actually, not going to leave you here tonight."
     condensed = condense_to_window(text, 1.2)
-    _words, chars = upfront_budgets(1.2)
-    assert len(condensed) <= max(chars, len("Please."))
-    assert condensed.split()
+    _assert_natural_english(text, condensed)
+    assert "I'm" in condensed
+    assert "here" in condensed
+    assert "tonight" in condensed
+    assert not condensed.endswith("I")
 
 
-def test_nllb_translate_line_condenses_wordy_output(monkeypatch):
+def test_nllb_translate_line_does_not_destroy_short_lines(monkeypatch):
     translator = NLLBTranslator("facebook/nllb-200-distilled-600M", "cpu")
-    monkeypatch.setattr(
-        translator,
-        "translate",
-        lambda *a, **k: "I really just actually want you to stay here with me tonight please",
-    )
+    monkeypatch.setattr(translator, "translate", lambda *a, **k: "Is that you?")
     result = translator.translate_line(
-        "제발 여기 있어",
+        "너야?",
         source_lang="ko",
         target_lang="en",
-        duration_s=1.6,
+        duration_s=5.0,
     )
-    budget, _chars = upfront_budgets(1.6)
-    assert len(result.text.split()) <= budget
-    assert "stay" in result.text.lower()
+    assert result.text == "Is that you?"
 
 
-def test_one_shot_prompt_enforces_tight_window_budget(monkeypatch):
+def test_one_shot_prompt_keeps_tight_window_guidance(monkeypatch):
     llm = LLMTranslator(base_url="http://example.invalid/v1", api_key="", model="qwen")
     seen: list[str] = []
 
     def fake_raw(prompt: str) -> str:
         seen.append(prompt)
-        return '{"translation": "I really just actually want you to stay here with me tonight please", "emotion": "urgent", "emotion_intensity": 0.7}'
+        return '{"translation": "I know that you lied to me.", "emotion": "angry", "emotion_intensity": 0.7}'
 
     monkeypatch.setattr(llm, "_complete_raw", fake_raw)
-    result = llm.translate_line("제발 여기 있어", source_lang="ko", target_lang="en", duration_s=1.6)
+    result = llm.translate_line("네가 거짓말한 거 알아", source_lang="ko", target_lang="en", duration_s=2.4)
     assert seen
     assert "at most" in seen[0]
     assert "characters" in seen[0]
-    budget, _chars = upfront_budgets(1.6)
+    budget, _chars = upfront_budgets(2.4)
     assert f"at most {budget} words" in seen[0]
-    assert len(result.text.split()) <= budget
-    assert "stay" in result.text.lower()
+    assert result.text == "I know that you lied to me."

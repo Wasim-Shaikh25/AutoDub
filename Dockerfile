@@ -50,8 +50,8 @@ RUN python -m pip install --upgrade pip "setuptools<81" wheel \
         "bitsandbytes>=0.43" \
         "opencv-python-headless>=4.8" \
         -c constraints-docker.txt \
-    && python -m pip install "chatterbox-tts>=0.1.6" --no-deps \
-    && python -m pip install "librosa==0.11.0" s3tokenizer "resemble-perth>=1.0.0" "conformer==0.3.2" "safetensors>=0.5.3" pyloudnorm omegaconf \
+    && python -m pip install "chatterbox-tts==0.1.7" --no-deps \
+    && python -m pip install "diffusers==0.29.0" "librosa==0.11.0" s3tokenizer "resemble-perth>=1.0.0" "conformer==0.3.2" "safetensors>=0.5.3" pyloudnorm omegaconf \
     && python -m pip install "av<17" pyrubberband pyloudnorm gradio gdown huggingface_hub soundfile \
     && (python -m pip install ".[whisperx]" -c constraints-docker.txt || echo "whisperx optional install skipped") \
     && python -m pip install "av<17" \

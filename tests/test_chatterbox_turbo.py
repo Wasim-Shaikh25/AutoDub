@@ -7,6 +7,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from autodub.audio.io import duration_seconds, load_wav
 from autodub.config import get_settings
 from autodub.gpu import auto_tts_workers, fake_gpu, tts_budget_for_backend, tts_workers_for_gpu
 from autodub.tts.cache import segment_fingerprint
@@ -16,6 +17,7 @@ from autodub.tts.chatterbox_turbo import (
     filter_turbo_generate_kwargs,
     inject_turbo_paralinguistics,
 )
+from tests.conftest import write_tone
 from autodub.tts.factory import build_tts
 from autodub.vram import (
     CHATTERBOX_TURBO_HEADROOM_GB,
@@ -154,7 +156,8 @@ def test_turbo_synthesize_does_not_pass_blocked_kwargs(tmp_path: Path):
     )
     assert out.exists()
     text, kwargs = backend._model.calls[0]
-    assert "[sigh]" in text
+    assert text == "Don't go."
+    assert "[sigh]" not in text
     assert kwargs["exaggeration"] == 0.0
     assert kwargs["cfg_weight"] == 0.0
     assert kwargs["temperature"] == 0.75
@@ -215,5 +218,66 @@ def test_factory_falls_back_to_standard_chatterbox_when_turbo_class_missing(monk
 
 def test_paralinguistic_cues_preserve_existing_tags():
     assert inject_turbo_paralinguistics("Wait [gasp] what?", emotion="sad", intensity=0.9) == "Wait [gasp] what?"
-    assert inject_turbo_paralinguistics("Don't go.", emotion="fearful", intensity=0.9).startswith("[gasp]")
+    assert inject_turbo_paralinguistics("Don't go.", emotion="fearful", intensity=0.9) == "Don't go."
+    assert inject_turbo_paralinguistics("Don't go.", emotion="fearful", intensity=0.9, enabled=True).startswith("[gasp]")
     assert inject_turbo_paralinguistics("Hello.", emotion="neutral", intensity=0.2) == "Hello."
+
+
+def test_paralinguistic_tags_are_not_injected_by_default(tmp_path: Path):
+    settings = get_settings(backend="auto", tts="chatterbox-turbo", translator="stub", device="cpu")
+    assert settings.turbo_paralinguistics is False
+    backend = ChatterboxTurboTTSBackend(device="cpu")
+    backend._model = _TurboModel()
+    out = tmp_path / "sad.wav"
+    backend.synthesize("Don't go.", out, language="en", emotion="sad", emotion_intensity=0.9)
+    text, _kwargs = backend._model.calls[0]
+    assert text == "Don't go."
+    assert not text.startswith("[")
+
+
+def test_turbo_short_refs_are_looped_past_five_seconds(tmp_path: Path):
+    backend = ChatterboxTurboTTSBackend(device="cpu")
+    backend._model = _TurboModel()
+    for duration in (1.5, 3.0):
+        ref = write_tone(tmp_path / f"ref_{duration:.1f}.wav", duration)
+        out = tmp_path / f"line_{duration:.1f}.wav"
+        backend.synthesize("Stay with me.", out, language="en", speaker_ref=ref)
+        _text, kwargs = backend._model.calls[-1]
+        prompt = Path(kwargs["audio_prompt_path"])
+        audio, sr = load_wav(prompt)
+        assert duration_seconds(audio, sr) > 5.2
+
+
+def test_turbo_line_error_falls_back_to_standard_chatterbox(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    class BoomTurbo(_TurboModel):
+        def generate(self, text, **kwargs):
+            raise AssertionError("Audio prompt must be longer than 5 seconds!")
+
+    seen = {"fallback": 0}
+
+    def fake_standard(self, text, output_wav, **kwargs):
+        seen["fallback"] += 1
+        Path(output_wav).write_bytes(b"RIFF" + b"\x00" * 64)
+        return Path(output_wav)
+
+    monkeypatch.setattr(ChatterboxTTSBackend, "_load", lambda self: setattr(self, "_model", object()) or setattr(self, "_multilingual", False))
+    monkeypatch.setattr(ChatterboxTTSBackend, "synthesize", fake_standard)
+    backend = ChatterboxTurboTTSBackend(device="cpu")
+    backend._model = BoomTurbo()
+    out = tmp_path / "fallback.wav"
+    backend.synthesize("Don't go.", out, language="en")
+    assert seen["fallback"] == 1
+    assert out.exists()
+    assert out.stat().st_size > 0
+
+
+def test_dockerfile_pins_chatterbox_and_installs_diffusers():
+    dockerfile = Path(__file__).resolve().parents[1] / "Dockerfile"
+    text = dockerfile.read_text(encoding="utf-8")
+    assert "diffusers==0.29.0" in text
+    assert "chatterbox-tts==0.1.7" in text or "chatterbox-tts==0.1.6" in text
+    constraints = (Path(__file__).resolve().parents[1] / "constraints-docker.txt").read_text(encoding="utf-8")
+    assert "torch>=2.4.0,<2.5.0" in constraints
+    assert "numpy>=1.26.0,<2.1.0" in constraints
+    assert "transformers>=4.41.0,<5.0.0" in constraints
+

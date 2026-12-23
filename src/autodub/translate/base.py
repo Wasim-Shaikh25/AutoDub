@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from abc import ABC, abstractmethod
 
 from autodub.translate.result import TranslationResult
@@ -68,6 +69,7 @@ class Translator(ABC):
         return None
 
 
+# Stage 5 rewrite may drop these discourse fillers. Grammatical words stay.
 FILLER = {
     "just",
     "really",
@@ -81,38 +83,38 @@ FILLER = {
     "somewhat",
     "perhaps",
     "maybe",
-    "well",
-    "so",
-    "then",
-    "that",
 }
+
+# Stage 4 only removes these when a line is already over budget.
+_SAFE_DISCOURSE_RE = re.compile(
+    r"(?i)(?:^|[\s,])(?:well|you know|actually|basically)\s*,\s*"
+)
+_CONTRACTIONS = (
+    (re.compile(r"\bI am\b"), "I'm"),
+    (re.compile(r"\bI have\b"), "I've"),
+    (re.compile(r"\bI will\b"), "I'll"),
+    (re.compile(r"\bI would\b"), "I'd"),
+    (re.compile(r"\byou are\b", re.I), "you're"),
+    (re.compile(r"\bwe are\b", re.I), "we're"),
+    (re.compile(r"\bthey are\b", re.I), "they're"),
+    (re.compile(r"\bit is\b", re.I), "it's"),
+    (re.compile(r"\bthat is\b", re.I), "that's"),
+    (re.compile(r"\bdo not\b", re.I), "don't"),
+    (re.compile(r"\bdoes not\b", re.I), "doesn't"),
+    (re.compile(r"\bdid not\b", re.I), "didn't"),
+    (re.compile(r"\bcannot\b", re.I), "can't"),
+    (re.compile(r"\bwill not\b", re.I), "won't"),
+    (re.compile(r"\bis not\b", re.I), "isn't"),
+    (re.compile(r"\bare not\b", re.I), "aren't"),
+    (re.compile(r"\bwas not\b", re.I), "wasn't"),
+    (re.compile(r"\bwere not\b", re.I), "weren't"),
+)
 
 
 UPFRONT_WORDS_PER_SECOND = 2.6
 UPFRONT_WORDS_PER_SECOND_MIN = 2.5
 UPFRONT_WORDS_PER_SECOND_MAX = 2.8
 _CHARS_PER_WORD = 5.5
-_CONTENT_KEEP = {
-    "no",
-    "not",
-    "never",
-    "don't",
-    "dont",
-    "can't",
-    "cannot",
-    "won't",
-    "stop",
-    "go",
-    "stay",
-    "wait",
-    "please",
-    "why",
-    "what",
-    "who",
-    "where",
-    "when",
-    "how",
-}
 
 
 def clamp_upfront_rate(words_per_second: float | None = None) -> float:
@@ -135,7 +137,20 @@ def upfront_budgets(duration_s: float, words_per_second: float | None = None) ->
 
 
 def compress_english(text: str, duration_s: float) -> str:
-    return condense_to_window(text, duration_s, words_per_second=2.5)
+    """Stage 5 rewrite compressor. Never used as the Stage 4 first-pass condenser."""
+    original = (text or "").strip()
+    if not original:
+        return original
+    tightened = condense_to_window(original, duration_s, words_per_second=2.5)
+    budget = target_word_budget(duration_s)
+    words = [w for w in tightened.split() if w]
+    kept = [w for w in words if _token_key(w) not in FILLER]
+    if not kept:
+        kept = words
+    if len(kept) > budget:
+        kept = kept[:budget]
+    out = _clean_dangling_punct(" ".join(kept).strip())
+    return _restore_terminal_punct(original, out) or original
 
 
 def condense_to_window(
@@ -145,81 +160,53 @@ def condense_to_window(
     words_per_second: float | None = None,
     target_lang: str = "en",
 ) -> str:
-    """Tighten a translated line to the speaking window without dropping the core meaning."""
+    """Non-destructive Stage 4 tightener. Over-budget rephrasing stays in Stage 5."""
     original = (text or "").strip()
     if not original:
         return original
     lang = (target_lang or "en").lower()[:2]
     if lang not in {"en", "es", "fr", "de", "pt"}:
         return original
-    rate = clamp_upfront_rate(words_per_second)
-    word_budget, char_budget = upfront_budgets(duration_s, rate)
-    words = [w for w in original.replace("—", " ").replace("–", " ").split() if w]
-    kept = [w for w in words if _token_key(w) not in FILLER]
-    if not kept:
-        kept = words
-    if len(kept) > word_budget:
-        kept = _fit_clause(kept, word_budget)
-    if len(kept) > word_budget:
-        kept = _drop_low_content(kept, word_budget)
-    if len(kept) > word_budget:
-        kept = kept[:word_budget]
-    out = " ".join(kept).strip()
-    while len(out) > char_budget and len(kept) > 1:
-        drop_at = _lowest_content_index(kept)
-        kept.pop(drop_at)
-        out = " ".join(kept).strip()
-    return _restore_terminal_punct(original, out) or original
+    if _fits_upfront_budget(original, duration_s, words_per_second):
+        return original
+    tightened = _apply_contractions(original)
+    tightened = _strip_safe_discourse(tightened)
+    tightened = _clean_dangling_punct(tightened)
+    return tightened or original
+
+
+def _fits_upfront_budget(text: str, duration_s: float, words_per_second: float | None) -> bool:
+    word_budget, char_budget = upfront_budgets(duration_s, words_per_second)
+    words = [w for w in text.split() if w]
+    return len(words) <= word_budget and len(text) <= char_budget
+
+
+def _apply_contractions(text: str) -> str:
+    out = text
+    for pattern, repl in _CONTRACTIONS:
+        out = pattern.sub(repl, out)
+    return re.sub(r"\s+", " ", out).strip()
+
+
+def _strip_safe_discourse(text: str) -> str:
+    out = _SAFE_DISCOURSE_RE.sub(" ", text)
+    return re.sub(r"\s+", " ", out).strip()
 
 
 def _token_key(word: str) -> str:
     return word.lower().strip(".,!?;:\"'`“”‘’")
 
 
-def _fit_clause(words: list[str], budget: int) -> list[str]:
-    """Prefer the first spoken clause when it already carries the line."""
-    clause: list[str] = []
-    for word in words:
-        clause.append(word)
-        if word.endswith((",", ";", ":")) and 1 < len(clause) <= budget:
-            return clause
-    return words
-
-
-def _drop_low_content(words: list[str], budget: int) -> list[str]:
-    kept = list(words)
-    while len(kept) > budget and len(kept) > 1:
-        drop_at = _lowest_content_index(kept)
-        if drop_at is None:
-            break
-        kept.pop(drop_at)
-    return kept
-
-
-def _lowest_content_index(words: list[str]) -> int:
-    ranked: list[tuple[int, int]] = []
-    last = len(words) - 1
-    for index, word in enumerate(words):
-        key = _token_key(word)
-        if not key:
-            ranked.append((0, index))
-            continue
-        if key in _CONTENT_KEEP or index == 0:
-            continue
-        score = 1
-        if key.endswith("ly") or key in {"here", "there", "now", "tonight", "today"}:
-            score = 0
-        elif index == last:
-            score = 2
-        ranked.append((score, index))
-    if not ranked:
-        return last
-    ranked.sort()
-    return ranked[0][1]
+def _clean_dangling_punct(text: str) -> str:
+    out = re.sub(r"\s+", " ", (text or "").strip())
+    out = re.sub(r"\s+,", ",", out)
+    out = re.sub(r",\s*([.!?])", r"\1", out)
+    out = re.sub(r",+$", "", out)
+    return out.strip()
 
 
 def _restore_terminal_punct(original: str, condensed: str) -> str:
-    out = (condensed or "").strip()
+    out = _clean_dangling_punct(condensed)
     if not out:
         return original
     if original.endswith("?") and not out.endswith("?"):

@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import hashlib
 import inspect
 import logging
 import re
 from pathlib import Path
 
+import numpy as np
+
 from autodub.audio.ffmpeg import convert_to_wav
-from autodub.audio.io import save_wav
+from autodub.audio.io import duration_seconds, load_wav, save_wav, to_mono
 from autodub.gpu import clear_cuda_cache
 from autodub.tts.base import TTSBackend
 from autodub.tts.chatterbox import (
@@ -42,6 +45,8 @@ _TAG_RE = re.compile(
 )
 # Standard Chatterbox kwargs that Turbo either ignores or does not accept.
 _TURBO_BLOCKED_KWARGS = {"language_id", "cfg_weight", "exaggeration", "min_p"}
+TURBO_MIN_PROMPT_S = 5.2
+TURBO_TARGET_PROMPT_S = 6.0
 
 
 class ChatterboxTurboTTSBackend(TTSBackend):
@@ -53,13 +58,16 @@ class ChatterboxTurboTTSBackend(TTSBackend):
         sample_rate: int = 44100,
         exaggeration: float = 0.5,
         cfg_weight: float = 0.5,
+        inject_paralinguistics: bool = False,
     ) -> None:
         self.device = device
         self.sample_rate = sample_rate
         self.exaggeration = exaggeration
         self.cfg_weight = cfg_weight
+        self.inject_paralinguistics = bool(inject_paralinguistics)
         self._model = None
         self._fallback: ChatterboxTTSBackend | None = None
+        self._line_fallback: ChatterboxTTSBackend | None = None
         self._using_fallback = False
 
     def _load(self) -> None:
@@ -91,6 +99,18 @@ class ChatterboxTurboTTSBackend(TTSBackend):
         fallback._load()
         self._fallback = fallback
 
+    def _ensure_line_fallback(self) -> ChatterboxTTSBackend:
+        if self._line_fallback is None:
+            fallback = ChatterboxTTSBackend(
+                device=self.device,
+                sample_rate=self.sample_rate,
+                exaggeration=self.exaggeration,
+                cfg_weight=self.cfg_weight,
+            )
+            fallback._load()
+            self._line_fallback = fallback
+        return self._line_fallback
+
     def synthesize(
         self,
         text: str,
@@ -121,12 +141,59 @@ class ChatterboxTurboTTSBackend(TTSBackend):
                 target_duration=target_duration,
                 temperature=temperature,
             )
+        try:
+            return self._synthesize_turbo(
+                text,
+                output_wav,
+                language=language,
+                speaker_ref=speaker_ref,
+                emotion=emotion,
+                emotion_intensity=emotion_intensity,
+                emotion_ref=emotion_ref,
+                temperature=temperature,
+            )
+        except Exception as exc:
+            logger.warning(
+                "Chatterbox-Turbo failed for this line (%s); falling back to standard ChatterboxTTS",
+                exc,
+            )
+            return self._ensure_line_fallback().synthesize(
+                text,
+                output_wav,
+                language=language,
+                speaker_ref=speaker_ref,
+                exaggeration=exaggeration,
+                cfg_weight=cfg_weight,
+                emotion=emotion,
+                emotion_intensity=emotion_intensity,
+                emotion_ref=emotion_ref,
+                target_duration=target_duration,
+                temperature=temperature,
+            )
+
+    def _synthesize_turbo(
+        self,
+        text: str,
+        output_wav: Path,
+        *,
+        language: str,
+        speaker_ref: Path | None,
+        emotion: str,
+        emotion_intensity: float,
+        emotion_ref: Path | None,
+        temperature: float | None,
+    ) -> Path:
         assert self._model is not None
-        spoken = inject_turbo_paralinguistics(text, emotion=emotion, intensity=emotion_intensity)
+        spoken = inject_turbo_paralinguistics(
+            text,
+            emotion=emotion,
+            intensity=emotion_intensity,
+            enabled=self.inject_paralinguistics,
+        )
         kwargs: dict = {}
         prompt = speaker_ref if speaker_ref and Path(speaker_ref).exists() else emotion_ref
         if prompt and Path(prompt).exists():
-            kwargs["audio_prompt_path"] = str(prompt)
+            kwargs["audio_prompt_path"] = str(ensure_turbo_audio_prompt(Path(prompt)))
         if temperature is not None:
             kwargs["temperature"] = float(temperature)
         wav = self._generate_with_retry(spoken, kwargs=kwargs)
@@ -177,11 +244,15 @@ class ChatterboxTurboTTSBackend(TTSBackend):
 
     def unload(self) -> None:
         fallback = self._fallback
+        line_fallback = self._line_fallback
         model = self._model
         self._fallback = None
+        self._line_fallback = None
         self._model = None
         if fallback is not None:
             fallback.unload()
+        if line_fallback is not None:
+            line_fallback.unload()
         unload(model)
 
 
@@ -198,10 +269,16 @@ def filter_turbo_generate_kwargs(generate, kwargs: dict) -> dict:
     return filtered
 
 
-def inject_turbo_paralinguistics(text: str, *, emotion: str = "neutral", intensity: float = 0.4) -> str:
-    """Keep existing Turbo tags and add a cue when the line is strongly emotional."""
+def inject_turbo_paralinguistics(
+    text: str,
+    *,
+    emotion: str = "neutral",
+    intensity: float = 0.4,
+    enabled: bool = False,
+) -> str:
+    """Keep existing Turbo tags. Auto-inject audible cues only when opted in."""
     spoken = (text or "").strip()
-    if not spoken or _TAG_RE.search(spoken):
+    if not spoken or _TAG_RE.search(spoken) or not enabled:
         return spoken
     tag = turbo_tag_for_emotion(emotion, intensity)
     if not tag:
@@ -224,6 +301,67 @@ def turbo_tag_for_emotion(emotion: str, intensity: float) -> str:
         "urgent": "[gasp]" if level >= 0.9 else "",
     }
     return mapping.get(name, "")
+
+
+def wav_duration_s(path: Path) -> float:
+    audio, sr = load_wav(path)
+    return float(duration_seconds(audio, sr))
+
+
+def ensure_turbo_audio_prompt(path: Path, *, min_s: float = TURBO_MIN_PROMPT_S, target_s: float = TURBO_TARGET_PROMPT_S) -> Path:
+    """Return a prompt WAV that Turbo will accept (strictly longer than 5 seconds)."""
+    path = Path(path)
+    try:
+        duration = wav_duration_s(path)
+    except Exception:
+        duration = 0.0
+    if duration > float(min_s):
+        return path
+    cached = _turbo_prompt_cache_path(path)
+    if cached.exists():
+        try:
+            if wav_duration_s(cached) > float(min_s):
+                return cached
+        except Exception:
+            pass
+    audio, sr = load_wav(path)
+    looped = loop_prompt_audio(to_mono(audio), sr, target_s=max(float(target_s), float(min_s) + 0.05))
+    save_wav(cached, looped, sr)
+    logger.info(
+        "Chatterbox-Turbo prompt %s was %.2fs; cached a %.2fs looped prompt at %s",
+        path.name,
+        duration,
+        wav_duration_s(cached),
+        cached.name,
+    )
+    return cached
+
+
+def loop_prompt_audio(audio: np.ndarray, sample_rate: int, *, target_s: float = TURBO_TARGET_PROMPT_S) -> np.ndarray:
+    mono = np.asarray(audio, dtype=np.float32).reshape(-1)
+    if mono.size == 0:
+        return np.zeros(int(target_s * sample_rate), dtype=np.float32)
+    need = int(round(float(target_s) * sample_rate))
+    if mono.size >= need:
+        return mono
+    fade = min(int(0.04 * sample_rate), max(1, mono.size // 8))
+    out = mono.copy()
+    while out.size < need:
+        piece = mono
+        if fade > 1 and out.size > fade and piece.size > fade:
+            ramp = np.linspace(0.0, 1.0, fade, dtype=np.float32)
+            mixed = out[-fade:] * (1.0 - ramp) + piece[:fade] * ramp
+            out = np.concatenate([out[:-fade], mixed, piece[fade:]])
+        else:
+            out = np.concatenate([out, piece])
+    if out.size < need:
+        out = np.pad(out, (0, need - out.size))
+    return out.astype(np.float32)
+
+
+def _turbo_prompt_cache_path(path: Path) -> Path:
+    digest = hashlib.sha1(str(path.resolve()).encode("utf-8")).hexdigest()[:10]
+    return path.with_name(f"{path.stem}.turbo_prompt.{digest}.wav")
 
 
 def _generate_param_names(generate) -> set[str]:

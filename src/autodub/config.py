@@ -103,6 +103,7 @@ class Settings(BaseSettings):
 
     chatterbox_exaggeration: float = 0.5
     chatterbox_cfg: float = 0.5
+    turbo_paralinguistics: bool = False
     edge_voice: str = "en-US-JennyNeural"
     use_line_emotion_ref: bool = True
     indextts_model_dir: Path = Path("./models/indextts2")

@@ -38,6 +38,7 @@ def build_tts(settings: Settings) -> TTSBackend:
                 sample_rate=settings.sample_rate,
                 exaggeration=settings.chatterbox_exaggeration,
                 cfg_weight=settings.chatterbox_cfg,
+                inject_paralinguistics=bool(settings.turbo_paralinguistics),
             )
             return backend
         except Exception as exc:

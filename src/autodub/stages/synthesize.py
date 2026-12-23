@@ -884,7 +884,42 @@ def _select_line_refs(work_dir: Path, refs: dict[str, str], seg: DialogueSegment
         speaker_ref = line_ref if own_clean else _same_gender_cluster_ref(work_dir, refs, seg, line_gender)
         if speaker_ref is not None and genders_conflict(line_gender, _ref_gender(speaker_ref)):
             speaker_ref = line_ref if line_ref and Path(line_ref).exists() else None
+    if settings.tts == "chatterbox-turbo":
+        speaker_ref = _turbo_safe_speaker_ref(work_dir, refs, seg, speaker_ref, line_gender)
     return speaker_ref, emotion_ref
+
+
+def _turbo_safe_speaker_ref(
+    work_dir: Path,
+    refs: dict[str, str],
+    seg: DialogueSegment,
+    speaker_ref: Path | None,
+    line_gender: str,
+) -> Path | None:
+    """Turbo rejects prompts of 5.0s or less; prefer a longer same-gender cluster clip."""
+    from autodub.tts.chatterbox_turbo import TURBO_MIN_PROMPT_S, wav_duration_s
+
+    if speaker_ref is not None and Path(speaker_ref).exists():
+        try:
+            if float(wav_duration_s(Path(speaker_ref))) > TURBO_MIN_PROMPT_S:
+                return speaker_ref
+        except Exception:
+            pass
+    cluster = _speaker_ref(work_dir, refs, seg)
+    if cluster is None:
+        cluster = _same_gender_cluster_ref(work_dir, refs, seg, line_gender)
+    if cluster is not None and Path(cluster).exists() and not genders_conflict(line_gender, _ref_gender(cluster)):
+        try:
+            if float(wav_duration_s(Path(cluster))) > TURBO_MIN_PROMPT_S:
+                logger.info(
+                    "Stage 5 Turbo ref: using cluster clip %s (%.2fs) instead of short line ref",
+                    Path(cluster).name,
+                    wav_duration_s(Path(cluster)),
+                )
+                return Path(cluster)
+        except Exception:
+            pass
+    return speaker_ref
 
 
 def _resynthesize_paused_line(item: dict, text: str, settings: Settings, tts) -> None:
