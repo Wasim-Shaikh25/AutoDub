@@ -58,6 +58,10 @@ def test_dub_help_lists_core_flags():
         missing = [flag for flag in missing if flag not in option_names]
     assert not missing, missing
     assert "indextts2" in help_text or "indextts2" in str(typer.main.get_command(app).commands["dub"].params)
+    dub_tts = next(param for param in typer.main.get_command(app).commands["dub"].params if "--tts" in getattr(param, "opts", []))
+    batch_tts = next(param for param in typer.main.get_command(app).commands["batch"].params if "--tts" in getattr(param, "opts", []))
+    assert "chatterbox-turbo" in str(dub_tts.help)
+    assert "chatterbox-turbo" in str(batch_tts.help)
     assert "musetalk" in help_text or "--lipsync" in str(typer.main.get_command(app).commands["dub"].params)
 
 

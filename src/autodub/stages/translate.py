@@ -13,7 +13,7 @@ from autodub.emotion import infer_emotion_offline
 from autodub.retry import retry_call, retry_settings
 from autodub.stages.transcribe import _write_srt, load_segments
 from autodub.subtitles.meta import load_subtitle_meta
-from autodub.translate.base import Translator
+from autodub.translate.base import Translator, condense_to_window
 from autodub.translate.factory import build_translator
 from autodub.translate.result import TranslationResult
 
@@ -112,6 +112,22 @@ def run_translate(
             candidate = (result.text or "").strip()
             if looks_like_source_language(candidate, settings.source_lang, settings.target_lang):
                 candidate = ""
+            if candidate and (settings.target_lang or "en").lower().startswith("en"):
+                condensed = condense_to_window(
+                    candidate,
+                    seg.duration,
+                    words_per_second=settings.words_per_second,
+                    target_lang=settings.target_lang,
+                )
+                if condensed != candidate:
+                    logger.info(
+                        "Stage 4 condensed %s from %s to %s words for a %.2fs window",
+                        seg.id,
+                        len(candidate.split()),
+                        len(condensed.split()),
+                        seg.duration,
+                    )
+                candidate = condensed
             updated.translated = candidate
             updated.emotion = result.emotion
             updated.emotion_intensity = result.emotion_intensity

@@ -8,6 +8,12 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
+# Chatterbox-Turbo is ~350M params and typically occupies ~2.2–2.5 GiB per worker.
+# Budget 2.5 GiB plus a 3.0 GiB CUDA/context reserve, capped at 16 workers.
+CHATTERBOX_TURBO_VRAM_PER_WORKER_GB = 2.5
+CHATTERBOX_TURBO_HEADROOM_GB = 3.0
+CHATTERBOX_TURBO_MAX_WORKERS = 16
+
 
 def cuda_memory_snapshot() -> dict[str, float]:
     """Return allocated/reserved MiB for the current CUDA device, or zeros on CPU."""

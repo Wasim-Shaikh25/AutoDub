@@ -10,7 +10,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 SyncMode = Literal["natural", "exact"]
-TTSBackendName = Literal["chatterbox", "indextts2", "edge", "stub"]
+TTSBackendName = Literal["chatterbox", "chatterbox-turbo", "indextts2", "edge", "stub"]
 TranslatorName = Literal["llm", "nllb", "stub"]
 DeviceName = Literal["auto", "cuda", "cpu"]
 BackendProfile = Literal["auto", "stub"]
@@ -103,6 +103,7 @@ class Settings(BaseSettings):
 
     chatterbox_exaggeration: float = 0.5
     chatterbox_cfg: float = 0.5
+    turbo_paralinguistics: bool = False
     edge_voice: str = "en-US-JennyNeural"
     use_line_emotion_ref: bool = True
     indextts_model_dir: Path = Path("./models/indextts2")
@@ -127,6 +128,11 @@ class Settings(BaseSettings):
 
     host: str = "0.0.0.0"
     port: int = 7860
+
+    @field_validator("tts", mode="before")
+    @classmethod
+    def _coerce_tts(cls, value: object) -> str:
+        return normalize_tts_name(value)
 
     @field_validator("tts_workers", "lipsync_workers", "face_gate_workers", mode="before")
     @classmethod
@@ -157,11 +163,24 @@ class Settings(BaseSettings):
         return bool(self.preserve_ambient_bed and self.preserve_bg_vocals)
 
 
+def normalize_tts_name(value: object) -> str:
+    text = str(value or "chatterbox").strip().lower().replace("_", "-")
+    aliases = {
+        "chatterbox-turbo": "chatterbox-turbo",
+        "chatterboxturbo": "chatterbox-turbo",
+        "turbo": "chatterbox-turbo",
+        "chatterbox-tts-turbo": "chatterbox-turbo",
+    }
+    return aliases.get(text, text or "chatterbox")
+
+
 def apply_settings_overrides(settings: Settings, overrides: dict[str, object]) -> Settings:
     """Merge overrides through Pydantic validation so invalid enums fail cleanly."""
     cleaned = {k: v for k, v in overrides.items() if v is not None}
     if not cleaned:
         return settings
+    if "tts" in cleaned:
+        cleaned["tts"] = normalize_tts_name(cleaned["tts"])
     if "tts_workers" in cleaned:
         cleaned["tts_workers"] = Settings._coerce_workers(cleaned["tts_workers"])
     if "lipsync_workers" in cleaned:

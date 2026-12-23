@@ -79,11 +79,13 @@ import torch
 import transformers
 import chatterbox
 import whisperx
+from chatterbox.tts_turbo import ChatterboxTurboTTS
 
 assert torch.__version__.startswith("2.6."), torch.__version__
 assert numpy.__version__.startswith("1."), numpy.__version__
 assert transformers.__version__.startswith("5.2."), transformers.__version__
-print("MAIN OK", torch.__version__, numpy.__version__, transformers.__version__, "chatterbox", "whisperx")
+assert ChatterboxTurboTTS is not None
+print("MAIN OK", torch.__version__, numpy.__version__, transformers.__version__, "chatterbox", "whisperx", "turbo")
 PY
 
 # ---- MuseTalk (isolated py3.10 venv, prebuilt OpenMMLab wheels) --------------

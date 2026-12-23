@@ -110,7 +110,9 @@ class JobStore:
     def _persist(self, job: JobRecord) -> None:
         path = self._job_dir(job.id) / "job.json"
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(public_job_dict(job), indent=2), encoding="utf-8")
+        tmp = path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(public_job_dict(job), indent=2), encoding="utf-8")
+        tmp.replace(path)
 
     def _load_existing(self) -> None:
         for path in self.root.glob("*/job.json"):

@@ -6,7 +6,7 @@ import logging
 
 from autodub.emotion import infer_emotion_offline
 from autodub.languages import nllb_code
-from autodub.translate.base import Translator, compress_english, expand_english
+from autodub.translate.base import Translator, compress_english, condense_to_window, expand_english
 from autodub.translate.result import TranslationResult
 from autodub.vram import unload
 
@@ -81,6 +81,11 @@ class NLLBTranslator(Translator):
             target_lang=target_lang,
             duration_s=duration_s,
             speaker=speaker,
+        )
+        translated = condense_to_window(
+            translated,
+            duration_s,
+            target_lang=target_lang,
         )
         tag = infer_emotion_offline(text)
         return TranslationResult(translated, tag.emotion, tag.intensity)

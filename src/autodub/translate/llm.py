@@ -9,8 +9,15 @@ import re
 import httpx
 
 from autodub.emotion import clamp_intensity, infer_emotion_offline, normalize_emotion
-from autodub.translate.base import Translator, compress_english, target_word_budget
+from autodub.translate.base import (
+    Translator,
+    compress_english,
+    condense_to_window,
+    target_word_budget,
+    upfront_budgets,
+)
 from autodub.translate.result import TranslationResult
+from autodub.translate.verify import verify_llm_response, verify_translation_line
 
 logger = logging.getLogger(__name__)
 
@@ -60,9 +67,7 @@ class LLMTranslator(Translator):
         duration_s: float,
         speaker: str = "",
     ) -> TranslationResult:
-        from autodub.translate.verify import verify_llm_response
-
-        budget = target_word_budget(duration_s)
+        budget, char_budget = upfront_budgets(duration_s)
         syllables = max(1, int(round(max(duration_s, 0.4) * 4.0)))
         last_reason = "unverified"
         last_raw = ""
@@ -72,8 +77,9 @@ class LLMTranslator(Translator):
                 f"Translate and duration-size the following {source_lang} dialogue into natural spoken {target_lang} in one shot.\n"
                 f"Speaker: {speaker or 'unknown'}.\n"
                 f"Target speaking window: {duration_s:.2f} seconds "
-                f"(about {budget} words / {syllables} syllables). Preserve full meaning and emotional tone. "
-                f"Do not add stage directions or filler.\n"
+                f"(at most {budget} words / {char_budget} characters / {syllables} syllables). "
+                f"Use concise spoken phrasing that fits the window on the first take. "
+                f"Preserve full meaning and emotional tone. Do not add stage directions or filler.\n"
                 f"Also detect the line's emotion as one of: {_EMOTION_LIST}.\n"
                 f"Set emotion_intensity from 0.0 (flat) to 1.0 (extreme).\n"
                 f'Return JSON only: {{"translation": "...", "emotion": "neutral", "emotion_intensity": 0.4}}\n'
@@ -94,10 +100,29 @@ class LLMTranslator(Translator):
                 target_lang=target_lang,
                 duration_s=duration_s,
             )
+            if not checked.ok and checked.reason == "extreme_bloat" and checked.text:
+                condensed = condense_to_window(
+                    checked.text,
+                    duration_s,
+                    target_lang=target_lang,
+                )
+                checked = verify_translation_line(
+                    condensed,
+                    source_text=text,
+                    source_lang=source_lang,
+                    target_lang=target_lang,
+                    duration_s=duration_s,
+                    raw=raw,
+                )
             if checked.ok:
                 payload = parse_translation_payload(raw)
+                condensed = condense_to_window(
+                    checked.text,
+                    duration_s,
+                    target_lang=target_lang,
+                )
                 return TranslationResult(
-                    text=checked.text,
+                    text=condensed or checked.text,
                     emotion=normalize_emotion(str(payload.get("emotion") or "neutral")),
                     emotion_intensity=clamp_intensity(payload.get("emotion_intensity"), 0.4),
                 ).normalized()
