@@ -12,6 +12,12 @@ from pathlib import Path
 import numpy as np
 
 from autodub.asr.hallucination import looks_like_source_language
+from autodub.audio.diarize import (
+    GENDER_UNKNOWN,
+    estimate_wav_gender,
+    genders_conflict,
+    same_gender_ref_ok,
+)
 from autodub.audio.envelope import transfer_line_envelope
 from autodub.audio.ffmpeg import probe_duration
 from autodub.audio.intensity import active_speech_rms, dialogue_target_db, match_intensity
@@ -673,16 +679,70 @@ def _boost_emotion_from_line(work_dir: Path, seg: DialogueSegment) -> None:
         return
 
 
-def _speaker_ref(work_dir: Path, refs: dict[str, str], seg: DialogueSegment) -> Path | None:
-    if seg.speaker in refs:
-        return Path(refs[seg.speaker])
+def _line_gender(seg: DialogueSegment, line_ref: Path | None = None) -> str:
+    gender = str(getattr(seg, "gender", "") or GENDER_UNKNOWN).strip().lower()
+    if gender in {"male", "female", "child"}:
+        return gender
+    if line_ref and Path(line_ref).exists():
+        detected, _f0 = estimate_wav_gender(line_ref)
+        return detected
+    return GENDER_UNKNOWN
+
+
+def _ref_gender(path: Path | None) -> str:
+    if path is None or not Path(path).exists():
+        return GENDER_UNKNOWN
+    gender, _f0 = estimate_wav_gender(path)
+    return gender
+
+
+def _gender_safe_ref(path: Path | None, line_gender: str) -> Path | None:
+    if path is None:
+        return None
+    ref_path = Path(path)
+    if not ref_path.exists():
+        return None
+    if same_gender_ref_ok(line_gender, _ref_gender(ref_path)):
+        return ref_path
+    logger.warning(
+        "Rejecting opposite-gender speaker ref %s (ref=%s, line=%s)",
+        ref_path,
+        _ref_gender(ref_path),
+        line_gender,
+    )
+    return None
+
+
+def _same_gender_cluster_ref(
+    work_dir: Path,
+    refs: dict[str, str],
+    seg: DialogueSegment,
+    line_gender: str,
+) -> Path | None:
+    preferred = _gender_safe_ref(Path(refs[seg.speaker]) if seg.speaker in refs else None, line_gender)
+    if preferred is not None:
+        return preferred
+    for speaker, ref in refs.items():
+        if speaker == seg.speaker:
+            continue
+        safe = _gender_safe_ref(Path(ref), line_gender)
+        if safe is not None and line_gender != GENDER_UNKNOWN:
+            return safe
     line_ref = line_emotion_ref(work_dir, seg.id)
     if line_ref:
         return line_ref
     secondary = work_dir / "stage3" / "secondary.wav"
-    if secondary.exists():
-        return secondary
-    return None
+    return _gender_safe_ref(secondary if secondary.exists() else None, line_gender)
+
+
+def _speaker_ref(work_dir: Path, refs: dict[str, str], seg: DialogueSegment) -> Path | None:
+    line_ref = line_emotion_ref(work_dir, seg.id)
+    line_gender = _line_gender(seg, line_ref)
+    if seg.speaker in refs:
+        safe = _gender_safe_ref(Path(refs[seg.speaker]), line_gender)
+        if safe is not None:
+            return safe
+    return _same_gender_cluster_ref(work_dir, refs, seg, line_gender)
 
 
 def _apply_acoustic_prosody(work_dir: Path, seg: DialogueSegment, settings: Settings):
@@ -717,7 +777,12 @@ def _ref_is_clean(path: Path) -> bool:
         return False
 
 
-def _intensity_matched_line_ref(work_dir: Path, seg: DialogueSegment, features) -> Path | None:
+def _intensity_matched_line_ref(
+    work_dir: Path,
+    seg: DialogueSegment,
+    features,
+    line_gender: str = GENDER_UNKNOWN,
+) -> Path | None:
     lines_dir = work_dir / "stage3" / "lines"
     if not lines_dir.exists():
         return None
@@ -727,6 +792,8 @@ def _intensity_matched_line_ref(work_dir: Path, seg: DialogueSegment, features) 
     for path in sorted(lines_dir.glob("*.wav")):
         if not _ref_is_clean(path):
             continue
+        if genders_conflict(line_gender, _ref_gender(path)):
+            continue
         try:
             other = extract_line_prosody(path, 0.0, 1e9, pause_s=0.25)
         except Exception:
@@ -734,6 +801,9 @@ def _intensity_matched_line_ref(work_dir: Path, seg: DialogueSegment, features) 
         score = abs(other.intensity_mean - float(getattr(features, "intensity_mean", 0.0)))
         if other.intensity_class == target:
             score -= 0.05
+        # Prefer the same speaker's other lines when Stage 3 stored them.
+        if path.stem == seg.id:
+            score -= 0.2
         if score < best_score:
             best_score = score
             best = path
@@ -741,26 +811,43 @@ def _intensity_matched_line_ref(work_dir: Path, seg: DialogueSegment, features) 
 
 
 def _select_line_refs(work_dir: Path, refs: dict[str, str], seg: DialogueSegment, features, settings: Settings):
+    line_ref = line_emotion_ref(work_dir, seg.id)
+    line_gender = _line_gender(seg, line_ref)
     speaker_ref = _speaker_ref(work_dir, refs, seg)
     use_emo_ref = settings.use_line_emotion_ref or settings.tts == "indextts2"
-    emotion_ref = line_emotion_ref(work_dir, seg.id) if use_emo_ref else None
-    line_ref = line_emotion_ref(work_dir, seg.id)
-    if line_ref and _ref_is_clean(line_ref):
-        emotion_ref = line_ref
+    emotion_ref = line_ref if use_emo_ref else None
+    own_clean = bool(line_ref and _ref_is_clean(line_ref))
+    own_dur = 0.0
+    if own_clean and line_ref is not None:
         try:
-            if wav_duration(line_ref) >= 1.2:
-                speaker_ref = line_ref
+            own_dur = float(wav_duration(line_ref))
         except Exception:
-            pass
+            own_dur = 0.0
+        emotion_ref = line_ref
+        # A clean slice of this actor is the safest same-gender clone source.
+        if own_dur >= 1.2:
+            speaker_ref = line_ref
     else:
-        matched = _intensity_matched_line_ref(work_dir, seg, features)
+        matched = _intensity_matched_line_ref(work_dir, seg, features, line_gender=line_gender)
         if matched is not None:
             emotion_ref = matched
             try:
-                if wav_duration(matched) >= 1.2:
-                    speaker_ref = matched
+                matched_dur = float(wav_duration(matched))
             except Exception:
-                pass
+                matched_dur = 0.0
+            if matched_dur >= 1.2 and not genders_conflict(line_gender, _ref_gender(matched)):
+                if speaker_ref is None or genders_conflict(line_gender, _ref_gender(speaker_ref)):
+                    speaker_ref = matched
+    if speaker_ref is not None and genders_conflict(line_gender, _ref_gender(speaker_ref)):
+        logger.warning(
+            "Stage 5 gender guard: refusing %s ref for %s line %s",
+            _ref_gender(speaker_ref),
+            line_gender,
+            seg.id,
+        )
+        speaker_ref = line_ref if own_clean else _same_gender_cluster_ref(work_dir, refs, seg, line_gender)
+        if speaker_ref is not None and genders_conflict(line_gender, _ref_gender(speaker_ref)):
+            speaker_ref = line_ref if line_ref and Path(line_ref).exists() else None
     return speaker_ref, emotion_ref
 
 

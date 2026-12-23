@@ -9,10 +9,19 @@ from pathlib import Path
 
 import numpy as np
 
+from autodub.audio.diarize import (
+    GENDER_UNKNOWN,
+    assign_speakers,
+    estimate_wav_gender,
+    gender_pure_segments,
+    genders_conflict,
+    log_speaker_summary,
+    speaker_summary,
+)
 from autodub.audio.io import load_wav, rms, save_wav, to_mono
 from autodub.config import Settings
 from autodub.models import DialogueSegment
-from autodub.stages.transcribe import load_segments
+from autodub.stages.transcribe import load_segments, save_segments
 
 logger = logging.getLogger(__name__)
 
@@ -33,7 +42,18 @@ def run_speaker_refs(
     audio, sr = load_wav(vocals)
     mono = to_mono(audio)
 
+    unique_before = {s.speaker for s in segments if s.is_dubbed}
+    segments = assign_speakers(
+        segments,
+        vocals,
+        collapsed_hint=len(unique_before) <= 1,
+    )
+    save_segments(work_dir, segments)
+    summary = log_speaker_summary(segments)
+    (stage_dir / "speakers.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+
     by_speaker: dict[str, list[DialogueSegment]] = defaultdict(list)
+    speaker_gender: dict[str, str] = {row["speaker"]: row["gender"] for row in summary}
     for seg in segments:
         if not seg.is_dubbed:
             continue
@@ -48,20 +68,49 @@ def run_speaker_refs(
     bank = VoiceBank(voice_bank_dir) if voice_bank_dir else None
 
     for speaker, segs in by_speaker.items():
+        gender = speaker_gender.get(speaker, GENDER_UNKNOWN)
+        pure = gender_pure_segments(segs, gender)
+        if len(pure) < len(segs):
+            logger.info(
+                "Speaker %s reference purity: kept %s/%s same-gender lines",
+                speaker,
+                len(pure),
+                len(segs),
+            )
         shared = _shared_bank_clip(voice_bank_dir, speaker)
         if shared is not None:
-            logger.info("Using shared voice-bank clip for %s -> %s", speaker, shared)
-            refs[speaker] = str(shared)
-            continue
-        clip = _best_reference(mono, sr, segs)
+            shared_gender, _shared_f0 = estimate_wav_gender(shared)
+            if genders_conflict(gender, shared_gender):
+                logger.warning(
+                    "Skipping voice-bank clip %s for %s: gender %s conflicts with speaker gender %s",
+                    shared,
+                    speaker,
+                    shared_gender,
+                    gender,
+                )
+            else:
+                logger.info("Using shared voice-bank clip for %s -> %s", speaker, shared)
+                refs[speaker] = str(shared)
+                continue
+        clip = _best_reference(mono, sr, pure)
         ref_path = stage_dir / f"{speaker}.wav"
         save_wav(ref_path, clip, sr)
         if bank:
             reused = bank.match(clip, sr)
             if reused:
-                logger.info("Reusing voice-bank clip for %s -> %s", speaker, reused)
-                refs[speaker] = str(reused)
-                continue
+                reused_gender, _reused_f0 = estimate_wav_gender(reused)
+                if genders_conflict(gender, reused_gender):
+                    logger.warning(
+                        "Ignoring voice-bank match %s for %s: gender %s conflicts with %s",
+                        reused,
+                        speaker,
+                        reused_gender,
+                        gender,
+                    )
+                else:
+                    logger.info("Reusing voice-bank clip for %s -> %s", speaker, reused)
+                    refs[speaker] = str(reused)
+                    continue
             bank.put(speaker, ref_path, clip, sr)
             named = Path(voice_bank_dir) / f"{speaker}.wav"
             if not named.exists():
