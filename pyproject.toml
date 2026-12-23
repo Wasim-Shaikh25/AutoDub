@@ -34,7 +34,7 @@ gpu = [
   "numpy>=1.26,<2.0",
   "demucs>=4.0",
   "faster-whisper==1.1.0",
-  "ctranslate2==4.4.0",
+  "ctranslate2>=4.5.0,<5",
   "transformers==5.2.0",
   "diffusers==0.29.0",
   "sentencepiece>=0.2",
@@ -46,7 +46,7 @@ gpu = [
 whisperx = [
   "whisperx==3.3.1",
   "faster-whisper==1.1.0",
-  "ctranslate2==4.4.0",
+  "ctranslate2>=4.5.0,<5",
   "nltk>=3.8",
   "pandas>=2.0",
 ]

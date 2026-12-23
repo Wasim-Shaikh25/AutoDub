@@ -14,6 +14,18 @@ export HF_HOME="${HF_HOME:-$MODELS/hf}"
 export TORCH_HOME="${TORCH_HOME:-$MODELS/torch}"
 export TRANSFORMERS_CACHE="${TRANSFORMERS_CACHE:-$MODELS/hf}"
 export MUSETALK_ROOT="${MUSETALK_ROOT:-/opt/musetalk}"
+export TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD="${TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD:-1}"
+PYTHON_BIN="$(command -v python || command -v python3 || true)"
+if [[ -n "${PYTHON_BIN}" ]]; then
+  NVIDIA_LIBS="$("${PYTHON_BIN}" - <<'PY' || true
+from autodub.asr.cuda_runtime import nvidia_cuda_lib_dirs
+print(":".join(str(path) for path in nvidia_cuda_lib_dirs()))
+PY
+)"
+  if [[ -n "${NVIDIA_LIBS}" ]]; then
+    export LD_LIBRARY_PATH="${NVIDIA_LIBS}${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
+  fi
+fi
 
 PORT="${PORT:-7860}"
 
