@@ -1,4 +1,4 @@
-"""Stage 5 — per-line TTS, bidirectional rewrite loop, intensity match, and sync."""
+"""Stage 5 — per-line TTS, natural-timing rewrite, disk cache, and sync."""
 
 from __future__ import annotations
 
@@ -7,21 +7,28 @@ import logging
 import shutil
 from pathlib import Path
 
+import numpy as np
+
 from autodub.asr.hallucination import looks_like_source_language
 from autodub.audio.ffmpeg import probe_duration
 from autodub.audio.intensity import dialogue_target_db, match_intensity
-from autodub.audio.io import duration_seconds, load_wav, to_mono
+from autodub.audio.io import duration_seconds, load_wav, save_wav, to_mono
 from autodub.audio.stretch import time_stretch_to_duration
 from autodub.config import Settings
+from autodub.device import resolve_device
 from autodub.emotion import blend_emotion_intensity, intensity_from_waveform
+from autodub.gpu import auto_tts_workers, resolve_worker_count
 from autodub.models import DialogueSegment
+from autodub.retry import retry_call, retry_settings
 from autodub.stages.speakers import line_emotion_ref, load_refs
 from autodub.stages.translate import load_translated
 from autodub.subtitles.meta import load_subtitle_meta
 from autodub.sync.engine import (
     SyncConfig,
     TimedClip,
-    needs_rewrite,
+    available_window,
+    compute_slacks,
+    line_fits_window,
     plan_placements,
     sanitize_segments,
 )
@@ -29,7 +36,9 @@ from autodub.sync.rewrite import RewriteCandidate, pick_closest, rewrite_directi
 from autodub.translate.base import Translator, target_word_budget
 from autodub.translate.factory import build_translator
 from autodub.tts.base import TTSBackend
+from autodub.tts.cache import load_cached_segment, save_cached_segment, segment_fingerprint, wav_duration
 from autodub.tts.factory import build_tts
+from autodub.tts.parallel import synthesize_jobs_parallel
 
 logger = logging.getLogger(__name__)
 
@@ -48,6 +57,17 @@ def sync_config_from_settings(settings: Settings) -> SyncConfig:
     )
 
 
+def resolve_tts_workers(settings: Settings) -> int:
+    device = resolve_device(settings.device)
+    backend = "stub" if settings.backend == "stub" else settings.tts
+    auto = auto_tts_workers(
+        backend=backend,
+        device=device,
+        chunk_workers=settings.chunk_workers,
+    )
+    return resolve_worker_count(settings.tts_workers, auto)
+
+
 def run_synthesize(
     work_dir: Path,
     settings: Settings,
@@ -58,8 +78,6 @@ def run_synthesize(
     all_segments = sanitize_segments(load_translated(work_dir))
     segments = [s for s in all_segments if s.is_dubbed]
     refs = load_refs(work_dir)
-    tts = tts or build_tts(settings)
-    translator = translator or build_translator(settings)
     config = sync_config_from_settings(settings)
     stage_dir = work_dir / "stage5"
     raw_dir = stage_dir / "raw"
@@ -70,113 +88,272 @@ def run_synthesize(
     if media_duration is None:
         media_duration = probe_duration(work_dir / "stage1" / "audio.wav")
 
-    clips: list[TimedClip] = []
-    texts: dict[str, str] = {}
-    originals: dict[str, str] = {}
-    emotions: dict[str, tuple[str, float]] = {}
-    attempts_log: dict[str, list[dict]] = {}
-    raw_durations: dict[str, float] = {}
+    workers = resolve_tts_workers(settings)
+    logger.info("Stage 5 TTS workers=%s (requested %s)", workers, settings.tts_workers)
+
+    prepared: list[dict] = []
+    faults: list[dict] = []
+    for seg in segments:
+        text = (seg.translated or "").strip()
+        if not text or looks_like_source_language(text, settings.source_lang, settings.target_lang):
+            text = (seg.translated or seg.text or "").strip()
+            if looks_like_source_language(text, settings.source_lang, settings.target_lang):
+                logger.warning("Skipping untranslated source-language line %s: %s", seg.id, text)
+                continue
+        originals_text = text
+        _boost_emotion_from_line(work_dir, seg)
+        if not seg.original_translated:
+            seg.original_translated = text
+        budget = target_word_budget(seg.duration, settings.words_per_second)
+        logger.info(
+            "Line %s layer=%s window=%.2fs budget~%s words original_db=%.1f",
+            seg.id,
+            seg.layer,
+            seg.duration,
+            budget,
+            seg.original_db,
+        )
+        speaker_ref = _speaker_ref(work_dir, refs, seg)
+        use_emo_ref = settings.use_line_emotion_ref or settings.tts == "indextts2"
+        emotion_ref = line_emotion_ref(work_dir, seg.id) if use_emo_ref else None
+        fingerprint = segment_fingerprint(
+            text=text,
+            speaker=seg.speaker,
+            emotion=seg.emotion,
+            emotion_intensity=seg.emotion_intensity,
+            tts=settings.tts if settings.backend != "stub" else "stub",
+            target_lang=settings.target_lang,
+            sample_rate=settings.sample_rate,
+            exaggeration=settings.chatterbox_exaggeration,
+            cfg_weight=settings.chatterbox_cfg,
+            speaker_ref=str(speaker_ref) if speaker_ref else "",
+            emotion_ref=str(emotion_ref) if emotion_ref else "",
+            sync_mode=settings.sync_mode,
+            max_rewrite_attempts=settings.max_rewrite_attempts,
+        )
+        prepared.append(
+            {
+                "seg": seg,
+                "text": text,
+                "original": originals_text,
+                "speaker_ref": speaker_ref,
+                "emotion_ref": emotion_ref,
+                "fingerprint": fingerprint,
+                "raw_path": raw_dir / f"{seg.id}.wav",
+            }
+        )
+
+    clips_for_slack = [
+        TimedClip(item["seg"].id, item["seg"].speaker, item["seg"].start, item["seg"].end, item["seg"].duration, 0, item["seg"].layer)
+        for item in prepared
+    ]
+    slacks = compute_slacks(clips_for_slack, media_duration, config) if clips_for_slack else []
+    slack_by_id = {clip.segment_id: slacks[i] for i, clip in enumerate(clips_for_slack)}
+    window_by_id = {
+        clip.segment_id: available_window(clip, slacks[i][0], slacks[i][1], config)
+        for i, clip in enumerate(clips_for_slack)
+    }
+
+    pending_jobs: list[dict] = []
+    cached_ids: set[str] = set()
+    for item in prepared:
+        cached = load_cached_segment(stage_dir, item["seg"].id, item["fingerprint"])
+        if cached:
+            shutil.copy2(cached["path"], item["raw_path"])
+            item["cached"] = cached
+            cached_ids.add(item["seg"].id)
+            logger.info("Stage 5 resume: skipping cached %s (%.2fs)", item["seg"].id, cached["duration"])
+            continue
+        pending_jobs.append(_tts_job(item, item["text"], item["raw_path"], settings))
+
+    tts_owned = tts
     try:
-        for seg in segments:
-            text = (seg.translated or "").strip()
-            if not text or looks_like_source_language(text, settings.source_lang, settings.target_lang):
-                text = (seg.translated or seg.text or "").strip()
-                if looks_like_source_language(text, settings.source_lang, settings.target_lang):
-                    logger.warning("Skipping untranslated source-language line %s: %s", seg.id, text)
-                    continue
-            originals[seg.id] = text
-            _boost_emotion_from_line(work_dir, seg)
-            if not seg.original_translated:
-                seg.original_translated = text
-            budget = target_word_budget(seg.duration, settings.words_per_second)
-            logger.info(
-                "Line %s layer=%s window=%.2fs budget~%s words original_db=%.1f",
-                seg.id,
-                seg.layer,
-                seg.duration,
-                budget,
-                seg.original_db,
-            )
-            raw_path = raw_dir / f"{seg.id}.wav"
-            _speak(tts, settings, work_dir, refs, seg, text, raw_path, target_duration=seg.duration)
-            tts_dur = _wav_duration(raw_path)
-            candidates = [RewriteCandidate(text=text, duration=tts_dur, attempt=0, path=str(raw_path))]
-            attempt_rows = [
+        if pending_jobs:
+            try:
+                synthesize_jobs_parallel(pending_jobs, settings, workers=workers, tts=tts_owned)
+            except Exception as exc:  # noqa: BLE001 — isolate leftover lines below
+                logger.warning("Stage 5 TTS pool failed (%s); retrying remaining lines one by one", exc)
+                _synthesize_remaining_serial(pending_jobs, settings, tts_owned)
+
+        rewrite_items: list[dict] = []
+        for item in prepared:
+            if item["seg"].id in cached_ids:
+                continue
+            raw_path = item["raw_path"]
+            if not raw_path.exists() or raw_path.stat().st_size <= 0:
+                _fallback_line_audio(item, settings, faults, reason="tts_missing_output")
+                continue
+            try:
+                tts_dur = wav_duration(raw_path)
+            except Exception as exc:  # noqa: BLE001
+                _fallback_line_audio(item, settings, faults, reason=f"tts_unreadable: {exc}")
+                continue
+            item["raw_duration"] = tts_dur
+            item["tts_dur"] = tts_dur
+            item["candidates"] = [RewriteCandidate(text=item["text"], duration=tts_dur, attempt=0, path=str(raw_path))]
+            item["attempt_rows"] = [
                 {
                     "attempt": 0,
                     "direction": "original",
-                    "text": text,
+                    "text": item["text"],
                     "duration": tts_dur,
-                    "ratio": tts_dur / max(seg.duration, 0.04),
+                    "ratio": tts_dur / max(item["seg"].duration, 0.04),
                 }
             ]
-            attempts = 0
-            while needs_rewrite(tts_dur, seg.duration, config) and attempts < config.max_rewrite_attempts:
-                attempts += 1
-                direction = rewrite_direction(tts_dur, seg.duration, config.max_stretch_pct)
-                rewritten = _rewrite_line(
-                    translator,
-                    settings,
-                    seg,
-                    text,
-                    direction=direction,
-                    tts_duration=tts_dur,
-                )
-                if not rewritten or rewritten.strip() == text.strip():
+            window = window_by_id.get(item["seg"].id, item["seg"].duration)
+            if not line_fits_window(tts_dur, window, config) and config.max_rewrite_attempts > 0:
+                rewrite_items.append(item)
+
+        if rewrite_items:
+            translator = translator or build_translator(settings)
+            active = list(rewrite_items)
+            for attempt in range(1, config.max_rewrite_attempts + 1):
+                rewrite_jobs: list[dict] = []
+                for item in active:
+                    window = window_by_id.get(item["seg"].id, item["seg"].duration)
+                    tts_dur = item["candidates"][-1].duration
+                    text = item["candidates"][-1].text
+                    if line_fits_window(tts_dur, window, config):
+                        continue
+                    direction = rewrite_direction(tts_dur, window, config.max_stretch_pct)
+                    if config.mode == "natural" and direction != "shorter":
+                        continue
                     rewritten = _rewrite_line(
                         translator,
                         settings,
-                        seg,
-                        text + " ",
+                        item["seg"],
+                        text,
                         direction=direction,
                         tts_duration=tts_dur,
-                        tighter=True,
+                        window=window,
                     )
-                text = (rewritten or text).strip()
-                cand_path = raw_dir / f"{seg.id}_r{attempts}.wav"
-                _speak(tts, settings, work_dir, refs, seg, text, cand_path, target_duration=seg.duration)
-                tts_dur = _wav_duration(cand_path)
-                candidates.append(RewriteCandidate(text=text, duration=tts_dur, attempt=attempts, path=str(cand_path)))
-                attempt_rows.append(
-                    {
-                        "attempt": attempts,
-                        "direction": direction,
-                        "text": text,
-                        "duration": tts_dur,
-                        "ratio": tts_dur / max(seg.duration, 0.04),
-                    }
-                )
-                logger.info(
-                    "Rewrite %s attempt %s (%s) -> %.2fs (window %.2fs): %s",
-                    seg.id,
-                    attempts,
-                    direction,
-                    tts_dur,
-                    seg.duration,
-                    text,
-                )
-            chosen = pick_closest(candidates, seg.duration)
-            chosen_path = Path(chosen.path)
-            if chosen_path.resolve() != raw_path.resolve():
-                shutil.copy2(chosen_path, raw_path)
-            text = chosen.text
-            tts_dur = chosen.duration
-            clip = TimedClip(seg.id, seg.speaker, seg.start, seg.end, tts_dur, chosen.attempt, seg.layer)
+                    if not rewritten or rewritten.strip() == text.strip():
+                        rewritten = _rewrite_line(
+                            translator,
+                            settings,
+                            item["seg"],
+                            text + " ",
+                            direction=direction,
+                            tts_duration=tts_dur,
+                            window=window,
+                            tighter=True,
+                        )
+                    text = (rewritten or text).strip()
+                    cand_path = raw_dir / f"{item['seg'].id}_r{attempt}.wav"
+                    item["rewrite_text"] = text
+                    item["rewrite_attempt"] = attempt
+                    item["rewrite_direction"] = direction
+                    item["rewrite_path"] = cand_path
+                    rewrite_jobs.append(_tts_job(item, text, cand_path, settings, job_id=f"{item['seg'].id}_r{attempt}"))
+                if not rewrite_jobs:
+                    break
+                try:
+                    synthesize_jobs_parallel(rewrite_jobs, settings, workers=workers, tts=tts_owned)
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("Rewrite TTS failed (%s); keeping previous takes", exc)
+                    _synthesize_remaining_serial(rewrite_jobs, settings, tts_owned)
+                still_open: list[dict] = []
+                for item in active:
+                    cand_path = item.get("rewrite_path")
+                    if not cand_path or not Path(cand_path).exists():
+                        continue
+                    try:
+                        new_dur = wav_duration(Path(cand_path))
+                    except Exception:
+                        continue
+                    text = item.get("rewrite_text") or item["text"]
+                    item["candidates"].append(
+                        RewriteCandidate(
+                            text=text,
+                            duration=new_dur,
+                            attempt=int(item.get("rewrite_attempt") or attempt),
+                            path=str(cand_path),
+                        )
+                    )
+                    item["attempt_rows"].append(
+                        {
+                            "attempt": int(item.get("rewrite_attempt") or attempt),
+                            "direction": item.get("rewrite_direction") or "shorter",
+                            "text": text,
+                            "duration": new_dur,
+                            "ratio": new_dur / max(item["seg"].duration, 0.04),
+                        }
+                    )
+                    logger.info(
+                        "Rewrite %s attempt %s (%s) -> %.2fs (window %.2fs): %s",
+                        item["seg"].id,
+                        item.get("rewrite_attempt"),
+                        item.get("rewrite_direction"),
+                        new_dur,
+                        window_by_id.get(item["seg"].id, item["seg"].duration),
+                        text,
+                    )
+                    window = window_by_id.get(item["seg"].id, item["seg"].duration)
+                    if not line_fits_window(new_dur, window, config):
+                        still_open.append(item)
+                active = still_open
+
+        clips: list[TimedClip] = []
+        texts: dict[str, str] = {}
+        originals: dict[str, str] = {}
+        emotions: dict[str, tuple[str, float]] = {}
+        attempts_log: dict[str, list[dict]] = {}
+        raw_durations: dict[str, float] = {}
+        for item in prepared:
+            seg = item["seg"]
+            originals[seg.id] = item["original"]
+            if item.get("cached"):
+                cached = item["cached"]
+                text = str(cached.get("text") or item["text"])
+                tts_dur = float(cached["duration"])
+                rewrite_count = int(cached.get("rewrite_count") or 0)
+                raw_durations[seg.id] = float(cached.get("raw_duration") or tts_dur)
+                attempts_log[seg.id] = list(cached.get("attempts") or [])
+            else:
+                window = window_by_id.get(seg.id, seg.duration)
+                chosen = pick_closest(item.get("candidates") or [RewriteCandidate(item["text"], item.get("tts_dur") or 0.25, 0, str(item["raw_path"]))], window)
+                chosen_path = Path(chosen.path)
+                if chosen_path.resolve() != item["raw_path"].resolve() and chosen_path.exists():
+                    shutil.copy2(chosen_path, item["raw_path"])
+                text = chosen.text
+                tts_dur = chosen.duration
+                rewrite_count = chosen.attempt
+                raw_durations[seg.id] = float(item.get("raw_duration") or tts_dur)
+                attempts_log[seg.id] = list(item.get("attempt_rows") or [])
+                try:
+                    save_cached_segment(
+                        stage_dir,
+                        seg.id,
+                        wav_src=item["raw_path"],
+                        fingerprint=item["fingerprint"],
+                        text=text,
+                        speaker=seg.speaker,
+                        duration=tts_dur,
+                        rewrite_count=rewrite_count,
+                        attempts=attempts_log[seg.id],
+                        raw_duration=raw_durations[seg.id],
+                        emotion=seg.emotion,
+                        emotion_intensity=seg.emotion_intensity,
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("Could not persist Stage 5 cache for %s: %s", seg.id, exc)
+            clip = TimedClip(seg.id, seg.speaker, seg.start, seg.end, tts_dur, rewrite_count, seg.layer)
             clips.append(clip)
             texts[seg.id] = text
             emotions[seg.id] = (seg.emotion, seg.emotion_intensity)
-            attempts_log[seg.id] = attempt_rows
-            raw_durations[seg.id] = candidates[0].duration
             seg.translated = text
-            seg.rewrite_count = chosen.attempt
+            seg.rewrite_count = rewrite_count
     finally:
-        tts.unload()
-        translator.unload()
+        if tts_owned is not None:
+            tts_owned.unload()
+        if translator is not None:
+            translator.unload()
 
     decisions = plan_placements(clips, media_duration=media_duration, config=config)
     by_id = {s.id: s for s in segments}
     fitted: list[dict] = []
     report_segments = []
+    attempts_retry, backoff = retry_settings(settings)
     for decision in decisions:
         seg = by_id[decision.segment_id]
         emotion, intensity = emotions.get(decision.segment_id, ("neutral", 0.4))
@@ -193,20 +370,34 @@ def run_synthesize(
         raw_path = raw_dir / f"{decision.segment_id}.wav"
         stretched = fit_dir / f"{decision.segment_id}_stretch.wav"
         fit_path = fit_dir / f"{decision.segment_id}.wav"
-        time_stretch_to_duration(raw_path, stretched, decision.target_duration)
-        target_db = dialogue_target_db(
-            seg.layer,
-            seg.original_db if seg.original_db else (seg.target_db or -22.0),
-            fg_floor_db=settings.fg_intelligibility_floor_db,
-            bg_floor_db=settings.bg_intelligibility_floor_db,
-            fg_smr_db=settings.fg_smr_db,
-            bg_smr_db=settings.bg_smr_db,
-        )
-        _rms, matched_db = match_intensity(
-            stretched,
-            fit_path,
-            target_db=target_db,
-        )
+        try:
+            retry_call(
+                lambda rp=raw_path, st=stretched, td=decision.target_duration: time_stretch_to_duration(rp, st, td),
+                attempts=attempts_retry,
+                backoff_s=backoff,
+                label=f"stretch {decision.segment_id}",
+            )
+            target_db = dialogue_target_db(
+                seg.layer,
+                seg.original_db if seg.original_db else (seg.target_db or -22.0),
+                fg_floor_db=settings.fg_intelligibility_floor_db,
+                bg_floor_db=settings.bg_intelligibility_floor_db,
+                fg_smr_db=settings.fg_smr_db,
+                bg_smr_db=settings.bg_smr_db,
+            )
+            _rms, matched_db = match_intensity(
+                stretched,
+                fit_path,
+                target_db=target_db,
+            )
+        except Exception as exc:  # noqa: BLE001 — keep the episode going with the raw take
+            logger.warning("Fit/intensity failed for %s (%s); using raw TTS audio", decision.segment_id, exc)
+            faults.append({"segment_id": decision.segment_id, "stage": 5, "error": str(exc), "fallback": "raw_tts"})
+            if raw_path.exists():
+                shutil.copy2(raw_path, fit_path)
+            else:
+                _write_silence(fit_path, max(0.25, decision.target_duration), settings.sample_rate)
+            matched_db = float(seg.original_db or -22.0)
         decision.target_db = matched_db
         fitted.append(
             {
@@ -229,7 +420,11 @@ def run_synthesize(
     report = {
         "sync_mode": config.mode,
         "tts": settings.tts,
+        "tts_workers": workers,
         "max_stretch_pct": config.max_stretch_pct,
+        "max_rewrite_attempts": config.max_rewrite_attempts,
+        "cached_segments": sorted(cached_ids),
+        "faults": faults,
         "subtitle_mode": subtitle_meta.get("subtitle_mode") or "none",
         "subtitle_cue_count": int(subtitle_meta.get("cue_count") or 0),
         "segments": report_segments,
@@ -237,6 +432,8 @@ def run_synthesize(
         "translations": {s.id: s.translated for s in all_segments},
         "layers": {s.id: s.layer for s in all_segments},
         "emotions": {sid: {"emotion": emo, "emotion_intensity": inten} for sid, (emo, inten) in emotions.items()},
+        "available_windows": window_by_id,
+        "slacks": {sid: {"before": pair[0], "after": pair[1]} for sid, pair in slack_by_id.items()},
     }
     (stage_dir / "sync_report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
     (stage_dir / "fitted.json").write_text(json.dumps(fitted, indent=2, ensure_ascii=False), encoding="utf-8")
@@ -247,6 +444,71 @@ def run_synthesize(
     return report
 
 
+def _tts_job(item: dict, text: str, output: Path, settings: Settings, job_id: str | None = None) -> dict:
+    return {
+        "id": job_id or item["seg"].id,
+        "text": text,
+        "output": str(output),
+        "language": settings.target_lang,
+        "speaker_ref": str(item["speaker_ref"]) if item.get("speaker_ref") else "",
+        "emotion_ref": str(item["emotion_ref"]) if item.get("emotion_ref") else "",
+        "exaggeration": settings.chatterbox_exaggeration,
+        "cfg_weight": settings.chatterbox_cfg,
+        "emotion": item["seg"].emotion,
+        "emotion_intensity": item["seg"].emotion_intensity,
+        "target_duration": item["seg"].duration,
+    }
+
+
+def _synthesize_remaining_serial(jobs: list[dict], settings: Settings, tts: TTSBackend | None) -> None:
+    owned = tts or build_tts(settings)
+    attempts, backoff = retry_settings(settings)
+    try:
+        for job in jobs:
+            output = Path(job["output"])
+            if output.exists() and output.stat().st_size > 0:
+                continue
+            try:
+                retry_call(
+                    lambda j=job, dest=output: owned.synthesize(
+                        j["text"],
+                        dest,
+                        language=j["language"],
+                        speaker_ref=Path(j["speaker_ref"]) if j.get("speaker_ref") else None,
+                        exaggeration=float(j.get("exaggeration") or 0.5),
+                        cfg_weight=j.get("cfg_weight"),
+                        emotion=j.get("emotion") or "neutral",
+                        emotion_intensity=float(j.get("emotion_intensity") or 0.4),
+                        emotion_ref=Path(j["emotion_ref"]) if j.get("emotion_ref") else None,
+                        target_duration=j.get("target_duration"),
+                    ),
+                    attempts=max(attempts, int(settings.tts_retry_attempts or 4)),
+                    backoff_s=backoff,
+                    label=f"tts {job['id']}",
+                )
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("TTS line %s failed after retries: %s", job["id"], exc)
+    finally:
+        if tts is None:
+            owned.unload()
+
+
+def _fallback_line_audio(item: dict, settings: Settings, faults: list[dict], *, reason: str) -> None:
+    duration = max(0.25, float(item["seg"].duration) * 0.6)
+    _write_silence(item["raw_path"], duration, settings.sample_rate)
+    item["raw_duration"] = duration
+    item["tts_dur"] = duration
+    item["candidates"] = [RewriteCandidate(text=item["text"], duration=duration, attempt=0, path=str(item["raw_path"]))]
+    item["attempt_rows"] = [{"attempt": 0, "direction": "fallback", "text": item["text"], "duration": duration, "ratio": duration / max(item["seg"].duration, 0.04)}]
+    faults.append({"segment_id": item["seg"].id, "stage": 5, "error": reason, "fallback": "silence"})
+    logger.warning("Stage 5 fallback silence for %s (%s)", item["seg"].id, reason)
+
+
+def _write_silence(path: Path, duration: float, sample_rate: int) -> None:
+    n = max(1, int(float(duration) * sample_rate))
+    save_wav(path, np.zeros(n, dtype=np.float32), sample_rate)
+
+
 def _rewrite_line(
     translator: Translator,
     settings: Settings,
@@ -255,53 +517,39 @@ def _rewrite_line(
     *,
     direction: str,
     tts_duration: float,
+    window: float | None = None,
     tighter: bool = False,
 ) -> str:
-    window = seg.duration * (0.85 if tighter and direction == "shorter" else 1.0)
+    base = float(window if window is not None else seg.duration)
+    target = base * (0.85 if tighter and direction == "shorter" else 1.0)
+    attempts, backoff = retry_settings(settings)
     if direction == "fuller":
-        window = seg.duration * (1.1 if tighter else 1.0)
-        return translator.rewrite_fuller(
+        target = base * (1.1 if tighter else 1.0)
+        return retry_call(
+            lambda: translator.rewrite_fuller(
+                seg.text,
+                text,
+                source_lang=settings.source_lang,
+                target_lang=settings.target_lang,
+                duration_s=target,
+                tts_duration_s=tts_duration,
+            ),
+            attempts=attempts,
+            backoff_s=backoff,
+            label=f"rewrite fuller {seg.id}",
+        )
+    return retry_call(
+        lambda: translator.rewrite_concise(
             seg.text,
             text,
             source_lang=settings.source_lang,
             target_lang=settings.target_lang,
-            duration_s=window,
+            duration_s=max(0.4, target),
             tts_duration_s=tts_duration,
-        )
-    return translator.rewrite_concise(
-        seg.text,
-        text,
-        source_lang=settings.source_lang,
-        target_lang=settings.target_lang,
-        duration_s=max(0.4, window),
-        tts_duration_s=tts_duration,
-    )
-
-
-def _speak(
-    tts: TTSBackend,
-    settings: Settings,
-    work_dir: Path,
-    refs: dict[str, str],
-    seg: DialogueSegment,
-    text: str,
-    raw_path: Path,
-    target_duration: float,
-) -> None:
-    ref = _speaker_ref(work_dir, refs, seg)
-    use_emo_ref = settings.use_line_emotion_ref or settings.tts == "indextts2"
-    emotion_ref = line_emotion_ref(work_dir, seg.id) if use_emo_ref else None
-    tts.synthesize(
-        text,
-        raw_path,
-        language=settings.target_lang,
-        speaker_ref=ref,
-        exaggeration=settings.chatterbox_exaggeration,
-        cfg_weight=settings.chatterbox_cfg,
-        emotion=seg.emotion,
-        emotion_intensity=seg.emotion_intensity,
-        emotion_ref=emotion_ref,
-        target_duration=target_duration,
+        ),
+        attempts=attempts,
+        backoff_s=backoff,
+        label=f"rewrite concise {seg.id}",
     )
 
 

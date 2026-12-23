@@ -23,7 +23,7 @@ class SyncConfig:
     allow_hard_stretch: bool = False
     smooth_stretch_max: float = 1.08
     cautious_stretch_max: float = 1.08
-    max_rewrite_attempts: int = 3
+    max_rewrite_attempts: int = 1
     max_borrow_ms: int = 1200
     allow_overlap: bool = True
 
@@ -131,6 +131,25 @@ def needs_rewrite(
         return True
     ratio = tts_duration / window
     return ratio > config.max_speed + 1e-9 or ratio < config.min_speed - 1e-9
+
+
+def line_fits_window(
+    tts_duration: float,
+    window: float,
+    config: SyncConfig,
+) -> bool:
+    """True when TTS can sit in `window` without another rewrite.
+
+    Natural mode prefers human timing: a short line is accepted as-is, and a
+    longer line is accepted when it still fits the original window plus any
+    safe adjacent silence (within the polish band). Exact mode still uses the
+    bidirectional polish-band check against the original window.
+    """
+    if window <= 0:
+        return False
+    if config.mode == "natural":
+        return float(tts_duration) <= float(window) * config.max_speed + 1e-9
+    return not needs_rewrite(tts_duration, window, config)
 
 
 def classify_ratio(ratio: float, config: SyncConfig) -> str:

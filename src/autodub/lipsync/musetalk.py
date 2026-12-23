@@ -256,7 +256,17 @@ class MuseTalkBackend(LipSyncBackend):
         )
         results: list[Path | Exception] = []
         try:
-            proc = subprocess.run(cmd, capture_output=True, text=True, env=env, cwd=str(repo_dir))
+            from autodub.retry import retry_call
+
+            def _infer() -> subprocess.CompletedProcess[str]:
+                proc_once = subprocess.run(cmd, capture_output=True, text=True, env=env, cwd=str(repo_dir))
+                produced_any = any(_find_output(result_dir, version, name) is not None for _, name in prepared)
+                if proc_once.returncode != 0 and not produced_any:
+                    tail_err = ((proc_once.stderr or "") + "\n" + (proc_once.stdout or "")).strip()[-1500:]
+                    raise RuntimeError(f"MuseTalk inference failed (exit {proc_once.returncode}): {tail_err}")
+                return proc_once
+
+            proc = retry_call(_infer, attempts=3, backoff_s=0.5, label="musetalk inference")
             tail = ((proc.stderr or "") + "\n" + (proc.stdout or "")).strip()[-3000:]
             for job, result_name in prepared:
                 produced = _find_output(result_dir, version, result_name)

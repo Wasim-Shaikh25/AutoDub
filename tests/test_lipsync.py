@@ -45,9 +45,9 @@ def test_active_speaker_uses_mouth_motion():
     assert chosen.track_id == 1
 
 
-def test_default_lipsync_is_musetalk():
+def test_default_lipsync_is_off():
     settings = get_settings()
-    assert settings.lipsync == "musetalk"
+    assert settings.lipsync == "none"
     assert settings.lipsync_batch_size == 16
     assert settings.lipsync_half is True
     assert settings.min_face_px == 80

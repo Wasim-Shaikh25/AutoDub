@@ -12,6 +12,8 @@ from autodub.audio.ffmpeg import extract_audio, probe_duration
 from autodub.audio.io import load_wav, save_wav, to_stereo
 from autodub.config import Settings
 from autodub.device import resolve_device
+from autodub.gpu import clear_cuda_cache, is_cuda_oom
+from autodub.retry import retry_call, retry_settings
 from autodub.vram import unload
 
 logger = logging.getLogger(__name__)
@@ -24,13 +26,34 @@ def run_extract(video: Path, work_dir: Path, settings: Settings) -> dict[str, st
     vocals_path = stage_dir / "vocals.wav"
     bgm_path = stage_dir / "bgm.wav"
 
-    extract_audio(video, audio_path, sample_rate=settings.sample_rate)
+    attempts, backoff = retry_settings(settings)
+    retry_call(
+        lambda: extract_audio(video, audio_path, sample_rate=settings.sample_rate),
+        attempts=attempts,
+        backoff_s=backoff,
+        label="extract audio",
+    )
     duration = probe_duration(video)
 
     if settings.backend == "stub":
         _stub_separate(audio_path, vocals_path, bgm_path)
     else:
-        _demucs_separate(audio_path, vocals_path, bgm_path, settings)
+        try:
+            retry_call(
+                lambda: _demucs_separate(audio_path, vocals_path, bgm_path, settings),
+                attempts=attempts,
+                backoff_s=backoff,
+                label="demucs separate",
+            )
+        except Exception as exc:
+            if is_cuda_oom(exc):
+                logger.warning("Demucs CUDA OOM (%s); retrying on CPU", exc)
+                clear_cuda_cache()
+                cpu_settings = settings.model_copy(update={"device": "cpu"})
+                _demucs_separate(audio_path, vocals_path, bgm_path, cpu_settings)
+            else:
+                logger.warning("Demucs failed after retries (%s); falling back to unseparated audio", exc)
+                _stub_separate(audio_path, vocals_path, bgm_path)
 
     return {
         "audio": str(audio_path),

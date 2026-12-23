@@ -32,6 +32,15 @@ def _settings_from_flags(**kwargs):
     return get_settings(**kwargs)
 
 
+def _resolve_lipsync(lipsync: str, lip_sync: bool) -> str:
+    choice = (lipsync or "none").strip().lower()
+    if choice in {"musetalk", "latentsync", "stub"}:
+        return choice
+    if lip_sync:
+        return "musetalk"
+    return "none"
+
+
 @app.command()
 def dub(
     video: Path = typer.Argument(..., exists=True, readable=True, help="Episode video file"),
@@ -39,19 +48,21 @@ def dub(
     target_lang: str = typer.Option("en", "--target-lang"),
     sync_mode: str = typer.Option("natural", "--sync-mode", help="natural | exact"),
     tts: str = typer.Option("chatterbox", "--tts", help="indextts2 | chatterbox | edge | stub"),
-    translator: str = typer.Option("llm", "--translator", help="llm | nllb | stub"),
-    lipsync: str = typer.Option("musetalk", "--lipsync", help="musetalk | latentsync | none | stub"),
+    translator: str = typer.Option("nllb", "--translator", help="nllb | llm | stub"),
+    lipsync: str = typer.Option("none", "--lipsync", help="none | musetalk | latentsync | stub"),
+    lip_sync: bool = typer.Option(False, "--lip-sync/--no-lip-sync", help="Opt in to Stage 7 MuseTalk lip-sync"),
+    one_shot_llm: bool = typer.Option(False, "--one-shot-llm/--no-one-shot-llm", help="Opt in to local 4-bit one-shot translation and duration sizing"),
     resume: bool = typer.Option(True, "--resume/--no-resume"),
     output: Path = typer.Option(Path("./outputs"), "--output", "-o"),
     device: str = typer.Option("auto", "--device", help="auto | cuda | cpu"),
     backend: str = typer.Option("auto", "--backend", help="auto | stub"),
     voice_bank: Optional[Path] = typer.Option(None, "--voice-bank"),
     llm_base_url: Optional[str] = typer.Option(None, "--llm-base-url"),
-    llm_model: Optional[str] = typer.Option(None, "--llm-model"),
+    llm_model: Optional[str] = typer.Option(None, "--llm-model", help="Local HF model or remote model id (default Qwen/Qwen2.5-7B-Instruct)"),
     llm_api_key: Optional[str] = typer.Option(None, "--llm-api-key"),
     emotion_ref: bool = typer.Option(True, "--emotion-ref/--no-emotion-ref", help="Use each line's original vocal as emotion reference"),
     max_stretch_pct: float = typer.Option(8.0, "--max-stretch-pct", help="Tight polish band after rewriting (percent)"),
-    max_rewrite_attempts: int = typer.Option(3, "--max-rewrite-attempts"),
+    max_rewrite_attempts: int = typer.Option(1, "--max-rewrite-attempts"),
     words_per_second: float = typer.Option(2.5, "--words-per-second"),
     preserve_bg_vocals: bool = typer.Option(True, "--preserve-bg-vocals/--no-preserve-bg-vocals"),
     preserve_ambient_bed: bool = typer.Option(True, "--preserve-ambient-bed/--no-preserve-ambient-bed"),
@@ -70,6 +81,9 @@ def dub(
     chunk_seconds: float = typer.Option(300.0, "--chunk-seconds"),
     workers: int = typer.Option(1, "--workers", help="Local parallel chunk workers (stub/CPU)"),
     chunk: Optional[str] = typer.Option(None, "--chunk", help="Process only chunk i/N after a shared voice bank is prepared"),
+    tts_workers: str = typer.Option("auto", "--tts-workers", help="Stage 5 TTS workers: auto or integer >= 1"),
+    lipsync_workers: str = typer.Option("auto", "--lipsync-workers", help="Stage 7 lip-sync workers: auto or integer >= 1"),
+    retry_attempts: int = typer.Option(3, "--retry-attempts", help="Bounded retries for transient stage/FFmpeg/GPU errors"),
     verbose: bool = typer.Option(False, "--verbose", "-v"),
 ) -> None:
     """Dub a single episode."""
@@ -79,8 +93,9 @@ def dub(
         target_lang=target_lang,
         sync_mode=sync_mode,
         tts=tts,
-        translator=translator,
-        lipsync=lipsync,
+        translator="llm" if one_shot_llm else translator,
+        lipsync=_resolve_lipsync(lipsync, lip_sync),
+        one_shot_llm=one_shot_llm or translator == "llm",
         device=device,
         backend=backend,
         llm_base_url=llm_base_url,
@@ -104,6 +119,9 @@ def dub(
         cinema_blend=cinema_blend,
         chunk_seconds=chunk_seconds,
         chunk_workers=workers,
+        tts_workers=tts_workers,
+        lipsync_workers=lipsync_workers,
+        retry_attempts=retry_attempts,
     )
     output.mkdir(parents=True, exist_ok=True)
     if chunks or chunk:
@@ -152,17 +170,21 @@ def batch(
     target_lang: str = typer.Option("en", "--target-lang"),
     sync_mode: str = typer.Option("natural", "--sync-mode"),
     tts: str = typer.Option("chatterbox", "--tts", help="indextts2 | chatterbox | edge | stub"),
-    translator: str = typer.Option("llm", "--translator"),
-    lipsync: str = typer.Option("musetalk", "--lipsync", help="musetalk | latentsync | none | stub"),
+    translator: str = typer.Option("nllb", "--translator"),
+    lipsync: str = typer.Option("none", "--lipsync", help="none | musetalk | latentsync | stub"),
+    lip_sync: bool = typer.Option(False, "--lip-sync/--no-lip-sync", help="Opt in to Stage 7 MuseTalk lip-sync"),
+    one_shot_llm: bool = typer.Option(False, "--one-shot-llm/--no-one-shot-llm", help="Opt in to local 4-bit one-shot translation and duration sizing"),
     resume: bool = typer.Option(True, "--resume/--no-resume"),
     device: str = typer.Option("auto", "--device"),
     backend: str = typer.Option("auto", "--backend"),
     llm_base_url: Optional[str] = typer.Option(None, "--llm-base-url"),
-    llm_model: Optional[str] = typer.Option(None, "--llm-model"),
+    llm_model: Optional[str] = typer.Option(None, "--llm-model", help="Local HF model or remote model id (default Qwen/Qwen2.5-7B-Instruct)"),
     llm_api_key: Optional[str] = typer.Option(None, "--llm-api-key"),
     emotion_ref: bool = typer.Option(True, "--emotion-ref/--no-emotion-ref"),
     max_stretch_pct: float = typer.Option(8.0, "--max-stretch-pct"),
-    max_rewrite_attempts: int = typer.Option(3, "--max-rewrite-attempts"),
+    max_rewrite_attempts: int = typer.Option(1, "--max-rewrite-attempts"),
+    tts_workers: str = typer.Option("auto", "--tts-workers", help="Stage 5 TTS workers: auto or integer >= 1"),
+    lipsync_workers: str = typer.Option("auto", "--lipsync-workers", help="Stage 7 lip-sync workers: auto or integer >= 1"),
     preserve_bg_vocals: bool = typer.Option(True, "--preserve-bg-vocals/--no-preserve-bg-vocals"),
     fg_snr_db: float = typer.Option(8.0, "--fg-snr-db"),
     lipsync_batch_size: int = typer.Option(16, "--lipsync-batch-size"),
@@ -180,8 +202,9 @@ def batch(
         target_lang=target_lang,
         sync_mode=sync_mode,
         tts=tts,
-        translator=translator,
-        lipsync=lipsync,
+        translator="llm" if one_shot_llm else translator,
+        lipsync=_resolve_lipsync(lipsync, lip_sync),
+        one_shot_llm=one_shot_llm or translator == "llm",
         device=device,
         backend=backend,
         llm_base_url=llm_base_url,
@@ -190,6 +213,8 @@ def batch(
         use_line_emotion_ref=emotion_ref,
         max_stretch_pct=max_stretch_pct,
         max_rewrite_attempts=max_rewrite_attempts,
+        tts_workers=tts_workers,
+        lipsync_workers=lipsync_workers,
         preserve_bg_vocals=preserve_bg_vocals,
         fg_snr_db=fg_snr_db,
         lipsync_batch_size=lipsync_batch_size,

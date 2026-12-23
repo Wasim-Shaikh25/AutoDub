@@ -15,7 +15,8 @@ ENV DEBIAN_FRONTEND=noninteractive \
     AUTODUB_MUSETALK_DIR=/workspace/models/musetalk \
     AUTODUB_LATENTSYNC_DIR=/workspace/models/latentsync \
     AUTODUB_INDEXTTS_MODEL_DIR=/workspace/models/indextts2 \
-    AUTODUB_LIPSYNC=musetalk \
+    AUTODUB_LIPSYNC=none \
+    AUTODUB_LLM_MODEL=Qwen/Qwen2.5-7B-Instruct \
     MUSETALK_ROOT=/opt/musetalk \
     MUSETALK_DIR=/opt/musetalk \
     MUSETALK_PYTHON=/opt/musetalk-venv/bin/python \
@@ -36,6 +37,7 @@ COPY scripts ./scripts
 RUN python -m pip install --upgrade pip "setuptools<81" wheel \
     && python -m pip install "av<17" \
     && python -m pip install ".[gpu]" \
+    && python -m pip install "bitsandbytes>=0.43" "accelerate>=0.30" \
     && python -m pip install "av<17" pyrubberband pyloudnorm gradio gdown huggingface_hub soundfile \
     && (python -m pip install ".[whisperx]" || echo "whisperx optional install skipped") \
     && python -m pip install "av<17" \

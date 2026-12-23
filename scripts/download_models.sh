@@ -19,6 +19,10 @@ for repo in [
 ]:
     print("Downloading", repo)
     snapshot_download(repo, cache_dir=cache)
+if os.environ.get("DOWNLOAD_LOCAL_LLM", "0") == "1":
+    repo = os.environ.get("AUTODUB_LLM_MODEL", "Qwen/Qwen2.5-7B-Instruct")
+    print("Downloading local one-shot LLM", repo)
+    snapshot_download(repo, cache_dir=cache)
 print("Core translation/ASR snapshots cached.")
 
 if os.environ.get("DOWNLOAD_MUSETALK", "1") == "1":

@@ -51,10 +51,17 @@ class NLLBTranslator(Translator):
         encoded = self._tokenizer(text, return_tensors="pt", truncation=True, max_length=256)
         encoded = {k: v.to(self.device) for k, v in encoded.items()}
         forced_bos = self._tokenizer.convert_tokens_to_ids(tgt)
-        generated = self._model.generate(
-            **encoded,
-            forced_bos_token_id=forced_bos,
-            max_new_tokens=128,
+        from autodub.retry import retry_call
+
+        generated = retry_call(
+            lambda: self._model.generate(
+                **encoded,
+                forced_bos_token_id=forced_bos,
+                max_new_tokens=128,
+            ),
+            attempts=3,
+            backoff_s=0.3,
+            label="nllb generate",
         )
         out = self._tokenizer.batch_decode(generated, skip_special_tokens=True)[0].strip()
         return out or text

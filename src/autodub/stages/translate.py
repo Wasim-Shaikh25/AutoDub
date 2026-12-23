@@ -10,10 +10,12 @@ from autodub.asr.hallucination import looks_like_source_language
 from autodub.config import Settings
 from autodub.models import DialogueSegment
 from autodub.emotion import infer_emotion_offline
+from autodub.retry import retry_call, retry_settings
 from autodub.stages.transcribe import _write_srt, load_segments
 from autodub.subtitles.meta import load_subtitle_meta
 from autodub.translate.base import Translator
 from autodub.translate.factory import build_translator
+from autodub.translate.result import TranslationResult
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +45,10 @@ def run_translate(
     stage_dir.mkdir(parents=True, exist_ok=True)
 
     translated: list[DialogueSegment] = []
+    faults: list[dict] = []
+    attempts, backoff = retry_settings(settings)
+    cache_dir = stage_dir / "cache"
+    cache_dir.mkdir(parents=True, exist_ok=True)
     try:
         for seg in segments:
             if not seg.is_dubbed:
@@ -65,13 +71,43 @@ def run_translate(
                 continue
             if translator is None:
                 translator = build_translator(settings)
-            result = translator.translate_line(
-                seg.text,
-                source_lang=settings.source_lang,
-                target_lang=settings.target_lang,
-                duration_s=seg.duration,
-                speaker=seg.speaker,
-            ).normalized()
+            cached = _load_translate_cache(cache_dir, seg)
+            result = None
+            if cached is not None:
+                from autodub.translate.verify import verify_translation_line
+
+                checked = verify_translation_line(
+                    cached.text,
+                    source_text=seg.text,
+                    source_lang=settings.source_lang,
+                    target_lang=settings.target_lang,
+                    duration_s=seg.duration,
+                )
+                if checked.ok:
+                    result = cached
+                    result.text = checked.text
+                    logger.info("Stage 4 resume: cached translation for %s", seg.id)
+                else:
+                    logger.warning("Discarding cached translation for %s (%s)", seg.id, checked.reason)
+            if result is None:
+                try:
+                    result = retry_call(
+                        lambda s=seg: translator.translate_line(
+                            s.text,
+                            source_lang=settings.source_lang,
+                            target_lang=settings.target_lang,
+                            duration_s=s.duration,
+                            speaker=s.speaker,
+                        ).normalized(),
+                        attempts=attempts,
+                        backoff_s=backoff,
+                        label=f"translate {seg.id}",
+                    )
+                    _save_translate_cache(cache_dir, seg, result)
+                except Exception as exc:  # noqa: BLE001 — isolate a single line
+                    logger.warning("Translation failed for %s after retries: %s", seg.id, exc)
+                    faults.append({"segment_id": seg.id, "stage": 4, "error": str(exc), "fallback": "empty"})
+                    result = TranslationResult.from_text("", source_text=seg.text).normalized()
             updated = DialogueSegment.from_dict(seg.to_dict())
             candidate = (result.text or "").strip()
             if looks_like_source_language(candidate, settings.source_lang, settings.target_lang):
@@ -95,8 +131,47 @@ def run_translate(
     (stage_dir / "translated.json").write_text(
         json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8"
     )
+    if faults:
+        (stage_dir / "faults.json").write_text(json.dumps(faults, indent=2, ensure_ascii=False), encoding="utf-8")
     _write_srt(translated, stage_dir / "dubbed_draft.srt", field="translated")
     return translated
+
+
+def _translate_cache_path(cache_dir: Path, seg: DialogueSegment) -> Path:
+    return cache_dir / f"{seg.id}.json"
+
+
+def _load_translate_cache(cache_dir: Path, seg: DialogueSegment) -> TranslationResult | None:
+    path = _translate_cache_path(cache_dir, seg)
+    if not path.exists():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+    if (data.get("source") or "") != (seg.text or ""):
+        return None
+    text = str(data.get("text") or "").strip()
+    if not text:
+        return None
+    return TranslationResult(
+        text=text,
+        emotion=str(data.get("emotion") or "neutral"),
+        emotion_intensity=float(data.get("emotion_intensity") or 0.4),
+    ).normalized()
+
+
+def _save_translate_cache(cache_dir: Path, seg: DialogueSegment, result: TranslationResult) -> None:
+    path = _translate_cache_path(cache_dir, seg)
+    payload = {
+        "source": seg.text,
+        "text": result.text,
+        "emotion": result.emotion,
+        "emotion_intensity": result.emotion_intensity,
+    }
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(path)
 
 
 def load_translated(work_dir: Path) -> list[DialogueSegment]:

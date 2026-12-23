@@ -103,6 +103,10 @@ async function startJob(event) {
   data.set("subtitle_first", subtitleFirst && subtitleFirst.checked ? "true" : "false");
   const cinemaBlend = document.querySelector('input[name="cinema_blend"]');
   data.set("cinema_blend", cinemaBlend && cinemaBlend.checked ? "true" : "false");
+  const oneShot = document.querySelector('input[name="one_shot_llm"]');
+  data.set("one_shot_llm", oneShot && oneShot.checked ? "true" : "false");
+  const lipSync = document.querySelector('input[name="lip_sync"]');
+  data.set("lip_sync", lipSync && lipSync.checked ? "true" : "false");
   const emotionRef = document.querySelector('input[name="use_line_emotion_ref"]');
   data.set("use_line_emotion_ref", emotionRef && emotionRef.checked ? "true" : "false");
   const job = await api("/api/jobs", { method: "POST", body: data });

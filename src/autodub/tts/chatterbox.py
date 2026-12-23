@@ -2,16 +2,20 @@
 
 from __future__ import annotations
 
+import inspect
 import logging
 from pathlib import Path
 
 from autodub.audio.ffmpeg import convert_to_wav
 from autodub.audio.io import save_wav
 from autodub.emotion import chatterbox_prosody
+from autodub.gpu import clear_cuda_cache
 from autodub.tts.base import TTSBackend
 from autodub.vram import unload
 
 logger = logging.getLogger(__name__)
+
+CHATTERBOX_RETRY_ATTEMPTS = 4
 
 
 class ChatterboxTTSBackend(TTSBackend):
@@ -78,10 +82,7 @@ class ChatterboxTTSBackend(TTSBackend):
         prompt = speaker_ref if speaker_ref and Path(speaker_ref).exists() else emotion_ref
         if prompt and Path(prompt).exists():
             kwargs["audio_prompt_path"] = str(prompt)
-        if getattr(self, "_multilingual", False):
-            wav = self._model.generate(text, language_id=_chatterbox_lang(language), **kwargs)
-        else:
-            wav = self._model.generate(text, **kwargs)
+        wav = self._generate_with_retry(text, language=language, kwargs=kwargs)
         output_wav = Path(output_wav)
         raw = output_wav.with_suffix(".raw.wav")
         audio = wav.detach().cpu().numpy() if hasattr(wav, "detach") else wav
@@ -91,10 +92,59 @@ class ChatterboxTTSBackend(TTSBackend):
         raw.unlink(missing_ok=True)
         return output_wav
 
+    def _generate_with_retry(self, text: str, *, language: str, kwargs: dict):
+        """Retry transient Chatterbox sampling failures without aborting Stage 5."""
+        last: BaseException | None = None
+        generate = self._model.generate
+        params = set()
+        try:
+            params = set(inspect.signature(generate).parameters)
+        except (TypeError, ValueError):
+            params = set()
+        for attempt in range(CHATTERBOX_RETRY_ATTEMPTS):
+            call_kwargs = dict(kwargs)
+            if attempt:
+                _perturb_generation(attempt)
+                if "temperature" in params:
+                    call_kwargs["temperature"] = 0.8 + 0.05 * attempt
+            try:
+                if getattr(self, "_multilingual", False):
+                    return generate(text, language_id=_chatterbox_lang(language), **call_kwargs)
+                return generate(text, **call_kwargs)
+            except (IndexError, RuntimeError) as exc:
+                last = exc
+                logger.warning(
+                    "Chatterbox generate failed (attempt %s/%s): %s",
+                    attempt + 1,
+                    CHATTERBOX_RETRY_ATTEMPTS,
+                    exc,
+                )
+                clear_cuda_cache()
+        assert last is not None
+        raise last
+
     def unload(self) -> None:
         model = self._model
         self._model = None
         unload(model)
+
+
+def _perturb_generation(attempt: int) -> None:
+    seed = 17 + int(attempt) * 13
+    try:
+        import torch
+
+        torch.manual_seed(seed)
+        if torch.cuda.is_available():
+            torch.cuda.manual_seed_all(seed)
+    except Exception:
+        pass
+    try:
+        import random
+
+        random.seed(seed)
+    except Exception:
+        pass
 
 
 def _chatterbox_lang(language: str) -> str:

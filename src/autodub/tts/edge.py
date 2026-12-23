@@ -48,7 +48,9 @@ class EdgeTTSBackend(TTSBackend):
             communicate = edge_tts.Communicate(text, voice)
             await communicate.save(str(mp3_path))
 
-        asyncio.run(_run())
+        from autodub.retry import retry_call
+
+        retry_call(lambda: asyncio.run(_run()), attempts=3, backoff_s=0.4, label="edge-tts")
         convert_to_wav(mp3_path, output_wav, sample_rate=self.sample_rate, channels=1)
         mp3_path.unlink(missing_ok=True)
         return output_wav

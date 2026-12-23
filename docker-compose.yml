@@ -14,13 +14,13 @@ services:
       AUTODUB_DATA_DIR: /data
       AUTODUB_MODELS_DIR: /workspace/models
       AUTODUB_MEDIA_ROOT: /data
-      AUTODUB_LIPSYNC: musetalk
+      AUTODUB_LIPSYNC: none
       HF_HOME: /workspace/models/hf
       TORCH_HOME: /workspace/models/torch
       HF_TOKEN: ${HF_TOKEN:-}
-      AUTODUB_LLM_BASE_URL: ${AUTODUB_LLM_BASE_URL:-https://api.openai.com/v1}
+      AUTODUB_LLM_BASE_URL: ${AUTODUB_LLM_BASE_URL:-}
       AUTODUB_LLM_API_KEY: ${AUTODUB_LLM_API_KEY:-}
-      AUTODUB_LLM_MODEL: ${AUTODUB_LLM_MODEL:-gpt-4o-mini}
+      AUTODUB_LLM_MODEL: ${AUTODUB_LLM_MODEL:-Qwen/Qwen2.5-7B-Instruct}
       AUTODUB_API_TOKEN: ${AUTODUB_API_TOKEN:-}
       AUTODUB_INDEXTTS_MODEL_DIR: /workspace/models/indextts2
       AUTODUB_MUSETALK_DIR: /workspace/models/musetalk

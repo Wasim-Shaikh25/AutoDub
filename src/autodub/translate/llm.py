@@ -27,10 +27,12 @@ class LLMTranslator(Translator):
         model: str,
         timeout_s: float = 60.0,
     ) -> None:
-        self.base_url = base_url.rstrip("/")
+        self.base_url = (base_url or "").rstrip("/")
         self.api_key = api_key
         self.model = model
         self.timeout_s = timeout_s
+        self.temperature = 0.3
+        self.verify_attempts = 3
 
     def translate(
         self,
@@ -58,26 +60,56 @@ class LLMTranslator(Translator):
         duration_s: float,
         speaker: str = "",
     ) -> TranslationResult:
+        from autodub.translate.verify import verify_llm_response
+
         budget = target_word_budget(duration_s)
-        prompt = (
-            f"Translate the following {source_lang} dialogue into natural spoken {target_lang}.\n"
-            f"Speaker: {speaker or 'unknown'}.\n"
-            f"The line must be speakable in about {duration_s:.2f} seconds "
-            f"(target ~{budget} words). Keep tone and intent. Do not add stage directions.\n"
-            f"Also detect the line's emotion as one of: {_EMOTION_LIST}.\n"
-            f"Set emotion_intensity from 0.0 (flat) to 1.0 (extreme).\n"
-            f'Return JSON only: {{"translation": "...", "emotion": "neutral", "emotion_intensity": 0.4}}\n\n'
-            f"Dialogue:\n{text}"
-        )
-        payload = self._complete_payload(prompt)
-        if payload.get("translation"):
-            return TranslationResult(
-                text=str(payload["translation"]).strip(),
-                emotion=normalize_emotion(str(payload.get("emotion") or "neutral")),
-                emotion_intensity=clamp_intensity(payload.get("emotion_intensity"), 0.4),
-            ).normalized()
-        fallback = TranslationResult.from_text(text, source_text=text)
-        return fallback
+        syllables = max(1, int(round(max(duration_s, 0.4) * 4.0)))
+        last_reason = "unverified"
+        last_raw = ""
+        for attempt in range(max(1, int(self.verify_attempts))):
+            strict = attempt > 0
+            prompt = (
+                f"Translate and duration-size the following {source_lang} dialogue into natural spoken {target_lang} in one shot.\n"
+                f"Speaker: {speaker or 'unknown'}.\n"
+                f"Target speaking window: {duration_s:.2f} seconds "
+                f"(about {budget} words / {syllables} syllables). Preserve full meaning and emotional tone. "
+                f"Do not add stage directions or filler.\n"
+                f"Also detect the line's emotion as one of: {_EMOTION_LIST}.\n"
+                f"Set emotion_intensity from 0.0 (flat) to 1.0 (extreme).\n"
+                f'Return JSON only: {{"translation": "...", "emotion": "neutral", "emotion_intensity": 0.4}}\n'
+            )
+            if strict:
+                prompt += (
+                    "STRICT: output one JSON object only. No preface, no markdown, no notes, "
+                    f"no {source_lang} script. The translation must be speakable {target_lang} dialogue.\n"
+                )
+            prompt += f"\nDialogue:\n{text}"
+            self.temperature = 0.3 if attempt == 0 else (0.15 if attempt == 1 else 0.05)
+            raw = self._complete_raw(prompt)
+            last_raw = raw
+            checked = verify_llm_response(
+                raw,
+                source_text=text,
+                source_lang=source_lang,
+                target_lang=target_lang,
+                duration_s=duration_s,
+            )
+            if checked.ok:
+                payload = parse_translation_payload(raw)
+                return TranslationResult(
+                    text=checked.text,
+                    emotion=normalize_emotion(str(payload.get("emotion") or "neutral")),
+                    emotion_intensity=clamp_intensity(payload.get("emotion_intensity"), 0.4),
+                ).normalized()
+            last_reason = checked.reason
+            logger.warning(
+                "Rejected LLM translation (attempt %s/%s, %s): %s",
+                attempt + 1,
+                self.verify_attempts,
+                checked.reason,
+                (checked.text or raw)[:240],
+            )
+        raise RuntimeError(f"LLM translation failed verification ({last_reason}): {last_raw[:240]}")
 
     def rewrite_concise(
         self,
@@ -98,7 +130,13 @@ class LLMTranslator(Translator):
             f"Current ({target_lang}): {current_translation}\n"
             f'Return JSON only: {{"translation": "..."}}'
         )
-        rewritten = self._complete(prompt)
+        rewritten = self._verified_rewrite(
+            prompt,
+            source_text=source_text,
+            source_lang=source_lang,
+            target_lang=target_lang,
+            duration_s=duration_s,
+        )
         if rewritten:
             return rewritten
         return compress_english(current_translation, duration_s)
@@ -123,17 +161,62 @@ class LLMTranslator(Translator):
             f"Current ({target_lang}): {current_translation}\n"
             f'Return JSON only: {{"translation": "..."}}'
         )
-        rewritten = self._complete(prompt)
+        rewritten = self._verified_rewrite(
+            prompt,
+            source_text=source_text,
+            source_lang=source_lang,
+            target_lang=target_lang,
+            duration_s=duration_s,
+        )
         if rewritten:
             return rewritten
         from autodub.translate.base import expand_english
 
         return expand_english(current_translation, duration_s)
 
+    def _verified_rewrite(
+        self,
+        prompt: str,
+        *,
+        source_text: str,
+        source_lang: str,
+        target_lang: str,
+        duration_s: float,
+    ) -> str:
+        from autodub.translate.verify import verify_llm_response
+
+        last = ""
+        for attempt in range(max(1, int(self.verify_attempts))):
+            self.temperature = 0.3 if attempt == 0 else 0.1
+            raw = self._complete_raw(prompt if attempt == 0 else prompt + "\nSTRICT JSON only.")
+            checked = verify_llm_response(
+                raw,
+                source_text=source_text,
+                source_lang=source_lang,
+                target_lang=target_lang,
+                duration_s=duration_s,
+            )
+            if checked.ok:
+                return checked.text
+            last = checked.reason
+            logger.warning("Rejected LLM rewrite (%s): %s", checked.reason, (checked.text or raw)[:200])
+        logger.warning("LLM rewrite failed verification (%s)", last)
+        return ""
+
     def _complete(self, prompt: str) -> str:
         payload = self._complete_payload(prompt)
         if payload.get("translation"):
             return str(payload["translation"]).strip()
+        return ""
+
+    def _complete_raw(self, prompt: str) -> str:
+        payload_text = getattr(self, "_last_raw", "")
+        parsed = self._complete_payload(prompt)
+        raw = getattr(self, "_last_raw", "") or payload_text
+        if raw:
+            return raw
+        if parsed:
+            return json.dumps(parsed, ensure_ascii=False)
         return ""
 
     def _complete_payload(self, prompt: str) -> dict:
@@ -142,7 +225,7 @@ class LLMTranslator(Translator):
             headers["Authorization"] = f"Bearer {self.api_key}"
         body = {
             "model": self.model,
-            "temperature": 0.3,
+            "temperature": float(getattr(self, "temperature", 0.3)),
             "messages": [
                 {
                     "role": "system",
@@ -152,17 +235,24 @@ class LLMTranslator(Translator):
             ],
         }
         url = f"{self.base_url}/chat/completions"
-        try:
+
+        def _once() -> dict:
             with httpx.Client(timeout=self.timeout_s) as client:
                 response = client.post(url, headers=headers, json=body)
                 response.raise_for_status()
-                data = response.json()
+                return response.json()
+
+        try:
+            from autodub.retry import retry_call
+
+            data = retry_call(_once, attempts=3, backoff_s=0.4, label="llm translate")
         except Exception as exc:
             logger.warning("LLM translator request failed: %s", exc)
-            return {}
+            raise RuntimeError(f"LLM translator request failed: {exc}") from exc
         content = (
             ((data.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
         ).strip()
+        self._last_raw = content
         return parse_translation_payload(content)
 
 
