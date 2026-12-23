@@ -12,7 +12,7 @@ from autodub.audio.io import duration_seconds, load_wav
 
 logger = logging.getLogger(__name__)
 
-CACHE_VERSION = 1
+CACHE_VERSION = 2
 
 
 def segment_fingerprint(

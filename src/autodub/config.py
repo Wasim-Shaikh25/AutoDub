@@ -61,6 +61,14 @@ class Settings(BaseSettings):
     max_borrow_ms: int = 1200
     words_per_second: float = 2.5
     pause_split_s: float = 1.0
+    vad_pad_s: float = 0.35
+    vad_search_s: float = 0.70
+    internal_pause_s: float = 0.25
+    bleed_suppress: bool = True
+    envelope_transfer: bool = True
+    face_gate_fps: float = 5.0
+    face_gate_max_width: int = 480
+    face_gate_workers: str = "auto"
 
     preserve_ambient_bed: bool = True
     preserve_bg_vocals: bool = True
@@ -113,7 +121,7 @@ class Settings(BaseSettings):
     host: str = "0.0.0.0"
     port: int = 7860
 
-    @field_validator("tts_workers", "lipsync_workers", mode="before")
+    @field_validator("tts_workers", "lipsync_workers", "face_gate_workers", mode="before")
     @classmethod
     def _coerce_workers(cls, value: object) -> str:
         from autodub.gpu import parse_worker_setting
@@ -150,6 +158,8 @@ def get_settings(**overrides: object) -> Settings:
             cleaned["tts_workers"] = Settings._coerce_workers(cleaned["tts_workers"])
         if "lipsync_workers" in cleaned:
             cleaned["lipsync_workers"] = Settings._coerce_workers(cleaned["lipsync_workers"])
+        if "face_gate_workers" in cleaned:
+            cleaned["face_gate_workers"] = Settings._coerce_workers(cleaned["face_gate_workers"])
         settings = settings.model_copy(update=cleaned)
         if settings.one_shot_llm and settings.translator == "nllb":
             settings = settings.model_copy(update={"translator": "llm"})

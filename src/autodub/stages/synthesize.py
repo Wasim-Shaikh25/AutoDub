@@ -10,15 +10,18 @@ from pathlib import Path
 import numpy as np
 
 from autodub.asr.hallucination import looks_like_source_language
+from autodub.audio.envelope import transfer_line_envelope
 from autodub.audio.ffmpeg import probe_duration
-from autodub.audio.intensity import dialogue_target_db, match_intensity
+from autodub.audio.intensity import active_speech_rms, dialogue_target_db, match_intensity
 from autodub.audio.io import duration_seconds, load_wav, save_wav, to_mono
+from autodub.audio.prosody import extract_line_prosody, map_prosody_to_tts_params
 from autodub.audio.stretch import time_stretch_to_duration
 from autodub.config import Settings
 from autodub.device import resolve_device
-from autodub.emotion import blend_emotion_intensity, intensity_from_waveform
+from autodub.emotion import EmotionTag, blend_emotion_intensity, intensity_from_waveform
 from autodub.gpu import auto_tts_workers, resolve_worker_count
 from autodub.models import DialogueSegment
+from autodub.tts.beats import synthesize_with_pauses
 from autodub.retry import retry_call, retry_settings
 from autodub.stages.speakers import line_emotion_ref, load_refs
 from autodub.stages.translate import load_translated
@@ -102,6 +105,7 @@ def run_synthesize(
                 continue
         originals_text = text
         _boost_emotion_from_line(work_dir, seg)
+        prosody = _apply_acoustic_prosody(work_dir, seg, settings)
         if not seg.original_translated:
             seg.original_translated = text
         budget = target_word_budget(seg.duration, settings.words_per_second)
@@ -113,19 +117,24 @@ def run_synthesize(
             budget,
             seg.original_db,
         )
-        speaker_ref = _speaker_ref(work_dir, refs, seg)
-        use_emo_ref = settings.use_line_emotion_ref or settings.tts == "indextts2"
-        emotion_ref = line_emotion_ref(work_dir, seg.id) if use_emo_ref else None
+        speaker_ref, emotion_ref = _select_line_refs(work_dir, refs, seg, prosody, settings)
+        mapped = map_prosody_to_tts_params(
+            prosody,
+            seg.emotion,
+            seg.emotion_intensity,
+            base_exaggeration=settings.chatterbox_exaggeration,
+            base_cfg=settings.chatterbox_cfg,
+        )
         fingerprint = segment_fingerprint(
             text=text,
             speaker=seg.speaker,
-            emotion=seg.emotion,
-            emotion_intensity=seg.emotion_intensity,
+            emotion=str(mapped["emotion"]),
+            emotion_intensity=float(mapped["emotion_intensity"]),
             tts=settings.tts if settings.backend != "stub" else "stub",
             target_lang=settings.target_lang,
             sample_rate=settings.sample_rate,
-            exaggeration=settings.chatterbox_exaggeration,
-            cfg_weight=settings.chatterbox_cfg,
+            exaggeration=float(mapped["exaggeration"]),
+            cfg_weight=float(mapped["cfg_weight"]),
             speaker_ref=str(speaker_ref) if speaker_ref else "",
             emotion_ref=str(emotion_ref) if emotion_ref else "",
             sync_mode=settings.sync_mode,
@@ -140,6 +149,8 @@ def run_synthesize(
                 "emotion_ref": emotion_ref,
                 "fingerprint": fingerprint,
                 "raw_path": raw_dir / f"{seg.id}.wav",
+                "prosody": prosody,
+                "mapped": mapped,
             }
         )
 
@@ -320,6 +331,12 @@ def run_synthesize(
                 rewrite_count = chosen.attempt
                 raw_durations[seg.id] = float(item.get("raw_duration") or tts_dur)
                 attempts_log[seg.id] = list(item.get("attempt_rows") or [])
+                _resynthesize_paused_line(item, text, settings, tts_owned)
+                if item["raw_path"].exists():
+                    try:
+                        tts_dur = wav_duration(item["raw_path"])
+                    except Exception:
+                        pass
                 try:
                     save_cached_segment(
                         stage_dir,
@@ -390,6 +407,19 @@ def run_synthesize(
                 fit_path,
                 target_db=target_db,
             )
+            vocals_path = work_dir / "stage1" / "vocals.wav"
+            if settings.envelope_transfer and vocals_path.exists():
+                try:
+                    transfer_line_envelope(
+                        fit_path,
+                        vocals_path,
+                        float(seg.start),
+                        float(seg.end),
+                        fit_path,
+                    )
+                    matched_db = float(seg.target_db or matched_db)
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("Envelope transfer skipped for %s: %s", decision.segment_id, exc)
         except Exception as exc:  # noqa: BLE001 — keep the episode going with the raw take
             logger.warning("Fit/intensity failed for %s (%s); using raw TTS audio", decision.segment_id, exc)
             faults.append({"segment_id": decision.segment_id, "stage": 5, "error": str(exc), "fallback": "raw_tts"})
@@ -452,10 +482,10 @@ def _tts_job(item: dict, text: str, output: Path, settings: Settings, job_id: st
         "language": settings.target_lang,
         "speaker_ref": str(item["speaker_ref"]) if item.get("speaker_ref") else "",
         "emotion_ref": str(item["emotion_ref"]) if item.get("emotion_ref") else "",
-        "exaggeration": settings.chatterbox_exaggeration,
-        "cfg_weight": settings.chatterbox_cfg,
-        "emotion": item["seg"].emotion,
-        "emotion_intensity": item["seg"].emotion_intensity,
+        "exaggeration": float((item.get("mapped") or {}).get("exaggeration") or settings.chatterbox_exaggeration),
+        "cfg_weight": float((item.get("mapped") or {}).get("cfg_weight") or settings.chatterbox_cfg),
+        "emotion": str((item.get("mapped") or {}).get("emotion") or item["seg"].emotion),
+        "emotion_intensity": float((item.get("mapped") or {}).get("emotion_intensity") or item["seg"].emotion_intensity),
         "target_duration": item["seg"].duration,
     }
 
@@ -575,6 +605,124 @@ def _speaker_ref(work_dir: Path, refs: dict[str, str], seg: DialogueSegment) -> 
     if secondary.exists():
         return secondary
     return None
+
+
+def _apply_acoustic_prosody(work_dir: Path, seg: DialogueSegment, settings: Settings):
+    vocals = work_dir / "stage1" / "vocals.wav"
+    try:
+        features = extract_line_prosody(vocals, seg.start, seg.end, pause_s=settings.internal_pause_s)
+    except Exception:
+        from autodub.audio.prosody import ProsodyFeatures
+
+        return ProsodyFeatures(duration=seg.duration)
+    mapped = map_prosody_to_tts_params(
+        features,
+        seg.emotion,
+        seg.emotion_intensity,
+        base_exaggeration=settings.chatterbox_exaggeration,
+        base_cfg=settings.chatterbox_cfg,
+    )
+    tag = EmotionTag(str(mapped["emotion"]), float(mapped["emotion_intensity"])).clamped()
+    seg.emotion = tag.emotion
+    seg.emotion_intensity = tag.intensity
+    return features
+
+
+def _ref_is_clean(path: Path) -> bool:
+    try:
+        audio, sr = load_wav(path)
+        mono = to_mono(audio)
+        if duration_seconds(audio, sr) < 0.45:
+            return False
+        return active_speech_rms(mono, sr) >= 0.02
+    except Exception:
+        return False
+
+
+def _intensity_matched_line_ref(work_dir: Path, seg: DialogueSegment, features) -> Path | None:
+    lines_dir = work_dir / "stage3" / "lines"
+    if not lines_dir.exists():
+        return None
+    target = getattr(features, "intensity_class", "normal")
+    best = None
+    best_score = 1e9
+    for path in sorted(lines_dir.glob("*.wav")):
+        if not _ref_is_clean(path):
+            continue
+        try:
+            other = extract_line_prosody(path, 0.0, 1e9, pause_s=0.25)
+        except Exception:
+            continue
+        score = abs(other.intensity_mean - float(getattr(features, "intensity_mean", 0.0)))
+        if other.intensity_class == target:
+            score -= 0.05
+        if score < best_score:
+            best_score = score
+            best = path
+    return best
+
+
+def _select_line_refs(work_dir: Path, refs: dict[str, str], seg: DialogueSegment, features, settings: Settings):
+    speaker_ref = _speaker_ref(work_dir, refs, seg)
+    use_emo_ref = settings.use_line_emotion_ref or settings.tts == "indextts2"
+    emotion_ref = line_emotion_ref(work_dir, seg.id) if use_emo_ref else None
+    line_ref = line_emotion_ref(work_dir, seg.id)
+    if line_ref and _ref_is_clean(line_ref):
+        emotion_ref = line_ref
+        try:
+            if wav_duration(line_ref) >= 1.2:
+                speaker_ref = line_ref
+        except Exception:
+            pass
+    else:
+        matched = _intensity_matched_line_ref(work_dir, seg, features)
+        if matched is not None:
+            emotion_ref = matched
+            try:
+                if wav_duration(matched) >= 1.2:
+                    speaker_ref = matched
+            except Exception:
+                pass
+    return speaker_ref, emotion_ref
+
+
+def _resynthesize_paused_line(item: dict, text: str, settings: Settings, tts) -> None:
+    features = item.get("prosody")
+    pauses = list(getattr(features, "pauses", None) or [])
+    if len(pauses) < 1:
+        return
+    words = [w for w in (text or "").split() if w]
+    if len(words) < 2:
+        return
+    owned = tts
+    close = False
+    if owned is None:
+        owned = build_tts(settings)
+        close = True
+    try:
+        mapped = item.get("mapped") or {}
+        synthesize_with_pauses(
+            owned,
+            text,
+            item["raw_path"],
+            pauses=pauses,
+            line_duration=float(item["seg"].duration),
+            language=settings.target_lang,
+            speaker_ref=item.get("speaker_ref"),
+            exaggeration=float(mapped.get("exaggeration") or settings.chatterbox_exaggeration),
+            cfg_weight=mapped.get("cfg_weight"),
+            emotion=str(mapped.get("emotion") or item["seg"].emotion),
+            emotion_intensity=float(mapped.get("emotion_intensity") or item["seg"].emotion_intensity),
+            emotion_ref=item.get("emotion_ref"),
+            target_duration=item["seg"].duration,
+            sample_rate=settings.sample_rate,
+        )
+        item["tts_dur"] = wav_duration(item["raw_path"])
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Pause-aligned resynthesis skipped for %s: %s", item["seg"].id, exc)
+    finally:
+        if close:
+            owned.unload()
 
 
 def load_fitted(work_dir: Path) -> list[dict]:

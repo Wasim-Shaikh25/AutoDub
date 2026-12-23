@@ -101,25 +101,38 @@ class ChatterboxTTSBackend(TTSBackend):
             params = set(inspect.signature(generate).parameters)
         except (TypeError, ValueError):
             params = set()
-        for attempt in range(CHATTERBOX_RETRY_ATTEMPTS):
-            call_kwargs = dict(kwargs)
-            if attempt:
-                _perturb_generation(attempt)
-                if "temperature" in params:
-                    call_kwargs["temperature"] = 0.8 + 0.05 * attempt
-            try:
-                if getattr(self, "_multilingual", False):
-                    return generate(text, language_id=_chatterbox_lang(language), **call_kwargs)
-                return generate(text, **call_kwargs)
-            except (IndexError, RuntimeError) as exc:
-                last = exc
-                logger.warning(
-                    "Chatterbox generate failed (attempt %s/%s): %s",
-                    attempt + 1,
-                    CHATTERBOX_RETRY_ATTEMPTS,
-                    exc,
-                )
-                clear_cuda_cache()
+        candidates = utterance_candidates(text)
+        for candidate in candidates:
+            for attempt in range(CHATTERBOX_RETRY_ATTEMPTS):
+                call_kwargs = dict(kwargs)
+                if attempt:
+                    _perturb_generation(attempt)
+                    if "temperature" in params:
+                        call_kwargs["temperature"] = 0.8 + 0.05 * attempt
+                try:
+                    if getattr(self, "_multilingual", False):
+                        wav = generate(candidate, language_id=_chatterbox_lang(language), **call_kwargs)
+                    else:
+                        wav = generate(candidate, **call_kwargs)
+                    if candidate != (text or "").strip():
+                        logger.info("Chatterbox short-text fallback succeeded with %r", candidate)
+                    return wav
+                except (IndexError, RuntimeError, ValueError) as exc:
+                    last = exc
+                    logger.warning(
+                        "Chatterbox generate failed for %r (attempt %s/%s): %s",
+                        candidate,
+                        attempt + 1,
+                        CHATTERBOX_RETRY_ATTEMPTS,
+                        exc,
+                    )
+                    clear_cuda_cache()
+                    # One-word lines crash with an empty reduction dim; skip remaining
+                    # identical retries and try a safer phrasing immediately.
+                    if is_short_utterance(text) and _is_empty_reduction_error(exc):
+                        break
+            if not is_short_utterance(text):
+                break
         assert last is not None
         raise last
 
@@ -145,6 +158,45 @@ def _perturb_generation(attempt: int) -> None:
         random.seed(seed)
     except Exception:
         pass
+
+
+def is_short_utterance(text: str) -> bool:
+    tokens = [tok for tok in (text or "").replace("…", " ").split() if tok.strip(".,!?;:\"'")]
+    cleaned = (text or "").strip()
+    return len(tokens) <= 1 or len(cleaned) <= 8
+
+
+def utterance_candidates(text: str) -> list[str]:
+    """Original text plus safer phrasings for 1-word Chatterbox crashes."""
+    original = (text or "").strip() or "..."
+    candidates = [original]
+    if not is_short_utterance(original):
+        return candidates
+    stem = original.rstrip(".!?…,;: ")
+    if not stem:
+        stem = original
+    extras = [
+        f"{stem}!",
+        f"{stem}?!",
+        f"{stem}?",
+        f"{stem}...",
+        f"{stem}.",
+        f"{stem}, {stem}.",
+        f"Well, {stem}.",
+        f"{stem} now.",
+    ]
+    seen = {original.lower()}
+    for item in extras:
+        key = item.lower()
+        if key not in seen:
+            candidates.append(item)
+            seen.add(key)
+    return candidates
+
+
+def _is_empty_reduction_error(exc: BaseException) -> bool:
+    text = str(exc).lower()
+    return "non-zero size" in text or "reduction dim" in text or "expected reduction" in text
 
 
 def _chatterbox_lang(language: str) -> str:

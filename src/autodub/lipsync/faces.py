@@ -221,6 +221,23 @@ def select_speaking_face(
     return synced[0][2]
 
 
+_CASCADE = None
+
+
+def _haar_cascade():
+    global _CASCADE
+    if _CASCADE is not None:
+        return _CASCADE
+    try:
+        import cv2
+    except Exception:
+        return None
+    cascade_path = Path(cv2.data.haarcascades) / "haarcascade_frontalface_default.xml"
+    cascade = cv2.CascadeClassifier(str(cascade_path))
+    _CASCADE = None if cascade.empty() else cascade
+    return _CASCADE
+
+
 def detect_faces_bgr(frame: np.ndarray, min_face_px: int = 80) -> list[FaceBox]:
     """Detect near-frontal faces. Uses OpenCV Haar when available."""
     try:
@@ -228,9 +245,8 @@ def detect_faces_bgr(frame: np.ndarray, min_face_px: int = 80) -> list[FaceBox]:
     except Exception:
         return []
     gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY) if frame.ndim == 3 else frame
-    cascade_path = Path(cv2.data.haarcascades) / "haarcascade_frontalface_default.xml"
-    cascade = cv2.CascadeClassifier(str(cascade_path))
-    if cascade.empty():
+    cascade = _haar_cascade()
+    if cascade is None:
         return []
     found = cascade.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=5, minSize=(min_face_px, min_face_px))
     faces: list[FaceBox] = []
@@ -278,6 +294,52 @@ def associate_tracks(frames_faces: list[list[FaceBox]], iou_thresh: float = 0.3)
     return tracks
 
 
+def _cuda_available() -> bool:
+    try:
+        import cv2
+
+        return bool(getattr(cv2, "cuda", None) and cv2.cuda.getCudaEnabledDeviceCount() > 0)
+    except Exception:
+        return False
+
+
+def _downscale_frame(frame: np.ndarray, max_width: int, use_gpu: bool) -> tuple[np.ndarray, float]:
+    h, w = frame.shape[:2]
+    if max_width <= 0 or w <= max_width:
+        return frame, 1.0
+    scale = max_width / float(w)
+    new_w = max(1, int(round(w * scale)))
+    new_h = max(1, int(round(h * scale)))
+    try:
+        import cv2
+    except Exception:
+        return frame, 1.0
+    if use_gpu and _cuda_available():
+        try:
+            gpu = cv2.cuda_GpuMat()
+            gpu.upload(frame)
+            resized = cv2.cuda.resize(gpu, (new_w, new_h))
+            return resized.download(), scale
+        except Exception:
+            pass
+    return cv2.resize(frame, (new_w, new_h), interpolation=cv2.INTER_AREA), scale
+
+
+def _scale_box(face: FaceBox, scale: float) -> FaceBox:
+    if scale == 1.0 or scale <= 0:
+        return face
+    inv = 1.0 / scale
+    return FaceBox(
+        int(round(face.x * inv)),
+        int(round(face.y * inv)),
+        int(round(face.w * inv)),
+        int(round(face.h * inv)),
+        frontal=face.frontal,
+        mouth_motion=face.mouth_motion,
+        track_id=face.track_id,
+    )
+
+
 def analyze_window_faces(
     video_path: Path,
     start: float,
@@ -288,6 +350,9 @@ def analyze_window_faces(
     stub_faces: list[FaceTrack] | None = None,
     vocals_wav: Path | None = None,
     min_av_sync: float = 0.25,
+    sample_fps: float = 5.0,
+    max_width: int = 480,
+    use_gpu: bool = True,
 ) -> tuple[FaceBox | None, list[FaceTrack]]:
     if stub_faces is not None:
         n = max((len(t.mouth_series) for t in stub_faces), default=0)
@@ -297,21 +362,36 @@ def analyze_window_faces(
         import cv2
     except Exception:
         return None, []
+    # Each call owns its capture so parallel window workers never share decoder state.
     cap = cv2.VideoCapture(str(video_path))
     if not cap.isOpened():
         return None, []
     start_f = int(round(start * fps))
     end_f = max(start_f + 1, int(round(end * fps)))
+    stride = 1
+    if sample_fps and fps > 0:
+        stride = max(1, int(round(float(fps) / float(sample_fps))))
     frames_faces: list[list[FaceBox]] = []
     mouth_by_index: list[list[float]] = []
-    for frame_idx in range(start_f, end_f):
-        cap.set(cv2.CAP_PROP_POS_FRAMES, frame_idx)
+    cap.set(cv2.CAP_PROP_POS_FRAMES, start_f)
+    frame_idx = start_f
+    scale = 1.0
+    scaled_min_face = min_face_px
+    while frame_idx < end_f:
         ok, frame = cap.read()
         if not ok:
             break
-        faces = detect_faces_bgr(frame, min_face_px=min_face_px)
+        if (frame_idx - start_f) % stride != 0:
+            frame_idx += 1
+            continue
+        small, scale = _downscale_frame(frame, max_width=max_width, use_gpu=use_gpu)
+        scaled_min_face = max(16, int(round(min_face_px * scale)))
+        faces_small = detect_faces_bgr(small, min_face_px=scaled_min_face)
+        energies = [mouth_region_energy(small, f) for f in faces_small]
+        faces = [_scale_box(f, scale) for f in faces_small]
         frames_faces.append(faces)
-        mouth_by_index.append([mouth_region_energy(frame, f) for f in faces])
+        mouth_by_index.append(energies)
+        frame_idx += 1
     cap.release()
     tracks = associate_tracks(frames_faces)
     # Rebuild mouth series per track from associated boxes.
@@ -325,10 +405,72 @@ def analyze_window_faces(
         track.mouth_series = series
         if track.boxes:
             track.boxes[-1].mouth_motion = mouth_motion_variance(series)
+            # Keep the median box in original-frame pixels for MuseTalk.
+            median = track.median_box
+            if median is not None:
+                track.boxes[-1] = median
     env = None
     if vocals_wav is not None:
         env = vocal_envelope_for_window(vocals_wav, start, end, len(frames_faces))
-    return (
-        select_speaking_face(tracks, min_face_px=min_face_px, vocal_envelope=env, min_av_sync=min_av_sync),
-        tracks,
-    )
+    speaking = select_speaking_face(tracks, min_face_px=min_face_px, vocal_envelope=env, min_av_sync=min_av_sync)
+    return speaking, tracks
+
+
+def analyze_windows_parallel(
+    video_path: Path,
+    windows: list[tuple[float, float]],
+    fps: float,
+    *,
+    min_face_px: int = 80,
+    vocals_wav: Path | None = None,
+    min_av_sync: float = 0.25,
+    sample_fps: float = 5.0,
+    max_width: int = 480,
+    workers: int = 4,
+    use_gpu: bool = True,
+) -> list[tuple[FaceBox | None, list[FaceTrack]]]:
+    """Gate many windows concurrently. Each worker opens an isolated VideoCapture."""
+    if not windows:
+        return []
+    workers = max(1, int(workers))
+    if workers == 1 or len(windows) == 1:
+        return [
+            analyze_window_faces(
+                video_path,
+                start,
+                end,
+                fps,
+                min_face_px=min_face_px,
+                vocals_wav=vocals_wav,
+                min_av_sync=min_av_sync,
+                sample_fps=sample_fps,
+                max_width=max_width,
+                use_gpu=use_gpu,
+            )
+            for start, end in windows
+        ]
+
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+
+    results: list[tuple[FaceBox | None, list[FaceTrack]] | None] = [None] * len(windows)
+
+    def _run(index: int, start: float, end: float):
+        return index, analyze_window_faces(
+            video_path,
+            start,
+            end,
+            fps,
+            min_face_px=min_face_px,
+            vocals_wav=vocals_wav,
+            min_av_sync=min_av_sync,
+            sample_fps=sample_fps,
+            max_width=max_width,
+            use_gpu=use_gpu,
+        )
+
+    with ThreadPoolExecutor(max_workers=min(workers, len(windows))) as pool:
+        futures = [pool.submit(_run, i, start, end) for i, (start, end) in enumerate(windows)]
+        for fut in as_completed(futures):
+            index, payload = fut.result()
+            results[index] = payload
+    return [item if item is not None else (None, []) for item in results]
