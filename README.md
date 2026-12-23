@@ -18,7 +18,7 @@ Seven checkpointed stages:
 6. **Assemble** — residual source-language vocal bleed is stripped from `bgm.wav` across every detected speech window (vocal-band subtraction against `vocals.wav` plus a deep 150–4000 Hz duck). Original vocals are muted on those same windows. Then the 3-layer mix: cleaned BGM + Layer 3 ambient vocal bed + Layer 2 English at original quiet intensity + Layer 1 English at original foreground intensity. Dialogue intensity uses **active-speech RMS** (silence padding is ignored). Foreground lines are floored and lifted above the local accompaniment with sidechain ducking so they cannot be crushed under the music; background speech stays softer but audible. A cinema blend pass matches spectral brightness to the original dialogue stem, adds light scene reverb, and fades segment edges so voices sit in the room instead of sounding like a dry studio paste. Integrated loudness is matched to the source clip.
 7. **Lip-sync** — off by default. Stage 6 already muxes dubbed audio onto the original picture with `-c:v copy`; Stage 7 then attaches adaptive soft subtitles and skips MuseTalk. Pass `--lip-sync` to run VRAM-sized MuseTalk workers (`--lipsync-workers auto`). Face gating downscales frames, samples ~5 fps, and analyses windows in parallel so 100+ windows finish in minutes rather than decoding every 1080p frame on one CPU thread. Each MuseTalk worker loads the model once and processes its assigned windows. Only Layer 1 windows with a clear near-frontal speaking face (`min_face_px=80`) are processed. Per-window MuseTalk failures fall back to the original frames (`gate: lipsync_failed`) without aborting the stage. Untouched gaps are stream-copied on keyframe boundaries; only lip-synced windows are re-encoded (`h264_nvenc` when available). Drive audio is the clean `dubbed_fg_vocals.wav` stem. FPS and line timestamps stay locked to the source, including 23.976 / 29.97.
 
-Outputs per episode: dubbed `.mp4`/`.mkv`, original + dubbed `.srt`, `sync_report.json`, `dubbed_fg_vocals.wav`, and `lipsync_report.json`.
+Outputs per episode: dubbed `.mp4`/`.mkv`, original + dubbed `.srt`, `sync_report.json`, `dubbed_fg_vocals.wav`, and `lipsync_report.json`. Pass `--audio-only` to skip Stage 6 video mux and Stage 7 lip-sync and write only `<stem>.dubbed.m4a`, `<stem>.dubbed.wav`, `<stem>.dubbed.srt`, and `<stem>.sync_report.json`.
 
 ### Sync modes
 
@@ -75,6 +75,11 @@ autodub dub episode.mp4 --one-shot-llm --llm-model Qwen/Qwen2.5-7B-Instruct --li
 # Audio-only / CPU debug
 autodub dub episode.mp4 --backend stub --tts stub --translator stub --output ./outputs/demo
 
+# Dubbed audio only: skip video mux and lip-sync, even if --lip-sync is also passed
+autodub dub episode.mp4 --audio-only --output ./outputs/ep01_audio
+autodub dub episode.mp4 --audio-only --chunks --chunk-seconds 300 --output ./ep01_chunks
+autodub merge-chunks ./ep01_chunks --stem episode --audio-only
+
 # 12-episode season
 autodub batch ./season --out ./season_dubbed --sync-mode natural --translator nllb --auto-stop-pod
 
@@ -92,7 +97,7 @@ autodub merge-chunks ./ep01_chunks --stem episode
 autodub serve --host 0.0.0.0 --port 7860
 ```
 
-Open `http://127.0.0.1:7860`. The UI shows the job queue, stage progress, a dialogue timing audit (layer, rewrite text, dB, speed), subtitle mode, in-browser preview, and downloads. Pass `--no-subtitles` to force Whisper-only ASR.
+Open `http://127.0.0.1:7860`. The UI shows the job queue, stage progress, a dialogue timing audit (layer, rewrite text, dB, speed), subtitle mode, in-browser preview, and downloads. Pass `--no-subtitles` to force Whisper-only ASR. The **Audio only** checkbox skips video mux and lip-sync and returns the dubbed audio file for playback and download.
 
 ## GPU memory
 

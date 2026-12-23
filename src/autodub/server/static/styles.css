@@ -96,7 +96,8 @@ th, td { text-align: left; padding: 8px; border-bottom: 1px solid var(--line); }
 .badge.clamped { background: #3b1d1d; color: var(--bad); }
 
 .preview { display: grid; grid-template-columns: 2fr 1fr; gap: 12px; margin-top: 14px; }
-video { width: 100%; background: #000; border-radius: 12px; }
+video, audio { width: 100%; background: #000; border-radius: 12px; }
+label.check.disabled, label:has(select:disabled), label:has(input:disabled), select:disabled, input:disabled { opacity: 0.5; }
 .downloads { display: grid; gap: 8px; align-content: start; }
 .downloads a {
   color: var(--text); text-decoration: none; background: var(--chip); padding: 10px 12px; border-radius: 10px;

@@ -141,6 +141,25 @@ def apply_loudnorm(src: Path, dst: Path, lufs: float = -23.0) -> Path:
     return dst
 
 
+def encode_audio(src: Path, dst: Path, *, bitrate: str = "256k") -> Path:
+    """Encode a mixed WAV stem to high-quality AAC in an `.m4a` container."""
+    dst = Path(dst)
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    run_ffmpeg(
+        [
+            "-i",
+            str(src),
+            "-vn",
+            "-c:a",
+            "aac",
+            "-b:a",
+            bitrate,
+            str(dst),
+        ]
+    )
+    return dst
+
+
 def mux_video(video: Path, audio: Path, output: Path, subtitle: Path | None = None) -> Path:
     """Mux dubbed audio with the original video stream (copy, no re-encode)."""
     output.parent.mkdir(parents=True, exist_ok=True)

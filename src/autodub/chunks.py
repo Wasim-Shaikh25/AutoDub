@@ -10,7 +10,7 @@ from pathlib import Path
 
 import numpy as np
 
-from autodub.audio.ffmpeg import extract_audio, probe_duration, run_ffmpeg
+from autodub.audio.ffmpeg import encode_audio, extract_audio, probe_duration, run_ffmpeg
 from autodub.audio.io import load_wav, save_wav, to_mono
 from autodub.config import Settings
 from autodub.pipeline import DubPipeline
@@ -216,13 +216,19 @@ def run_chunked_episode(
         summary["partial"] = True
         (output_dir / "chunk_summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
         return summary
-    merged = merge_chunks(output_dir, video.stem, duration=duration)
+    merged = merge_chunks(output_dir, video.stem, duration=duration, audio_only=bool(settings.audio_only))
     summary["merged"] = merged
     (output_dir / "chunk_summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
     return summary
 
 
-def merge_chunks(chunk_root: Path, stem: str, *, duration: float | None = None) -> dict[str, str]:
+def merge_chunks(
+    chunk_root: Path,
+    stem: str,
+    *,
+    duration: float | None = None,
+    audio_only: bool = False,
+) -> dict[str, str]:
     """Concatenate chunk videos, wavs, and SRTs with short audio crossfades."""
     chunk_root = Path(chunk_root)
     metas = []
@@ -235,22 +241,30 @@ def merge_chunks(chunk_root: Path, stem: str, *, duration: float | None = None) 
     videos = []
     wavs = []
     srt_parts = []
+    chunk_audio_only = True
     for meta in metas:
         out = meta.get("outputs") or {}
         video = Path(out.get("video") or "")
-        wav = Path(out.get("mixed_wav") or "")
+        wav = Path(out.get("mixed_wav") or out.get("dubbed_audio") or "")
         srt = Path(out.get("dubbed_srt") or "")
         if video.is_file():
             videos.append(video)
+            chunk_audio_only = False
         if wav.is_file():
             wavs.append((float(meta["start"]), wav))
+        elif Path(out.get("dubbed_audio") or "").is_file():
+            wavs.append((float(meta["start"]), Path(out["dubbed_audio"])))
         if srt.is_file():
             srt_parts.append((float(meta["start"]), srt))
+        if out.get("video"):
+            chunk_audio_only = False
 
+    audio_only = bool(audio_only or (chunk_audio_only and wavs and not videos))
     merged_video = chunk_root / f"{stem}.dubbed.mp4"
     merged_wav = chunk_root / f"{stem}.dubbed.wav"
+    merged_m4a = chunk_root / f"{stem}.dubbed.m4a"
     merged_srt = chunk_root / f"{stem}.dubbed.srt"
-    if videos:
+    if videos and not audio_only:
         listing = chunk_root / "merge_concat.txt"
         listing.write_text("".join(f"file '{p.resolve()}'\n" for p in videos), encoding="utf-8")
         try:
@@ -273,15 +287,30 @@ def merge_chunks(chunk_root: Path, stem: str, *, duration: float | None = None) 
                     str(merged_video),
                 ]
             )
+    elif audio_only:
+        logger.info("Audio-only merge: skipping video concat; writing dubbed audio only")
     if wavs:
         _merge_wavs_crossfade(wavs, merged_wav, duration=duration)
     if srt_parts:
         _merge_srts(srt_parts, merged_srt)
     outputs = {
-        "video": str(merged_video) if merged_video.exists() else "",
+        "video": str(merged_video) if merged_video.exists() and not audio_only else "",
         "mixed_wav": str(merged_wav) if merged_wav.exists() else "",
         "dubbed_srt": str(merged_srt) if merged_srt.exists() else "",
     }
+    if audio_only and merged_wav.exists():
+        try:
+            encode_audio(merged_wav, merged_m4a)
+            outputs["dubbed_audio"] = str(merged_m4a)
+            outputs["mixed_m4a"] = str(merged_m4a)
+        except Exception as exc:  # noqa: BLE001 — WAV remains a valid primary output
+            logger.warning("AAC encode skipped during audio-only merge (%s); using dubbed WAV", exc)
+            outputs["dubbed_audio"] = str(merged_wav)
+        outputs = {
+            "dubbed_audio": outputs.get("dubbed_audio") or outputs["mixed_wav"],
+            **{k: v for k, v in outputs.items() if k != "dubbed_audio"},
+        }
+        outputs["video"] = ""
     (chunk_root / "merge.json").write_text(json.dumps(outputs, indent=2), encoding="utf-8")
     return outputs
 

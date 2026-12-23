@@ -39,6 +39,7 @@ class Settings(BaseSettings):
     translator: TranslatorName = "nllb"
     lipsync: LipSyncName = "none"
     one_shot_llm: bool = False
+    audio_only: bool = False
 
     llm_base_url: str = ""
     llm_api_key: str = ""

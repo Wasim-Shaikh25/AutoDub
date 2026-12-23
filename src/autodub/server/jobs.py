@@ -116,6 +116,7 @@ class JobStore:
                     "cautious_stretch_max",
                     "use_line_emotion_ref",
                     "lipsync",
+                    "audio_only",
                     "preserve_bg_vocals",
                     "preserve_ambient_bed",
                     "fg_snr_db",

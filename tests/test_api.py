@@ -28,6 +28,9 @@ def test_web_ui_renders(tmp_data: Path):
     assert "One-shot LLM" in res.text
     assert "Qwen/Qwen2.5-7B-Instruct" in res.text
     assert "Enable lip-sync" in res.text
+    assert "Audio only" in res.text
+    assert "audio_only" in res.text
+    assert "audio-player" in res.text
     assert "Layer" in res.text
     assert "subtitle" in res.text.lower()
     css = client.get("/static/styles.css")
@@ -35,6 +38,9 @@ def test_web_ui_renders(tmp_data: Path):
     assert css.status_code == 200
     assert js.status_code == 200
     assert "sync_report" in js.text
+    assert "audio_only" in js.text
+    assert "syncAudioOnlyUi" in js.text
+    assert "download/audio" in js.text
 
 
 def test_health_and_browse(tmp_data: Path, synth_video: Path):

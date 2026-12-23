@@ -105,8 +105,12 @@ async function startJob(event) {
   data.set("cinema_blend", cinemaBlend && cinemaBlend.checked ? "true" : "false");
   const oneShot = document.querySelector('input[name="one_shot_llm"]');
   data.set("one_shot_llm", oneShot && oneShot.checked ? "true" : "false");
+  const audioOnly = document.querySelector('input[name="audio_only"]');
+  const audioOnlyOn = Boolean(audioOnly && audioOnly.checked);
+  data.set("audio_only", audioOnlyOn ? "true" : "false");
   const lipSync = document.querySelector('input[name="lip_sync"]');
-  data.set("lip_sync", lipSync && lipSync.checked ? "true" : "false");
+  data.set("lip_sync", !audioOnlyOn && lipSync && lipSync.checked ? "true" : "false");
+  if (audioOnlyOn) data.set("lipsync", "none");
   const emotionRef = document.querySelector('input[name="use_line_emotion_ref"]');
   data.set("use_line_emotion_ref", emotionRef && emotionRef.checked ? "true" : "false");
   const job = await api("/api/jobs", { method: "POST", body: data });
@@ -132,7 +136,11 @@ function renderJobs() {
     const el = document.createElement("article");
     el.className = "job";
     const pct = Math.round((job.progress || 0) * 100);
-    const chips = STAGE_LABELS.map((label, i) => {
+    const audioOnlyJob = Boolean(job.config && job.config.audio_only);
+    const labels = audioOnlyJob
+      ? ["Extract", "Transcribe", "Speakers", "Translate", "Synthesize", "Audio", "Lip-sync skipped"]
+      : STAGE_LABELS;
+    const chips = labels.map((label, i) => {
       const n = i + 1;
       const cls = job.stage > n || job.status === "completed" ? "done" : job.stage === n ? "active" : "";
       return `<span class="chip ${cls}">${n}. ${label}</span>`;
@@ -193,18 +201,65 @@ async function openJob(jobId) {
     `;
     tbody.appendChild(tr);
   }
-  $("player").src = `/api/jobs/${jobId}/download/video`;
-  $("downloads").innerHTML = `
-    <a href="/api/jobs/${jobId}/download/video">Download dubbed video</a>
-    <a href="/api/jobs/${jobId}/download/original_srt">Original SRT</a>
-    <a href="/api/jobs/${jobId}/download/dubbed_srt">Dubbed SRT</a>
-    <a href="/api/jobs/${jobId}/download/sync_report">sync_report.json</a>
-  `;
+  const audioOnly = Boolean((job.config && job.config.audio_only) || (job.outputs && (job.outputs.dubbed_audio || job.outputs.audio_only) && !job.outputs.video));
+  const player = $("player");
+  const audioPlayer = $("audio-player");
+  if (audioOnly) {
+    player.hidden = true;
+    player.removeAttribute("src");
+    audioPlayer.hidden = false;
+    audioPlayer.src = `/api/jobs/${jobId}/download/audio`;
+    $("downloads").innerHTML = `
+      <a href="/api/jobs/${jobId}/download/audio">Download dubbed audio</a>
+      <a href="/api/jobs/${jobId}/download/mixed_wav">Download dubbed WAV</a>
+      <a href="/api/jobs/${jobId}/download/original_srt">Original SRT</a>
+      <a href="/api/jobs/${jobId}/download/dubbed_srt">Dubbed SRT</a>
+      <a href="/api/jobs/${jobId}/download/sync_report">sync_report.json</a>
+    `;
+  } else {
+    audioPlayer.hidden = true;
+    audioPlayer.removeAttribute("src");
+    player.hidden = false;
+    player.src = `/api/jobs/${jobId}/download/video`;
+    $("downloads").innerHTML = `
+      <a href="/api/jobs/${jobId}/download/video">Download dubbed video</a>
+      <a href="/api/jobs/${jobId}/download/original_srt">Original SRT</a>
+      <a href="/api/jobs/${jobId}/download/dubbed_srt">Dubbed SRT</a>
+      <a href="/api/jobs/${jobId}/download/sync_report">sync_report.json</a>
+    `;
+  }
+}
+
+function syncAudioOnlyUi() {
+  const audioOnly = document.querySelector('input[name="audio_only"]');
+  const on = Boolean(audioOnly && audioOnly.checked);
+  const lipSelect = document.querySelector('select[name="lipsync"]');
+  const lipCheck = document.querySelector('input[name="lip_sync"]');
+  const minFace = document.querySelector('input[name="min_face_px"]');
+  const lipWorkers = document.querySelector('input[name="lipsync_workers"]');
+  [lipSelect, lipCheck, minFace, lipWorkers].forEach((el) => {
+    if (el) el.disabled = on;
+  });
+  if (on) {
+    if (lipCheck) lipCheck.checked = false;
+    if (lipSelect) lipSelect.value = "none";
+  }
+  const toggle = $("lip-sync-toggle");
+  if (toggle) toggle.classList.toggle("disabled", on);
+  const help = $("lipsync-help");
+  if (help) {
+    help.textContent = on
+      ? "Lip-sync is skipped while Audio only is on. The job writes the mixed dubbed audio track and does not mux or encode video."
+      : "Lip-sync is optional. Leave it off for a near-instant `-c:v copy` mux. Turn it on to run VRAM-sized MuseTalk workers and keyframe-aligned stitching.";
+  }
 }
 
 function init() {
   bindUpload();
   $("job-form").addEventListener("submit", startJob);
+  const audioOnly = document.querySelector('input[name="audio_only"]');
+  if (audioOnly) audioOnly.addEventListener("change", syncAudioOnlyUi);
+  syncAudioOnlyUi();
   refreshHealth();
   browse("");
   refreshJobs();

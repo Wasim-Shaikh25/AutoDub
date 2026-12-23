@@ -45,6 +45,7 @@ def test_dub_help_lists_core_flags():
         "--max-rewrite-attempts",
         "--one-shot-llm",
         "--lip-sync",
+        "--audio-only",
         "--llm-model",
         "--llm-base-url",
     )
