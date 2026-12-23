@@ -1,4 +1,4 @@
-"""Spawn-based Stage 5 TTS worker pool with per-GPU model copies and OOM fallback."""
+"""Spawn-based Stage 5 TTS worker pool with single-GPU model copies and OOM fallback."""
 
 from __future__ import annotations
 
@@ -11,7 +11,16 @@ from pathlib import Path
 from typing import Any
 
 from autodub.config import Settings
-from autodub.gpu import clear_cuda_cache, gpu_assignments, is_cuda_oom, probe_gpus
+from autodub.gpu import (
+    clear_cuda_cache,
+    gpu_assignments,
+    is_cuda_oom,
+    log_worker_plan,
+    plan_tts_workers,
+    primary_gpu,
+    probe_gpus,
+    step_down_workers,
+)
 from autodub.tts.base import TTSBackend
 from autodub.tts.factory import build_tts
 
@@ -119,7 +128,7 @@ def synthesize_jobs_parallel(
     """Synthesize jobs, preserving input order. Falls back to fewer workers on OOM."""
     if not jobs:
         return []
-    workers = max(1, int(workers))
+    workers = max(1, min(int(workers), len(jobs)))
     if tts is not None or workers <= 1 or len(jobs) == 1:
         owned = tts or build_tts(settings)
         try:
@@ -132,15 +141,32 @@ def synthesize_jobs_parallel(
     collected: dict[str, dict[str, Any]] = {}
     current_workers = min(workers, len(remaining))
     last_error = ""
+    gpus = probe_gpus() if (settings.device or "auto") != "cpu" else []
+    gpu = primary_gpu(gpus)
+    plan = plan_tts_workers(
+        gpus,
+        backend="stub" if settings.backend == "stub" else settings.tts,
+        device="cpu" if (settings.device or "auto") == "cpu" else "cuda",
+        pending=len(remaining),
+    )
+    log_worker_plan(plan, stage="Stage 5 TTS pool")
+    logger.info(
+        "Stage 5 TTS pool starting with %s workers on %s",
+        current_workers,
+        f"cuda:{gpu.index}" if gpu is not None else "cpu",
+    )
     while remaining and current_workers >= 1:
         try:
             batch = _run_pool(remaining, settings, current_workers)
         except Exception as exc:  # noqa: BLE001 — pool crash / OOM
             last_error = str(exc)
             logger.warning("TTS pool of %s workers failed (%s)", current_workers, exc)
+            _keep_finished_outputs(remaining, collected)
+            remaining = [job for job in remaining if str(job["id"]) not in collected]
             if current_workers == 1:
                 raise
-            current_workers = max(1, current_workers // 2)
+            current_workers = step_down_workers(current_workers)
+            logger.warning("Stepping TTS pool down to %s workers after pool failure", current_workers)
             clear_cuda_cache()
             continue
         failed: list[dict[str, Any]] = []
@@ -160,7 +186,7 @@ def synthesize_jobs_parallel(
             break
         remaining = failed
         if oom and current_workers > 1:
-            current_workers = max(1, current_workers // 2)
+            current_workers = step_down_workers(current_workers)
             logger.warning("TTS OOM; retrying %s leftover lines with %s workers", len(remaining), current_workers)
             clear_cuda_cache()
             continue
@@ -178,30 +204,32 @@ def synthesize_jobs_parallel(
     return ordered
 
 
+def _keep_finished_outputs(jobs: list[dict[str, Any]], collected: dict[str, dict[str, Any]]) -> None:
+    for job in jobs:
+        job_id = str(job.get("id"))
+        if job_id in collected:
+            continue
+        output = Path(job.get("output") or "")
+        if output.exists() and output.stat().st_size > 0:
+            collected[job_id] = {"id": job_id, "ok": True, "path": str(output), "oom": False}
+
+
 def _run_pool(jobs: list[dict[str, Any]], settings: Settings, workers: int) -> list[dict[str, Any]]:
     payload = settings_payload(settings)
     gpus = probe_gpus() if (settings.device or "auto") != "cpu" else []
     assignments = gpu_assignments(workers, gpus)
+    gpu = assignments[0]
     ctx = mp.get_context("spawn")
     results: list[dict[str, Any]] = []
-    # One process per worker so each copy of the model stays pinned to a GPU.
-    # Jobs are striped across workers; each worker is a single-process pool
-    # only when GPU assignment differs. A shared pool is fine when every
-    # worker sees the same visible devices, so we pin via initializer groups.
-    groups: dict[int | None, list[dict[str, Any]]] = {}
-    for i, job in enumerate(jobs):
-        gpu = assignments[i % len(assignments)]
-        groups.setdefault(gpu, []).append(job)
-
-    for gpu, group in groups.items():
-        group_workers = max(1, min(workers, len(group), assignments.count(gpu) or 1))
-        with ProcessPoolExecutor(
-            max_workers=group_workers,
-            mp_context=ctx,
-            initializer=_init_tts_worker,
-            initargs=(payload, gpu),
-        ) as pool:
-            futures = {pool.submit(_run_tts_job, job): job["id"] for job in group}
-            for fut in as_completed(futures):
-                results.append(fut.result())
+    group_workers = max(1, min(workers, len(jobs)))
+    logger.info("Stage 5 TTS spawning %s worker(s) on %s", group_workers, f"cuda:{gpu}" if gpu is not None else "cpu")
+    with ProcessPoolExecutor(
+        max_workers=group_workers,
+        mp_context=ctx,
+        initializer=_init_tts_worker,
+        initargs=(payload, gpu),
+    ) as pool:
+        futures = {pool.submit(_run_tts_job, job): job["id"] for job in jobs}
+        for fut in as_completed(futures):
+            results.append(fut.result())
     return results

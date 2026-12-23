@@ -10,7 +10,15 @@ from pathlib import Path
 from typing import Any
 
 from autodub.config import Settings
-from autodub.gpu import clear_cuda_cache, gpu_assignments, is_cuda_oom, probe_gpus
+from autodub.gpu import (
+    clear_cuda_cache,
+    gpu_assignments,
+    is_cuda_oom,
+    log_worker_plan,
+    plan_lipsync_workers,
+    probe_gpus,
+    step_down_workers,
+)
 from autodub.lipsync.base import LipSyncBackend, LipSyncJob
 from autodub.lipsync.factory import build_lipsync
 
@@ -112,6 +120,14 @@ def sync_windows_parallel(
     last_error = ""
     pending_idx = list(range(len(jobs)))
     collected: dict[int, Path | Exception] = {}
+    gpus = probe_gpus() if (settings.device or "auto") != "cpu" else []
+    plan = plan_lipsync_workers(
+        gpus,
+        backend="stub" if settings.backend == "stub" else (settings.lipsync or "musetalk"),
+        device="cpu" if (settings.device or "auto") == "cpu" else "cuda",
+        pending=len(jobs),
+    )
+    log_worker_plan(plan, stage="Stage 7 lip-sync pool")
     while pending_idx and current >= 1:
         try:
             batch = _run_lipsync_pool([jobs[i] for i in pending_idx], settings, current)
@@ -123,7 +139,8 @@ def sync_windows_parallel(
                     collected[i] = exc
                 pending_idx = []
                 break
-            current = max(1, current // 2)
+            current = step_down_workers(current)
+            logger.warning("Stepping lip-sync pool down to %s workers after pool failure", current)
             clear_cuda_cache()
             continue
         failed: list[int] = []
@@ -141,7 +158,7 @@ def sync_windows_parallel(
             break
         pending_idx = failed
         if current > 1 and (oom or failed):
-            current = max(1, current // 2 if oom else 1)
+            current = step_down_workers(current) if oom else 1
             logger.warning("Retrying %s lip-sync windows with %s workers", len(pending_idx), current)
             clear_cuda_cache()
             continue

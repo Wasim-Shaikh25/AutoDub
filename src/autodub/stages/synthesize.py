@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import shutil
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -19,7 +21,8 @@ from autodub.audio.stretch import time_stretch_to_duration
 from autodub.config import Settings
 from autodub.device import resolve_device
 from autodub.emotion import EmotionTag, blend_emotion_intensity, intensity_from_waveform
-from autodub.gpu import auto_tts_workers, resolve_worker_count
+from autodub.gpu import clamp_worker_count, log_worker_plan, plan_tts_workers, resolve_worker_count
+from autodub.vram import release_cuda_memory
 from autodub.models import DialogueSegment
 from autodub.tts.beats import synthesize_with_pauses
 from autodub.retry import retry_call, retry_settings
@@ -60,15 +63,23 @@ def sync_config_from_settings(settings: Settings) -> SyncConfig:
     )
 
 
-def resolve_tts_workers(settings: Settings) -> int:
+def resolve_tts_workers(settings: Settings, pending: int | None = None) -> int:
     device = resolve_device(settings.device)
     backend = "stub" if settings.backend == "stub" else settings.tts
-    auto = auto_tts_workers(
+    plan = plan_tts_workers(
         backend=backend,
         device=device,
         chunk_workers=settings.chunk_workers,
+        pending=pending,
     )
-    return resolve_worker_count(settings.tts_workers, auto)
+    log_worker_plan(plan, stage="Stage 5 TTS")
+    auto = plan.clamped
+    requested = resolve_worker_count(settings.tts_workers, auto)
+    if str(settings.tts_workers).strip().lower() in {"", "auto"}:
+        return clamp_worker_count(requested, pending=pending)
+    if pending is not None:
+        return max(1, min(requested, int(pending)))
+    return requested
 
 
 def run_synthesize(
@@ -91,68 +102,9 @@ def run_synthesize(
     if media_duration is None:
         media_duration = probe_duration(work_dir / "stage1" / "audio.wav")
 
-    workers = resolve_tts_workers(settings)
-    logger.info("Stage 5 TTS workers=%s (requested %s)", workers, settings.tts_workers)
+    release_cuda_memory("before Stage 5 TTS workers")
 
-    prepared: list[dict] = []
-    faults: list[dict] = []
-    for seg in segments:
-        text = (seg.translated or "").strip()
-        if not text or looks_like_source_language(text, settings.source_lang, settings.target_lang):
-            text = (seg.translated or seg.text or "").strip()
-            if looks_like_source_language(text, settings.source_lang, settings.target_lang):
-                logger.warning("Skipping untranslated source-language line %s: %s", seg.id, text)
-                continue
-        originals_text = text
-        _boost_emotion_from_line(work_dir, seg)
-        prosody = _apply_acoustic_prosody(work_dir, seg, settings)
-        if not seg.original_translated:
-            seg.original_translated = text
-        budget = target_word_budget(seg.duration, settings.words_per_second)
-        logger.info(
-            "Line %s layer=%s window=%.2fs budget~%s words original_db=%.1f",
-            seg.id,
-            seg.layer,
-            seg.duration,
-            budget,
-            seg.original_db,
-        )
-        speaker_ref, emotion_ref = _select_line_refs(work_dir, refs, seg, prosody, settings)
-        mapped = map_prosody_to_tts_params(
-            prosody,
-            seg.emotion,
-            seg.emotion_intensity,
-            base_exaggeration=settings.chatterbox_exaggeration,
-            base_cfg=settings.chatterbox_cfg,
-        )
-        fingerprint = segment_fingerprint(
-            text=text,
-            speaker=seg.speaker,
-            emotion=str(mapped["emotion"]),
-            emotion_intensity=float(mapped["emotion_intensity"]),
-            tts=settings.tts if settings.backend != "stub" else "stub",
-            target_lang=settings.target_lang,
-            sample_rate=settings.sample_rate,
-            exaggeration=float(mapped["exaggeration"]),
-            cfg_weight=float(mapped["cfg_weight"]),
-            speaker_ref=str(speaker_ref) if speaker_ref else "",
-            emotion_ref=str(emotion_ref) if emotion_ref else "",
-            sync_mode=settings.sync_mode,
-            max_rewrite_attempts=settings.max_rewrite_attempts,
-        )
-        prepared.append(
-            {
-                "seg": seg,
-                "text": text,
-                "original": originals_text,
-                "speaker_ref": speaker_ref,
-                "emotion_ref": emotion_ref,
-                "fingerprint": fingerprint,
-                "raw_path": raw_dir / f"{seg.id}.wav",
-                "prosody": prosody,
-                "mapped": mapped,
-            }
-        )
+    prepared, faults = prepare_stage5_lines(work_dir, segments, refs, settings, raw_dir)
 
     clips_for_slack = [
         TimedClip(item["seg"].id, item["seg"].speaker, item["seg"].start, item["seg"].end, item["seg"].duration, 0, item["seg"].layer)
@@ -177,11 +129,17 @@ def run_synthesize(
             continue
         pending_jobs.append(_tts_job(item, item["text"], item["raw_path"], settings))
 
+    workers = resolve_tts_workers(settings, pending=max(1, len(pending_jobs) or 1))
+    if pending_jobs:
+        workers = min(workers, len(pending_jobs))
+    logger.info("Stage 5 TTS workers=%s (requested %s, pending %s)", workers, settings.tts_workers, len(pending_jobs))
+
     tts_owned = tts
     try:
         if pending_jobs:
             try:
                 synthesize_jobs_parallel(pending_jobs, settings, workers=workers, tts=tts_owned)
+                _cache_finished_raw_lines(stage_dir, prepared, cached_ids)
             except Exception as exc:  # noqa: BLE001 — isolate leftover lines below
                 logger.warning("Stage 5 TTS pool failed (%s); retrying remaining lines one by one", exc)
                 _synthesize_remaining_serial(pending_jobs, settings, tts_owned)
@@ -472,6 +430,126 @@ def run_synthesize(
         encoding="utf-8",
     )
     return report
+
+
+def prepare_stage5_lines(
+    work_dir: Path,
+    segments: list[DialogueSegment],
+    refs: dict,
+    settings: Settings,
+    raw_dir: Path,
+) -> tuple[list[dict], list[dict]]:
+    """Extract prosody / speaker refs for every dubbed line, in parallel on CPU."""
+    faults: list[dict] = []
+    if not segments:
+        return [], faults
+    workers = max(1, min(len(segments), int(os.cpu_count() or 1)))
+    logger.info("Stage 5 preparing %s lines with %s CPU threads", len(segments), workers)
+
+    def _one(seg: DialogueSegment) -> dict | None:
+        return _prepare_stage5_line(work_dir, seg, refs, settings, raw_dir)
+
+    prepared: list[dict] = []
+    if workers == 1 or len(segments) == 1:
+        rows = [_one(seg) for seg in segments]
+    else:
+        with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="stage5-prep") as pool:
+            rows = list(pool.map(_one, segments))
+    for row in rows:
+        if row is not None:
+            prepared.append(row)
+    return prepared, faults
+
+
+def _prepare_stage5_line(
+    work_dir: Path,
+    seg: DialogueSegment,
+    refs: dict,
+    settings: Settings,
+    raw_dir: Path,
+) -> dict | None:
+    text = (seg.translated or "").strip()
+    if not text or looks_like_source_language(text, settings.source_lang, settings.target_lang):
+        text = (seg.translated or seg.text or "").strip()
+        if looks_like_source_language(text, settings.source_lang, settings.target_lang):
+            logger.warning("Skipping untranslated source-language line %s: %s", seg.id, text)
+            return None
+    originals_text = text
+    _boost_emotion_from_line(work_dir, seg)
+    prosody = _apply_acoustic_prosody(work_dir, seg, settings)
+    if not seg.original_translated:
+        seg.original_translated = text
+    budget = target_word_budget(seg.duration, settings.words_per_second)
+    logger.info(
+        "Line %s layer=%s window=%.2fs budget~%s words original_db=%.1f",
+        seg.id,
+        seg.layer,
+        seg.duration,
+        budget,
+        seg.original_db,
+    )
+    speaker_ref, emotion_ref = _select_line_refs(work_dir, refs, seg, prosody, settings)
+    mapped = map_prosody_to_tts_params(
+        prosody,
+        seg.emotion,
+        seg.emotion_intensity,
+        base_exaggeration=settings.chatterbox_exaggeration,
+        base_cfg=settings.chatterbox_cfg,
+    )
+    fingerprint = segment_fingerprint(
+        text=text,
+        speaker=seg.speaker,
+        emotion=str(mapped["emotion"]),
+        emotion_intensity=float(mapped["emotion_intensity"]),
+        tts=settings.tts if settings.backend != "stub" else "stub",
+        target_lang=settings.target_lang,
+        sample_rate=settings.sample_rate,
+        exaggeration=float(mapped["exaggeration"]),
+        cfg_weight=float(mapped["cfg_weight"]),
+        speaker_ref=str(speaker_ref) if speaker_ref else "",
+        emotion_ref=str(emotion_ref) if emotion_ref else "",
+        sync_mode=settings.sync_mode,
+        max_rewrite_attempts=settings.max_rewrite_attempts,
+    )
+    return {
+        "seg": seg,
+        "text": text,
+        "original": originals_text,
+        "speaker_ref": speaker_ref,
+        "emotion_ref": emotion_ref,
+        "fingerprint": fingerprint,
+        "raw_path": raw_dir / f"{seg.id}.wav",
+        "prosody": prosody,
+        "mapped": mapped,
+    }
+
+
+def _cache_finished_raw_lines(stage_dir: Path, prepared: list[dict], cached_ids: set[str]) -> None:
+    """Persist completed per-line WAVs immediately so an OOM retry never drops finished work."""
+    for item in prepared:
+        seg_id = item["seg"].id
+        if seg_id in cached_ids:
+            continue
+        raw_path = Path(item["raw_path"])
+        if not raw_path.exists() or raw_path.stat().st_size <= 0:
+            continue
+        try:
+            duration = wav_duration(raw_path)
+            save_cached_segment(
+                stage_dir,
+                seg_id,
+                wav_src=raw_path,
+                fingerprint=item["fingerprint"],
+                text=item["text"],
+                speaker=item["seg"].speaker,
+                duration=duration,
+                rewrite_count=0,
+                raw_duration=duration,
+                emotion=item["seg"].emotion,
+                emotion_intensity=item["seg"].emotion_intensity,
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Could not persist Stage 5 cache for %s after TTS: %s", seg_id, exc)
 
 
 def _tts_job(item: dict, text: str, output: Path, settings: Settings, job_id: str | None = None) -> dict:

@@ -19,7 +19,7 @@ from autodub.stages.speakers import run_speaker_refs
 from autodub.stages.synthesize import run_synthesize
 from autodub.stages.transcribe import run_transcribe
 from autodub.stages.translate import run_translate
-from autodub.vram import unload
+from autodub.vram import release_cuda_memory, unload
 
 logger = logging.getLogger(__name__)
 
@@ -119,6 +119,8 @@ class DubPipeline:
                 self.progress(stage, (stage - 1) / TOTAL_STAGES, "Skipping Stage 7 lip-sync because audio-only mode is active")
             else:
                 self.progress(stage, (stage - 1) / TOTAL_STAGES, f"Stage {stage}/{TOTAL_STAGES} {STAGE_NAMES[stage]}")
+            if stage == 5:
+                release_cuda_memory("pipeline before Stage 5")
             result = retry_call(fn, attempts=attempts, backoff_s=backoff, label=f"stage {stage} {STAGE_NAMES[stage]}")
             if isinstance(result, dict):
                 artifacts.update({k: v for k, v in result.items() if not isinstance(v, (list, dict))})
