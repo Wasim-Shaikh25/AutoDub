@@ -24,6 +24,20 @@ def test_default_translator_is_nllb_and_one_shot_off():
 def test_one_shot_without_base_url_builds_local_4bit_translator(monkeypatch):
     settings = get_settings(backend="auto", translator="nllb", one_shot_llm=True, device="cpu")
     translator = build_translator(settings)
+    # CPU hosts cannot hold the 4-bit model, so the flag is ignored and NLLB writes the lines.
+    from autodub.translate.nllb import NLLBTranslator
+
+    assert isinstance(translator, NLLBTranslator)
+
+
+def test_one_shot_on_large_gpu_builds_local_4bit_translator(monkeypatch):
+    from autodub.gpu import fake_gpu
+
+    monkeypatch.setattr("autodub.translate.llm_budget.resolve_device", lambda requested="auto": "cuda")
+    monkeypatch.setattr("autodub.translate.factory.resolve_device", lambda requested="auto": "cuda")
+    monkeypatch.setattr("autodub.translate.llm_budget.probe_gpus", lambda: [fake_gpu(24)])
+    settings = get_settings(backend="auto", translator="nllb", one_shot_llm=True, device="cuda")
+    translator = build_translator(settings)
     assert isinstance(translator, FallbackTranslator)
     assert isinstance(translator.primary, LocalLLMTranslator)
     assert translator.primary.model == "Qwen/Qwen2.5-7B-Instruct"

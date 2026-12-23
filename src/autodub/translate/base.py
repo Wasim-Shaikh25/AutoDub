@@ -65,6 +65,18 @@ class Translator(ABC):
         """Default offline expansion used when a line is shorter than the window."""
         return expand_english(current_translation, duration_s)
 
+    def repair_translation(
+        self,
+        source_text: str,
+        current_translation: str,
+        *,
+        source_lang: str,
+        target_lang: str,
+        duration_s: float,
+    ) -> str:
+        """Optional repair hook. Offline backends keep the current line."""
+        return current_translation
+
     def unload(self) -> None:
         return None
 

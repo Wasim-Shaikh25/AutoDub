@@ -24,6 +24,8 @@ JOB_SETTING_KEYS = (
     "tts",
     "translator",
     "one_shot_llm",
+    "llm_verify",
+    "verify_tts_intelligibility",
     "device",
     "backend",
     "llm_base_url",

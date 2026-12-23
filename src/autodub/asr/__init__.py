@@ -2,6 +2,7 @@
 
 from autodub.asr.hallucination import (
     drop_hallucinated_segments,
+    filter_hallucinated_segments,
     is_hallucinated_segment,
     is_hallucinated_text,
     looks_like_source_language,
@@ -9,6 +10,7 @@ from autodub.asr.hallucination import (
 
 __all__ = [
     "drop_hallucinated_segments",
+    "filter_hallucinated_segments",
     "is_hallucinated_segment",
     "is_hallucinated_text",
     "looks_like_source_language",

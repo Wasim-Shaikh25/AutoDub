@@ -44,6 +44,8 @@ def test_dub_help_lists_core_flags():
         "--lipsync-workers",
         "--max-rewrite-attempts",
         "--one-shot-llm",
+        "--llm-verify",
+        "--verify-tts",
         "--lip-sync",
         "--audio-only",
         "--llm-model",

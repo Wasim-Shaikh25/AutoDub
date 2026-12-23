@@ -97,6 +97,17 @@
           <input name="one_shot_llm" type="checkbox" value="true" />
           One-shot LLM translation and duration sizing (local 4-bit GPU model by default; falls back to NLLB)
         </label>
+        <label class="check">
+          <input name="llm_verify" type="checkbox" value="true" />
+          LLM verify: keep NLLB / target subtitles, then repair only suspicious lines with the local 4-bit model
+        </label>
+        <label>Post-TTS intelligibility check
+          <select name="verify_tts_intelligibility">
+            <option value="suspect" selected>Suspect clips only (short / borderline duration)</option>
+            <option value="all">Every synthesized clip</option>
+            <option value="off">Off</option>
+          </select>
+        </label>
         <label>Local / remote LLM model
           <input name="llm_model" placeholder="Qwen/Qwen2.5-7B-Instruct" value="Qwen/Qwen2.5-7B-Instruct" />
         </label>

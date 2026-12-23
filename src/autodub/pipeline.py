@@ -11,6 +11,7 @@ from autodub.checkpoint import CheckpointStore
 from autodub.config import Settings
 from autodub.device import describe_device, resolve_device
 from autodub.gpu import describe_profile
+from autodub.translate.llm_budget import apply_llm_vram_guard
 from autodub.models import STAGE_NAMES
 from autodub.retry import retry_call, retry_settings
 from autodub.stages.assemble import run_assemble
@@ -92,6 +93,7 @@ class DubPipeline:
                 }
             )
 
+        apply_llm_vram_guard(self.settings)
         logger.info("Dubbing %s on %s", video.name, describe_device(self.device))
         if self.settings.audio_only:
             logger.info("Audio-only mode is active: video mux and Stage 7 lip-sync will be skipped")
@@ -134,7 +136,7 @@ class DubPipeline:
             else:
                 self.progress(stage, (stage - 1) / TOTAL_STAGES, f"Stage {stage}/{TOTAL_STAGES} {STAGE_NAMES[stage]}")
             if stage == 5:
-                release_cuda_memory("pipeline before Stage 5")
+                release_cuda_memory("pipeline before Stage 5 after LLM unload")
             result = retry_call(fn, attempts=attempts, backoff_s=backoff, label=f"stage {stage} {STAGE_NAMES[stage]}")
             if isinstance(result, dict):
                 artifacts.update({k: v for k, v in result.items() if not isinstance(v, (list, dict))})

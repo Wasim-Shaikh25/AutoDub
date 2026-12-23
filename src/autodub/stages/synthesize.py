@@ -20,6 +20,14 @@ from autodub.audio.diarize import (
 )
 from autodub.audio.envelope import transfer_line_envelope
 from autodub.audio.ffmpeg import probe_duration
+from autodub.audio.intelligibility import (
+    MAX_INTELLIGIBILITY_RETRIES,
+    check_intelligibility,
+    pick_best_intelligibility,
+    safer_retry_temperature,
+    should_verify_clip,
+    unload_intelligibility_model,
+)
 from autodub.audio.intensity import active_speech_rms, dialogue_target_db, match_intensity
 from autodub.audio.io import duration_seconds, load_wav, save_wav, to_mono
 from autodub.audio.prosody import extract_line_prosody, map_prosody_to_tts_params
@@ -28,8 +36,17 @@ from autodub.audio.trim import trim_tts_wav
 from autodub.config import Settings
 from autodub.device import resolve_device
 from autodub.emotion import EmotionTag, blend_emotion_intensity, intensity_from_waveform
-from autodub.gpu import clamp_worker_count, log_worker_plan, plan_tts_workers, resolve_worker_count
+from autodub.gpu import (
+    clamp_worker_count,
+    effective_tts_workers_with_llm,
+    log_worker_plan,
+    plan_tts_workers,
+    primary_gpu,
+    probe_gpus,
+    resolve_worker_count,
+)
 from autodub.vram import release_cuda_memory
+from autodub.translate.llm_budget import apply_llm_vram_guard, local_llm_requested
 from autodub.models import DialogueSegment
 from autodub.tts.beats import synthesize_with_pauses
 from autodub.retry import retry_call, retry_settings
@@ -48,6 +65,8 @@ from autodub.sync.engine import (
 from autodub.sync.rewrite import RewriteCandidate, pick_closest, rewrite_direction
 from autodub.translate.base import Translator, target_word_budget
 from autodub.translate.factory import build_translator
+from autodub.translate.fallback import FallbackTranslator
+from autodub.translate.local_llm import LocalLLMTranslator
 from autodub.tts.base import TTSBackend
 from autodub.tts.cache import load_cached_segment, save_cached_segment, segment_fingerprint, wav_duration
 from autodub.tts.factory import build_tts
@@ -104,6 +123,7 @@ def run_synthesize(
     translator: Translator | None = None,
     media_duration: float | None = None,
 ) -> dict:
+    apply_llm_vram_guard(settings)
     all_segments = sanitize_segments(load_translated(work_dir))
     from autodub.stages.qa import repair_translations_before_tts
 
@@ -195,6 +215,15 @@ def run_synthesize(
             workers=workers,
             faults=faults,
         )
+        tts_owned = _guard_unintelligible_takes(
+            prepared,
+            settings,
+            cached_ids,
+            window_by_id,
+            tts_owned,
+            workers=workers,
+            faults=faults,
+        )
         _cache_finished_raw_lines(stage_dir, prepared, cached_ids)
 
         rewrite_items: list[dict] = []
@@ -228,9 +257,16 @@ def run_synthesize(
 
         if rewrite_items:
             translator = translator or build_translator(settings)
+            local_llm_rewrite = _translator_uses_local_llm(translator, settings)
+            if local_llm_rewrite:
+                tts_owned = _pause_tts_for_llm(tts_owned, workers=workers, settings=settings)
             active = list(rewrite_items)
             for attempt in range(1, config.max_rewrite_attempts + 1):
                 rewrite_jobs: list[dict] = []
+                if translator is None:
+                    translator = build_translator(settings)
+                    if local_llm_rewrite:
+                        tts_owned = _pause_tts_for_llm(tts_owned, workers=workers, settings=settings)
                 for item in active:
                     window = window_by_id.get(item["seg"].id, item["seg"].duration)
                     tts_dur = item["candidates"][-1].duration
@@ -269,10 +305,16 @@ def run_synthesize(
                     rewrite_jobs.append(_tts_job(item, text, cand_path, settings, job_id=f"{item['seg'].id}_r{attempt}"))
                 if not rewrite_jobs:
                     break
+                if local_llm_rewrite and translator is not None:
+                    translator.unload()
+                    translator = None
+                    release_cuda_memory("Stage 5 unload LLM before rewrite TTS")
+                    logger.info("Stage 5 paused TTS workers during LLM rewrite; resuming full-parallel TTS")
+                rewrite_workers = workers
                 try:
                     # Never pass a main-process TTS instance here: that forces
                     # tts.parallel to run every rewrite serially.
-                    synthesize_jobs_parallel(rewrite_jobs, settings, workers=workers, tts=None)
+                    synthesize_jobs_parallel(rewrite_jobs, settings, workers=rewrite_workers, tts=None)
                 except Exception as exc:  # noqa: BLE001
                     logger.warning("Rewrite TTS failed (%s); keeping previous takes", exc)
                     _synthesize_remaining_serial(rewrite_jobs, settings, None)
@@ -317,6 +359,9 @@ def run_synthesize(
                     if not line_fits_window(new_dur, window, config):
                         still_open.append(item)
                 active = still_open
+                if still_open and local_llm_rewrite and translator is None:
+                    translator = build_translator(settings)
+                    tts_owned = _pause_tts_for_llm(tts_owned, workers=workers, settings=settings)
 
         clips: list[TimedClip] = []
         texts: dict[str, str] = {}
@@ -366,6 +411,7 @@ def run_synthesize(
                 except Exception:
                     pass
                 _guard_single_take(item, settings, window_by_id, faults)
+                _guard_single_intelligibility(item, settings, window_by_id, faults)
                 try:
                     tts_dur = wav_duration(item["raw_path"])
                 except Exception:
@@ -406,6 +452,8 @@ def run_synthesize(
             tts_owned.unload()
         if translator is not None:
             translator.unload()
+        unload_intelligibility_model()
+        release_cuda_memory("after Stage 5 TTS")
 
     decisions = plan_placements(clips, media_duration=media_duration, config=config)
     by_id = {s.id: s for s in segments}
@@ -509,6 +557,8 @@ def run_synthesize(
         "faults": faults,
         "translation_flags": translation_flags,
         "tts_guard": [item.get("tts_guard") for item in prepared if item.get("tts_guard")],
+        "tts_intelligibility": [item.get("tts_intelligibility") for item in prepared if item.get("tts_intelligibility")],
+        "verify_tts_intelligibility": settings.verify_tts_intelligibility,
         "subtitle_mode": subtitle_meta.get("subtitle_mode") or "none",
         "subtitle_cue_count": int(subtitle_meta.get("cue_count") or 0),
         "segments": report_segments,
@@ -1217,6 +1267,160 @@ def _guard_runaway_takes(
         pass
     # Never hand a newly built main-process TTS instance to later rewrite work.
     return tts
+
+
+def _translator_uses_local_llm(translator: Translator | None, settings: Settings) -> bool:
+    if translator is None:
+        return bool(local_llm_requested(settings) and (settings.one_shot_llm or settings.translator == "llm"))
+    if isinstance(translator, LocalLLMTranslator):
+        return True
+    if isinstance(translator, FallbackTranslator) and isinstance(translator.primary, LocalLLMTranslator):
+        return True
+    return False
+
+
+def _pause_tts_for_llm(tts: TTSBackend | None, *, workers: int, settings: Settings) -> TTSBackend | None:
+    """Free TTS VRAM so a Stage 5 LLM rewrite batch cannot fight the worker pool."""
+    if tts is not None:
+        try:
+            tts.unload()
+        except Exception:
+            pass
+    release_cuda_memory("Stage 5 pause TTS workers for LLM rewrite")
+    gpu = primary_gpu(probe_gpus() if resolve_device(settings.device) == "cuda" else [])
+    total = float(gpu.total_gb) if gpu is not None else 0.0
+    scaled = effective_tts_workers_with_llm(
+        total,
+        backend="stub" if settings.backend == "stub" else settings.tts,
+        llm_loaded=True,
+    )
+    logger.info(
+        "Stage 5 LLM rewrite: paused %s TTS workers (VRAM-scaled coexistence would allow %s)",
+        workers,
+        scaled,
+    )
+    return None
+
+
+def _guard_unintelligible_takes(
+    prepared: list[dict],
+    settings: Settings,
+    cached_ids: set[str],
+    window_by_id: dict,
+    tts: TTSBackend | None,
+    *,
+    workers: int,
+    faults: list[dict],
+    transcribe_fn=None,
+) -> TTSBackend | None:
+    mode = str(getattr(settings, "verify_tts_intelligibility", "suspect") or "suspect")
+    if mode == "off":
+        return tts
+    retries = MAX_INTELLIGIBILITY_RETRIES
+    for item in prepared:
+        raw_path = Path(item["raw_path"])
+        if not raw_path.exists():
+            continue
+        try:
+            duration = wav_duration(raw_path)
+        except Exception:
+            continue
+        window = float(window_by_id.get(item["seg"].id, item["seg"].duration) or item["seg"].duration)
+        text = item.get("text") or ""
+        if item["seg"].id in cached_ids and mode != "all":
+            continue
+        if not should_verify_clip(mode, text, duration, window):
+            continue
+        first = check_intelligibility(raw_path, text, transcribe_fn=transcribe_fn)
+        takes: list[tuple] = [(first, str(raw_path), text, 0)]
+        item["tts_intelligibility"] = {
+            "segment_id": item["seg"].id,
+            "mode": mode,
+            "checked": True,
+            "ok": first.ok,
+            "wer": first.wer,
+            "overlap": first.overlap,
+            "method": first.method,
+            "retries": 0,
+            "chosen_attempt": 0,
+        }
+        if first.ok:
+            continue
+        logger.warning(
+            "Unintelligible TTS clip %s (WER=%.2f overlap=%.2f method=%s): %r vs %r",
+            item["seg"].id,
+            first.wer,
+            first.overlap,
+            first.method,
+            first.transcript,
+            text,
+        )
+        mapped = item.get("mapped") or {}
+        for attempt in range(1, retries + 1):
+            retry_path = raw_path.with_name(f"{item['seg'].id}_intel{attempt}.wav")
+            job = _tts_job(item, text, retry_path, settings, job_id=f"{item['seg'].id}_intel{attempt}")
+            job["temperature"] = safer_retry_temperature(attempt, item.get("temperature"))
+            retry_settings_obj = settings
+            if settings.tts == "chatterbox-turbo" and attempt >= 1:
+                retry_settings_obj = settings.model_copy(update={"tts": "chatterbox"})
+                logger.info("Intelligibility retry %s for %s falling back to standard Chatterbox", attempt, item["seg"].id)
+            try:
+                synthesize_jobs_parallel(
+                    [job],
+                    retry_settings_obj,
+                    workers=1 if tts is not None else max(1, workers),
+                    tts=tts if retry_settings_obj.tts == settings.tts else None,
+                )
+                _trim_wav_path(retry_path, item, settings)
+                scored = check_intelligibility(retry_path, text, transcribe_fn=transcribe_fn)
+                takes.append((scored, str(retry_path), text, attempt))
+                item["tts_intelligibility"]["retries"] = attempt
+                if scored.ok:
+                    break
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Intelligibility retry %s for %s failed: %s", attempt, item["seg"].id, exc)
+                faults.append(
+                    {
+                        "segment_id": item["seg"].id,
+                        "stage": 5,
+                        "error": f"tts_intelligibility_retry: {exc}",
+                        "fallback": "previous_take",
+                    }
+                )
+        chosen_score, chosen_payload = pick_best_intelligibility(
+            [(score, (path, text, attempt)) for score, path, text, attempt in takes]
+        )
+        chosen_path, _chosen_text, chosen_attempt = chosen_payload
+        chosen_file = Path(chosen_path)
+        if chosen_file.exists() and chosen_file.resolve() != raw_path.resolve():
+            shutil.copy2(chosen_file, raw_path)
+        item["tts_intelligibility"]["chosen_attempt"] = chosen_attempt
+        item["tts_intelligibility"]["ok"] = chosen_score.ok
+        item["tts_intelligibility"]["wer"] = chosen_score.wer
+        item["tts_intelligibility"]["overlap"] = chosen_score.overlap
+        if item["seg"].id in cached_ids:
+            cached_ids.discard(item["seg"].id)
+            item.pop("cached", None)
+        logger.info(
+            "Intelligibility guard chose attempt %s for %s (ok=%s WER=%.2f)",
+            chosen_attempt,
+            item["seg"].id,
+            chosen_score.ok,
+            chosen_score.wer,
+        )
+    return tts
+
+
+def _guard_single_intelligibility(item: dict, settings: Settings, window_by_id: dict, faults: list[dict]) -> None:
+    _guard_unintelligible_takes(
+        [item],
+        settings,
+        set(),
+        window_by_id,
+        None,
+        workers=1,
+        faults=faults,
+    )
 
 
 def _guard_single_take(item: dict, settings: Settings, window_by_id: dict, faults: list[dict]) -> None:
