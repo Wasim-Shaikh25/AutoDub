@@ -9,7 +9,7 @@ from typing import Callable
 from autodub.checkpoint import CheckpointStore
 from autodub.config import Settings
 from autodub.device import describe_device, resolve_device
-from autodub.gpu import describe_profile
+from autodub.gpu import bind_selected_gpus, describe_profile
 from autodub.models import STAGE_NAMES
 from autodub.retry import retry_call, retry_settings
 from autodub.stages.assemble import run_assemble
@@ -19,7 +19,7 @@ from autodub.stages.speakers import run_speaker_refs
 from autodub.stages.synthesize import run_synthesize
 from autodub.stages.transcribe import run_transcribe
 from autodub.stages.translate import run_translate
-from autodub.vram import unload
+from autodub.vram import release_cuda_memory, unload
 
 logger = logging.getLogger(__name__)
 
@@ -31,6 +31,7 @@ class DubPipeline:
     def __init__(self, settings: Settings, progress: ProgressCb | None = None) -> None:
         self.settings = settings
         self.progress = progress or (lambda stage, pct, msg: None)
+        bind_selected_gpus(getattr(settings, "gpus", "auto"))
         self.device = resolve_device(settings.device)
 
     def run(
@@ -86,10 +87,11 @@ class DubPipeline:
                     "Lip-sync skipped because audio-only mode is active (requested lipsync=%s)",
                     self.settings.lipsync,
                 )
-        profile = describe_profile()
+        profile = describe_profile(gpu_spec=getattr(self.settings, "gpus", "auto"))
         logger.info(
-            "GPU profile: %s device(s); auto TTS workers=%s lip-sync workers=%s",
+            "GPU profile: %s device(s) selected=%s; auto TTS workers=%s lip-sync workers=%s",
             profile.get("gpu_count"),
+            profile.get("selected_gpus"),
             profile.get("tts_workers_auto"),
             profile.get("lipsync_workers_auto"),
         )
@@ -119,6 +121,8 @@ class DubPipeline:
                 self.progress(stage, (stage - 1) / TOTAL_STAGES, "Skipping Stage 7 lip-sync because audio-only mode is active")
             else:
                 self.progress(stage, (stage - 1) / TOTAL_STAGES, f"Stage {stage}/{TOTAL_STAGES} {STAGE_NAMES[stage]}")
+            if stage == 5:
+                release_cuda_memory("pipeline before Stage 5")
             result = retry_call(fn, attempts=attempts, backoff_s=backoff, label=f"stage {stage} {STAGE_NAMES[stage]}")
             if isinstance(result, dict):
                 artifacts.update({k: v for k, v in result.items() if not isinstance(v, (list, dict))})

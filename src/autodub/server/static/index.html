@@ -144,6 +144,17 @@
             <input name="lipsync_workers" value="auto" placeholder="auto or 1+" />
           </label>
         </div>
+        <fieldset class="gpu-picker" id="gpu-picker">
+          <legend>GPUs</legend>
+          <label class="check">
+            <input type="checkbox" id="gpus-all" checked />
+            All GPUs (Auto)
+          </label>
+          <div id="gpu-list" class="gpu-list">
+            <p class="muted">Detecting GPUs…</p>
+          </div>
+          <input type="hidden" name="gpus" id="gpus-value" value="auto" />
+        </fieldset>
         <label class="check">
           <input name="audio_only" type="checkbox" value="true" />
           Audio only: write the dubbed audio track and skip video mux plus lip-sync

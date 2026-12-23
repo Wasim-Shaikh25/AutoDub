@@ -38,6 +38,72 @@ async function refreshHealth() {
   }
 }
 
+function selectedGpuValue() {
+  const all = $("gpus-all");
+  if (!all || all.checked) return "auto";
+  const boxes = Array.from(document.querySelectorAll('#gpu-list input[type="checkbox"]:checked'));
+  const ids = boxes.map((el) => el.value);
+  return ids.length ? ids.join(",") : "auto";
+}
+
+function syncGpuHidden() {
+  const hidden = $("gpus-value");
+  if (hidden) hidden.value = selectedGpuValue();
+}
+
+async function refreshGpus() {
+  const list = $("gpu-list");
+  if (!list) return;
+  try {
+    const data = await api("/api/gpus");
+    const gpus = data.gpus || [];
+    if (!gpus.length) {
+      list.innerHTML = `<p class="muted">CPU-only host: no CUDA GPUs detected.</p>`;
+      const all = $("gpus-all");
+      if (all) {
+        all.checked = true;
+        all.disabled = true;
+      }
+      syncGpuHidden();
+      return;
+    }
+    const allBox = $("gpus-all");
+    if (allBox) allBox.disabled = false;
+    const previous = selectedGpuValue();
+    const selected = previous === "auto" ? null : previous.split(",");
+    list.innerHTML = "";
+    for (const gpu of gpus) {
+      const card = document.createElement("label");
+      card.className = "gpu-card";
+      const used = Number(gpu.used_mib || 0);
+      const total = Math.max(1, Number(gpu.total_mib || 1));
+      const pct = Math.max(0, Math.min(100, (used / total) * 100));
+      const util = gpu.utilization_pct == null ? "n/a" : `${gpu.utilization_pct}%`;
+      const checked = selected ? selected.includes(String(gpu.index)) : false;
+      card.innerHTML = `
+        <header>
+          <span><input type="checkbox" value="${gpu.index}" ${checked ? "checked" : ""} ${($("gpus-all") && $("gpus-all").checked) ? "disabled" : ""} /> GPU ${gpu.index}: ${gpu.name}</span>
+          <span class="muted">${util} util</span>
+        </header>
+        <div class="muted">${Number(gpu.used_gib || gpu.used_gb || 0).toFixed(1)} / ${Number(gpu.total_gib || gpu.total_gb || 0).toFixed(1)} GiB used · ${Number(gpu.free_gib || gpu.free_gb || 0).toFixed(1)} GiB free · TTS workers ~${gpu.recommended_tts_workers || 1}</div>
+        <div class="gpu-meter"><span style="width:${pct}%"></span></div>
+      `;
+      list.appendChild(card);
+    }
+    list.querySelectorAll('input[type="checkbox"]').forEach((el) => {
+      el.addEventListener("change", () => {
+        const all = $("gpus-all");
+        if (all) all.checked = false;
+        list.querySelectorAll('input[type="checkbox"]').forEach((box) => { box.disabled = false; });
+        syncGpuHidden();
+      });
+    });
+    syncGpuHidden();
+  } catch (err) {
+    list.innerHTML = `<p class="muted">GPU inventory unavailable.</p>`;
+  }
+}
+
 async function browse(path = "") {
   const data = await api(`/api/browse?path=${encodeURIComponent(path)}`);
   state.browsePath = data.path || "";
@@ -113,6 +179,7 @@ async function startJob(event) {
   if (audioOnlyOn) data.set("lipsync", "none");
   const emotionRef = document.querySelector('input[name="use_line_emotion_ref"]');
   data.set("use_line_emotion_ref", emotionRef && emotionRef.checked ? "true" : "false");
+  data.set("gpus", selectedGpuValue());
   const job = await api("/api/jobs", { method: "POST", body: data });
   state.activeJob = job.id;
   await refreshJobs();
@@ -260,10 +327,23 @@ function init() {
   const audioOnly = document.querySelector('input[name="audio_only"]');
   if (audioOnly) audioOnly.addEventListener("change", syncAudioOnlyUi);
   syncAudioOnlyUi();
+  const gpusAll = $("gpus-all");
+  if (gpusAll) {
+    gpusAll.addEventListener("change", () => {
+      const disabled = gpusAll.checked;
+      document.querySelectorAll('#gpu-list input[type="checkbox"]').forEach((box) => {
+        box.disabled = disabled;
+        if (disabled) box.checked = false;
+      });
+      syncGpuHidden();
+    });
+  }
   refreshHealth();
+  refreshGpus();
   browse("");
   refreshJobs();
   setInterval(refreshJobs, 4000);
+  setInterval(refreshGpus, 5000);
 }
 
 init();

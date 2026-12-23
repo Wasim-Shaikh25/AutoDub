@@ -25,6 +25,7 @@ def test_web_ui_renders(tmp_data: Path):
     assert "MuseTalk" in res.text
     assert "TTS workers" in res.text
     assert "Lip-sync workers" in res.text
+    assert "All GPUs (Auto)" in res.text
     assert "One-shot LLM" in res.text
     assert "Qwen/Qwen2.5-7B-Instruct" in res.text
     assert "Enable lip-sync" in res.text
@@ -41,6 +42,8 @@ def test_web_ui_renders(tmp_data: Path):
     assert "audio_only" in js.text
     assert "syncAudioOnlyUi" in js.text
     assert "download/audio" in js.text
+    assert "/api/gpus" in js.text
+    assert "refreshGpus" in js.text
 
 
 def test_health_and_browse(tmp_data: Path, synth_video: Path):
@@ -51,6 +54,14 @@ def test_health_and_browse(tmp_data: Path, synth_video: Path):
     health = client.get("/api/health")
     assert health.status_code == 200
     assert health.json()["ok"] is True
+    gpus = client.get("/api/gpus")
+    assert gpus.status_code == 200
+    payload = gpus.json()
+    assert payload["ok"] is True
+    assert "gpus" in payload
+    assert isinstance(payload["gpus"], list)
+    if not payload["gpus"]:
+        assert payload["cpu_only"] is True
     browse = client.get("/api/browse")
     assert browse.status_code == 200
     names = [e["name"] for e in browse.json()["entries"]]

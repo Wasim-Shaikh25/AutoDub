@@ -9,6 +9,52 @@ from typing import Any
 logger = logging.getLogger(__name__)
 
 
+def cuda_memory_snapshot() -> dict[str, float]:
+    """Return allocated/reserved MiB for the current CUDA device, or zeros on CPU."""
+    snapshot = {"allocated_mib": 0.0, "reserved_mib": 0.0}
+    try:
+        import torch
+
+        if torch.cuda.is_available():
+            snapshot["allocated_mib"] = float(torch.cuda.memory_allocated()) / (1024**2)
+            snapshot["reserved_mib"] = float(torch.cuda.memory_reserved()) / (1024**2)
+    except Exception:
+        pass
+    return snapshot
+
+
+def release_cuda_memory(reason: str = "") -> dict[str, float]:
+    """Drop cached CUDA blocks in this process so later stages can use the full card."""
+    before = cuda_memory_snapshot()
+    gc.collect()
+    try:
+        import torch
+
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+            try:
+                torch.cuda.ipc_collect()
+            except Exception:
+                pass
+            try:
+                torch.cuda.reset_peak_memory_stats()
+            except Exception:
+                pass
+    except Exception:
+        pass
+    gc.collect()
+    after = cuda_memory_snapshot()
+    logger.info(
+        "CUDA memory release%s: allocated %.1f -> %.1f MiB, reserved %.1f -> %.1f MiB",
+        f" ({reason})" if reason else "",
+        before["allocated_mib"],
+        after["allocated_mib"],
+        before["reserved_mib"],
+        after["reserved_mib"],
+    )
+    return after
+
+
 def unload(*objects: Any) -> None:
     """Drop model references and free CUDA cache between pipeline stages."""
     for obj in objects:
@@ -16,14 +62,4 @@ def unload(*objects: Any) -> None:
             del obj
         except Exception:
             pass
-    gc.collect()
-    try:
-        import torch
-
-        if torch.cuda.is_available():
-            torch.cuda.empty_cache()
-            torch.cuda.ipc_collect()
-            allocated = torch.cuda.memory_allocated() / (1024**2)
-            logger.info("CUDA cache cleared (allocated %.1f MiB)", allocated)
-    except Exception:
-        pass
+    release_cuda_memory("unload")

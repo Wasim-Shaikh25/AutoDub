@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from autodub.config import get_settings
 from autodub.gpu import (
     auto_lipsync_batch_size,
@@ -9,9 +11,14 @@ from autodub.gpu import (
     auto_tts_workers,
     auto_whisper_batch_size,
     fake_gpu,
+    gpu_assignments,
     lipsync_workers_for_gpu,
+    parse_gpu_setting,
     parse_worker_setting,
+    plan_tts_workers,
+    resolve_selected_gpus,
     resolve_worker_count,
+    step_down_workers,
     tts_workers_for_gpu,
 )
 from autodub.lipsync.base import LipSyncJob
@@ -27,20 +34,25 @@ from tests.conftest import write_tone
 
 def test_tts_worker_sizing_across_gpu_classes():
     assert tts_workers_for_gpu(8) == 1
-    assert tts_workers_for_gpu(12) == 1
-    assert tts_workers_for_gpu(16) == 2
-    assert tts_workers_for_gpu(24) == 3
-    assert tts_workers_for_gpu(48) == 6
-    assert tts_workers_for_gpu(80) == 6
+    assert tts_workers_for_gpu(12) == 2
+    assert tts_workers_for_gpu(16) == 3
+    assert tts_workers_for_gpu(24) == 5
+    assert tts_workers_for_gpu(40) == 9
+    assert tts_workers_for_gpu(48) == 11
+    assert 8 <= tts_workers_for_gpu(48) <= 12
+    assert tts_workers_for_gpu(80) == 16
+    assert tts_workers_for_gpu(48, backend="indextts2") == 7
 
 
 def test_lipsync_worker_sizing_across_gpu_classes():
     assert lipsync_workers_for_gpu(8) == 1
     assert lipsync_workers_for_gpu(12) == 1
-    assert lipsync_workers_for_gpu(16) == 1
-    assert lipsync_workers_for_gpu(24) == 2
-    assert lipsync_workers_for_gpu(48) == 5
-    assert lipsync_workers_for_gpu(80) == 6
+    assert lipsync_workers_for_gpu(16) == 2
+    assert lipsync_workers_for_gpu(24) == 3
+    assert lipsync_workers_for_gpu(48) == 7
+    assert lipsync_workers_for_gpu(80) == 10
+    assert lipsync_workers_for_gpu(48, backend="latentsync") == 5
+    assert lipsync_workers_for_gpu(24, backend="wav2lip") == 5
 
 
 def test_cpu_fallback_is_one_worker():
@@ -54,10 +66,46 @@ def test_cpu_fallback_is_one_worker():
 
 def test_auto_workers_use_injected_48gb_a40():
     gpus = [fake_gpu(48, name="NVIDIA A40")]
-    assert auto_tts_workers(gpus, backend="chatterbox", device="cuda") == 6
-    assert auto_lipsync_workers(gpus, backend="musetalk", device="cuda") == 5
-    shared = auto_tts_workers(gpus, backend="chatterbox", device="cuda", chunk_workers=2)
-    assert shared == 3
+    # VRAM would allow 11 Chatterbox workers; a 9-vCPU RunPod A40 clamps to 9.
+    assert auto_tts_workers(gpus, backend="chatterbox", device="cuda", cpu_count=9) == 9
+    assert auto_tts_workers(gpus, backend="chatterbox", device="cuda", cpu_count=32) == 11
+    assert auto_lipsync_workers(gpus, backend="musetalk", device="cuda", cpu_count=32) == 7
+    shared = auto_tts_workers(gpus, backend="chatterbox", device="cuda", chunk_workers=2, cpu_count=32)
+    assert shared == 5
+    assert auto_tts_workers(gpus, backend="chatterbox", device="cuda", cpu_count=32, pending=4) == 4
+
+
+def test_auto_workers_scale_on_80gb_and_do_not_halve_cpu():
+    gpus = [fake_gpu(80, name="NVIDIA A100")]
+    assert auto_tts_workers(gpus, backend="chatterbox", device="cuda", cpu_count=32) == 16
+    # 9-vCPU hosts must still be allowed 9 workers, not cpu_count // 2.
+    assert auto_tts_workers([fake_gpu(48)], backend="chatterbox", device="cuda", cpu_count=9) == 9
+
+
+def test_multi_gpu_worker_distribution():
+    gpus = [fake_gpu(24, index=0, name="A"), fake_gpu(24, index=1, name="B")]
+    plan = plan_tts_workers(gpus, backend="chatterbox", device="cuda", cpu_count=16)
+    assert plan.clamped == 10
+    assert plan.per_gpu[0] == 5
+    assert plan.per_gpu[1] == 5
+    assigned = gpu_assignments(plan.clamped, gpus, per_gpu=plan.per_gpu)
+    assert assigned.count(0) == 5
+    assert assigned.count(1) == 5
+    dual48 = [fake_gpu(48, index=0), fake_gpu(48, index=1)]
+    plan48 = plan_tts_workers(dual48, backend="chatterbox", device="cuda", cpu_count=32)
+    assert plan48.per_gpu[0] == 11
+    assert plan48.per_gpu[1] == 11
+    assert plan48.clamped == 22
+    selected = resolve_selected_gpus("1", dual48)
+    assert [gpu.index for gpu in selected] == [1]
+    assert parse_gpu_setting("all") == "all"
+    assert parse_gpu_setting("0,1") == "0,1"
+
+
+def test_oom_step_down_is_gradual():
+    assert step_down_workers(9) == 7
+    assert step_down_workers(2) == 1
+    assert step_down_workers(1) == 1
 
 
 def test_worker_setting_parser():
@@ -222,3 +270,105 @@ def test_stage5_resume_skips_cached_line(tmp_data: Path, synth_video: Path):
     assert report2["cached_segments"]
     assert first.stat().st_mtime == stamp
     assert report["segments"]
+
+
+def test_parallel_tts_oom_steps_down_and_keeps_finished_wavs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    jobs = []
+    for i, text in enumerate(["Hello there friend", "Stay with me", "Don't go now", "Wait here please"]):
+        jobs.append(
+            {
+                "id": f"seg_{i:04d}",
+                "text": text,
+                "output": str(tmp_path / f"line_{i}.wav"),
+                "language": "en",
+                "speaker_ref": "",
+                "emotion_ref": "",
+                "exaggeration": 0.5,
+                "cfg_weight": 0.5,
+                "emotion": "neutral",
+                "emotion_intensity": 0.4,
+                "target_duration": 1.0,
+            }
+        )
+    seen: list[tuple[int, tuple[str, ...]]] = []
+
+    def fake_pool(batch, settings, workers):
+        seen.append((workers, tuple(job["id"] for job in batch)))
+        rows = []
+        for i, job in enumerate(batch):
+            path = Path(job["output"])
+            if workers > 1 and i > 0:
+                rows.append({"id": job["id"], "ok": False, "error": "CUDA out of memory", "oom": True})
+                continue
+            path.write_bytes(b"RIFF" + b"\x00" * 64)
+            rows.append({"id": job["id"], "ok": True, "path": str(path), "oom": False})
+        return rows
+
+    monkeypatch.setattr("autodub.tts.parallel._run_pool", fake_pool)
+    settings = get_settings(backend="auto", tts="chatterbox", translator="stub", device="cuda", tts_workers=4)
+    results = synthesize_jobs_parallel(jobs, settings, workers=4)
+    assert [row["id"] for row in results] == [job["id"] for job in jobs]
+    assert seen[0][0] == 4
+    assert seen[1][0] == 3  # 25% step-down from 4
+    # Finished wavs from the first attempt are not resubmitted.
+    assert "seg_0000" not in seen[1][1]
+    for job in jobs:
+        assert Path(job["output"]).exists()
+
+
+def test_stage5_releases_main_process_vram_and_preps_in_parallel(tmp_data: Path, synth_video: Path, monkeypatch: pytest.MonkeyPatch):
+    from autodub.pipeline import DubPipeline
+    from autodub.stages import synthesize as synth_mod
+
+    settings = get_settings(backend="stub", tts="stub", translator="stub", device="cpu", lipsync="none")
+    out = tmp_data / "prep_out"
+    work = out / "work"
+    DubPipeline(settings).run(synth_video, out, work_dir=work, resume=False, stop_after=4)
+
+    released: list[str] = []
+    monkeypatch.setattr(synth_mod, "release_cuda_memory", lambda reason="": released.append(reason) or {})
+
+    pools: list[int] = []
+    real_pool = synth_mod.ThreadPoolExecutor
+
+    class SpyPool(real_pool):
+        def __init__(self, *args, **kwargs):
+            pools.append(int(kwargs.get("max_workers") or (args[0] if args else 1)))
+            super().__init__(*args, **kwargs)
+
+    monkeypatch.setattr(synth_mod, "ThreadPoolExecutor", SpyPool)
+    report = synth_mod.run_synthesize(work, settings)
+    assert released and "Stage 5" in released[0]
+    assert pools and pools[0] >= 1
+    assert report["segments"]
+
+
+def test_api_gpus_cpu_fallback(tmp_data: Path, monkeypatch: pytest.MonkeyPatch):
+    from autodub.server.app import app
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setattr("autodub.gpu.probe_gpus", lambda: [])
+    client = TestClient(app)
+    res = client.get("/api/gpus")
+    assert res.status_code == 200
+    payload = res.json()
+    assert payload["ok"] is True
+    assert payload["cpu_only"] is True
+    assert payload["gpus"] == []
+
+
+def test_api_gpus_reports_inventory(tmp_data: Path, monkeypatch: pytest.MonkeyPatch):
+    from autodub.server.app import app
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setattr(
+        "autodub.gpu.probe_gpus",
+        lambda: [fake_gpu(48, name="NVIDIA A40", utilization_pct=78.0)],
+    )
+    client = TestClient(app)
+    payload = client.get("/api/gpus").json()
+    assert payload["cpu_only"] is False
+    assert payload["gpus"][0]["name"] == "NVIDIA A40"
+    assert payload["gpus"][0]["total_mib"] > 0
+    assert payload["gpus"][0]["utilization_pct"] == 78.0
+    assert payload["gpus"][0]["recommended_tts_workers"] == 11

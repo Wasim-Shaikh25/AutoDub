@@ -108,6 +108,7 @@ class Settings(BaseSettings):
     lipsync_batch_size: int = 16
     tts_workers: str = "auto"
     lipsync_workers: str = "auto"
+    gpus: str = "auto"
     retry_attempts: int = 3
     retry_backoff_s: float = 0.35
     tts_retry_attempts: int = 4
@@ -128,6 +129,13 @@ class Settings(BaseSettings):
         from autodub.gpu import parse_worker_setting
 
         return parse_worker_setting(value)
+
+    @field_validator("gpus", mode="before")
+    @classmethod
+    def _coerce_gpus(cls, value: object) -> str:
+        from autodub.gpu import parse_gpu_setting
+
+        return parse_gpu_setting(value)
 
     @model_validator(mode="after")
     def _openai_env_fallbacks(self) -> "Settings":
@@ -161,6 +169,8 @@ def get_settings(**overrides: object) -> Settings:
             cleaned["lipsync_workers"] = Settings._coerce_workers(cleaned["lipsync_workers"])
         if "face_gate_workers" in cleaned:
             cleaned["face_gate_workers"] = Settings._coerce_workers(cleaned["face_gate_workers"])
+        if "gpus" in cleaned:
+            cleaned["gpus"] = Settings._coerce_gpus(cleaned["gpus"])
         settings = settings.model_copy(update=cleaned)
         if settings.one_shot_llm and settings.translator == "nllb":
             settings = settings.model_copy(update={"translator": "llm"})

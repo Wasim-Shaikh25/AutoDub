@@ -10,7 +10,7 @@ from pathlib import Path
 from autodub.audio.ffmpeg import cuda_hwaccel_args, run_ffmpeg
 from autodub.config import Settings
 from autodub.device import resolve_device
-from autodub.gpu import auto_lipsync_batch_size, auto_lipsync_workers, resolve_worker_count
+from autodub.gpu import auto_lipsync_batch_size, clamp_worker_count, log_worker_plan, plan_lipsync_workers, resolve_worker_count
 from autodub.lipsync.base import LipSyncJob
 from autodub.lipsync.encode import encode_video, mux_audio, stitch_windows, video_encoder
 from autodub.lipsync.faces import analyze_window_faces, analyze_windows_parallel, av_sync_correlation, vocal_envelope_for_window
@@ -99,10 +99,16 @@ def run_lipsync(
 
     device = resolve_device(settings.device)
     lipsync_backend = "stub" if settings.backend == "stub" else backend.name
-    workers = resolve_worker_count(
-        settings.lipsync_workers,
-        auto_lipsync_workers(backend=lipsync_backend, device=device, chunk_workers=settings.chunk_workers),
+    lip_plan = plan_lipsync_workers(
+        backend=lipsync_backend,
+        device=device,
+        chunk_workers=settings.chunk_workers,
+        gpu_spec=getattr(settings, "gpus", "auto"),
     )
+    log_worker_plan(lip_plan, stage="Stage 7 lip-sync")
+    workers = resolve_worker_count(settings.lipsync_workers, lip_plan.clamped)
+    if str(settings.lipsync_workers).strip().lower() in {"", "auto"}:
+        workers = clamp_worker_count(workers)
     batch_size = auto_lipsync_batch_size(settings.lipsync_batch_size, device=device)
     attempts, backoff = retry_settings(settings)
     logger.info("Stage 7 lip-sync workers=%s batch=%s (requested workers %s)", workers, batch_size, settings.lipsync_workers)
