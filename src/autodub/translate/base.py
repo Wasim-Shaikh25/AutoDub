@@ -39,6 +39,27 @@ class Translator(ABC):
         )
         return TranslationResult.from_text(translated, source_text=text)
 
+    def translate_batch(
+        self,
+        items: list[dict],
+        *,
+        source_lang: str,
+        target_lang: str,
+    ) -> list[TranslationResult]:
+        """Translate many lines. GPU backends override this with batched generate."""
+        results: list[TranslationResult] = []
+        for item in items:
+            results.append(
+                self.translate_line(
+                    str(item.get("text") or ""),
+                    source_lang=source_lang,
+                    target_lang=target_lang,
+                    duration_s=float(item.get("duration_s") or 1.0),
+                    speaker=str(item.get("speaker") or ""),
+                )
+            )
+        return results
+
     def rewrite_concise(
         self,
         source_text: str,

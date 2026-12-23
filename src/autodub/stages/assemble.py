@@ -13,7 +13,10 @@ from autodub.audio.cinema import blend_clip_for_cinema
 from autodub.audio.ffmpeg import encode_audio, mux_video, probe_duration
 from autodub.audio.loudness import resolve_target_lufs
 from autodub.audio.mix import mix_timeline, render_dialogue_stem
+from concurrent.futures import ThreadPoolExecutor
+
 from autodub.config import Settings
+from autodub.gpu import cpu_prep_workers
 from autodub.models import LAYER_BACKGROUND_SPEECH, LAYER_FOREGROUND, DialogueSegment
 from autodub.stages.qa import format_qa_summary, run_qa_repair
 from autodub.stages.synthesize import load_fitted, load_sync_report
@@ -58,8 +61,7 @@ def run_assemble(
     if settings.cinema_blend:
         cinema_dir = stage_dir / "cinema"
         cinema_dir.mkdir(parents=True, exist_ok=True)
-        blended_fitted = []
-        for item in fitted:
+        def _blend(item: dict) -> dict:
             src = Path(item["path"])
             dst = cinema_dir / src.name
             start = float(item["start"])
@@ -74,8 +76,15 @@ def run_assemble(
             )
             updated = dict(item)
             updated["path"] = str(dst)
-            blended_fitted.append(updated)
-        fitted = blended_fitted
+            return updated
+
+        workers = cpu_prep_workers(pending=len(fitted) or 1)
+        logger.info("Stage 6 cinema blend %s clips with %s CPU threads", len(fitted), workers)
+        if workers == 1 or len(fitted) <= 1:
+            fitted = [_blend(item) for item in fitted]
+        else:
+            with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="stage6-cinema") as pool:
+                fitted = list(pool.map(_blend, fitted))
 
     fg_clips = [
         (float(item["start"]), Path(item["path"]))

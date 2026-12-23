@@ -8,7 +8,9 @@ speaker IDs when pyannote is unavailable or collapses to one speaker.
 from __future__ import annotations
 
 import logging
+import threading
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -18,6 +20,11 @@ from autodub.audio.io import load_wav, to_mono
 from autodub.models import DialogueSegment
 
 logger = logging.getLogger(__name__)
+
+# Gender / F0 only needs a short voiced window. Cluster refs are 6–12s; analysing
+# the full clip with a Python YIN loop is what stalled Stage 5.
+ANALYSIS_MAX_S = 2.5
+ANALYSIS_TARGET_SR = 16000
 
 GENDER_MALE = "male"
 GENDER_FEMALE = "female"
@@ -50,6 +57,11 @@ YIN_THRESHOLD = 0.15
 # Tight enough that distinct same-gender actors stay in separate clusters.
 WITHIN_GENDER_MERGE = 0.26
 WITHIN_GENDER_F0_GAP_HZ = 32.0
+
+_WAV_CACHE_LOCK = threading.Lock()
+_WAV_GENDER_CACHE: dict[tuple[str, int, int], tuple[str, float]] = {}
+_WAV_ACOUSTICS_CACHE: dict[tuple[str, int, int], "SegmentAcoustics"] = {}
+_GENDER_COMPUTE_COUNT = 0
 
 
 @dataclass
@@ -131,7 +143,7 @@ def genders_conflict(a: str, b: str) -> bool:
 
 
 def estimate_clip_acoustics(clip: np.ndarray, sr: int) -> SegmentAcoustics:
-    mono = to_mono(np.asarray(clip, dtype=np.float32))
+    mono, sr = prepare_analysis_audio(clip, sr)
     duration = float(mono.size) / float(sr) if sr else 0.0
     contour = yin_f0_contour(mono, sr)
     voiced = np.array([v for v in contour if v > 0.0], dtype=np.float32)
@@ -168,13 +180,99 @@ def estimate_clip_acoustics(clip: np.ndarray, sr: int) -> SegmentAcoustics:
     )
 
 
-def estimate_wav_gender(path: Path | str) -> tuple[str, float]:
+def wav_cache_key(path: Path | str) -> tuple[str, int, int] | None:
     try:
-        audio, sr = load_wav(path)
-        acoustics = estimate_clip_acoustics(to_mono(audio), sr)
+        resolved = Path(path).resolve()
+        stat = resolved.stat()
+        mtime_ns = int(getattr(stat, "st_mtime_ns", int(stat.st_mtime * 1e9)))
+        return str(resolved), mtime_ns, int(stat.st_size)
+    except OSError:
+        return None
+
+
+def clear_wav_analysis_cache() -> None:
+    global _GENDER_COMPUTE_COUNT
+    with _WAV_CACHE_LOCK:
+        _WAV_GENDER_CACHE.clear()
+        _WAV_ACOUSTICS_CACHE.clear()
+        _GENDER_COMPUTE_COUNT = 0
+
+
+def gender_compute_count() -> int:
+    with _WAV_CACHE_LOCK:
+        return int(_GENDER_COMPUTE_COUNT)
+
+
+def estimate_wav_acoustics(path: Path | str) -> SegmentAcoustics:
+    global _GENDER_COMPUTE_COUNT
+    key = wav_cache_key(path)
+    if key is not None:
+        with _WAV_CACHE_LOCK:
+            cached = _WAV_ACOUSTICS_CACHE.get(key)
+        if cached is not None:
+            return cached
+    audio, sr = load_wav(path)
+    acoustics = estimate_clip_acoustics(to_mono(audio), sr)
+    with _WAV_CACHE_LOCK:
+        _GENDER_COMPUTE_COUNT += 1
+        if key is not None:
+            _WAV_ACOUSTICS_CACHE[key] = acoustics
+            _WAV_GENDER_CACHE[key] = (acoustics.gender, acoustics.median_f0_hz)
+    return acoustics
+
+
+def estimate_wav_gender(path: Path | str) -> tuple[str, float]:
+    global _GENDER_COMPUTE_COUNT
+    key = wav_cache_key(path)
+    if key is not None:
+        with _WAV_CACHE_LOCK:
+            cached = _WAV_GENDER_CACHE.get(key)
+        if cached is not None:
+            return cached
+    try:
+        acoustics = estimate_wav_acoustics(path)
         return acoustics.gender, acoustics.median_f0_hz
     except Exception:
-        return GENDER_UNKNOWN, 0.0
+        result = (GENDER_UNKNOWN, 0.0)
+        with _WAV_CACHE_LOCK:
+            _GENDER_COMPUTE_COUNT += 1
+            if key is not None:
+                _WAV_GENDER_CACHE[key] = result
+        return result
+
+
+def warm_wav_analysis_cache(paths: list[Path | str]) -> None:
+    """Analyse each unique reference clip once before a parallel Stage 5 prep."""
+    seen: set[str] = set()
+    for path in paths:
+        if path is None:
+            continue
+        resolved = str(Path(path))
+        if resolved in seen:
+            continue
+        seen.add(resolved)
+        if Path(path).exists():
+            estimate_wav_gender(path)
+
+
+def prepare_analysis_audio(
+    clip: np.ndarray,
+    sr: int,
+    *,
+    max_s: float = ANALYSIS_MAX_S,
+    target_sr: int = ANALYSIS_TARGET_SR,
+) -> tuple[np.ndarray, int]:
+    """Cap the analysis window and downsample so F0/MFCC stay cheap on 44.1 kHz refs."""
+    mono = to_mono(np.asarray(clip, dtype=np.float32))
+    if sr <= 0 or mono.size == 0:
+        return mono, max(1, int(sr or target_sr))
+    max_n = max(1, int(round(float(max_s) * sr)))
+    if mono.size > max_n:
+        mono = _loudest_window(mono, max_n)
+    if sr != int(target_sr):
+        mono = _resample_linear(mono, sr, int(target_sr))
+        sr = int(target_sr)
+    return mono.astype(np.float32), int(sr)
 
 
 def yin_f0_contour(
@@ -196,6 +294,9 @@ def yin_f0_contour(
     max_lag = min(win - 2, int(sr / fmin))
     if max_lag <= min_lag:
         return [0.0]
+    cuda_contour = _cuda_yin_f0_contour(clip, sr, hop, win, min_lag, max_lag)
+    if cuda_contour is not None:
+        return cuda_contour
     contour: list[float] = []
     for start in range(0, max(1, clip.size - win + 1), hop):
         frame = clip[start : start + win]
@@ -212,10 +313,29 @@ def annotate_segment_genders(
     sr: int,
 ) -> dict[str, SegmentAcoustics]:
     acoustics: dict[str, SegmentAcoustics] = {}
-    for seg in segments:
+    if not segments:
+        return acoustics
+
+    def _one(seg: DialogueSegment) -> tuple[str, SegmentAcoustics]:
         clip = _slice(mono, sr, seg.start, seg.end)
-        info = estimate_clip_acoustics(clip, sr)
-        acoustics[seg.id] = info
+        return seg.id, estimate_clip_acoustics(clip, sr)
+
+    workers = 1
+    try:
+        from autodub.gpu import cpu_prep_workers
+
+        workers = cpu_prep_workers(pending=len(segments))
+    except Exception:
+        workers = 1
+    if workers == 1 or len(segments) == 1:
+        rows = [_one(seg) for seg in segments]
+    else:
+        with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="stage3-f0") as pool:
+            rows = list(pool.map(_one, segments))
+    by_id = {seg.id: seg for seg in segments}
+    for seg_id, info in rows:
+        acoustics[seg_id] = info
+        seg = by_id[seg_id]
         if seg.is_dubbed:
             seg.median_f0_hz = round(float(info.median_f0_hz), 2)
             seg.gender = info.gender
@@ -663,29 +783,23 @@ def _next_speaker_index(used: set[str]) -> int:
 def _yin_frame(frame: np.ndarray, sr: int, min_lag: int, max_lag: int) -> float:
     if frame.size < max_lag + 2:
         return 0.0
-    windowed = frame.astype(np.float32)
+    windowed = np.asarray(frame, dtype=np.float64)
     windowed = windowed - float(np.mean(windowed))
     energy = float(np.dot(windowed, windowed))
     if energy < 1e-6:
         return 0.0
-    # Difference function d(tau).
     max_lag = min(max_lag, windowed.size - 1)
-    d = np.zeros(max_lag + 1, dtype=np.float64)
-    for tau in range(1, max_lag + 1):
-        delta = windowed[: windowed.size - tau] - windowed[tau:]
-        d[tau] = float(np.dot(delta, delta))
-    # Cumulative mean normalised difference.
+    d = _yin_difference(windowed, max_lag)
     cmnd = np.ones_like(d)
-    running = 0.0
-    for tau in range(1, max_lag + 1):
-        running += d[tau]
-        cmnd[tau] = d[tau] * tau / (running + 1e-12)
+    running = np.cumsum(d)
+    taus = np.arange(1, max_lag + 1)
+    cmnd[1:] = d[1:] * taus / (running[1:] + 1e-12)
     tau = None
     for candidate in range(min_lag, max_lag + 1):
         if cmnd[candidate] < YIN_THRESHOLD:
             while candidate + 1 <= max_lag and cmnd[candidate + 1] < cmnd[candidate]:
                 candidate += 1
-            tau = candidate
+            tau = float(candidate)
             break
     if tau is None:
         region = cmnd[min_lag : max_lag + 1]
@@ -694,19 +808,148 @@ def _yin_frame(frame: np.ndarray, sr: int, min_lag: int, max_lag: int) -> float:
         rel = int(np.argmin(region))
         if float(region[rel]) > 0.45:
             return 0.0
-        tau = min_lag + rel
-    # Parabolic interpolation around tau.
-    if 1 <= tau < max_lag:
-        s0, s1, s2 = cmnd[tau - 1], cmnd[tau], cmnd[tau + 1]
+        tau = float(min_lag + rel)
+    tau_i = int(round(tau))
+    if 1 <= tau_i < max_lag:
+        s0, s1, s2 = cmnd[tau_i - 1], cmnd[tau_i], cmnd[tau_i + 1]
         denom = 2.0 * (2.0 * s1 - s2 - s0)
         if abs(denom) > 1e-12:
-            tau = tau + (s2 - s0) / denom
+            tau = tau_i + (s2 - s0) / denom
     if tau <= 0:
         return 0.0
     f0 = float(sr) / float(tau)
     if f0 < F0_MIN_HZ or f0 > F0_MAX_HZ:
         return 0.0
     return f0
+
+
+def _yin_difference(windowed: np.ndarray, max_lag: int) -> np.ndarray:
+    """Vectorized YIN difference d(tau) via prefix energy + FFT autocorrelation."""
+    n = int(windowed.size)
+    d = np.zeros(max_lag + 1, dtype=np.float64)
+    sq = windowed * windowed
+    csum = np.concatenate(([0.0], np.cumsum(sq)))
+    nfft = 1 << (2 * n - 1).bit_length()
+    spec = np.fft.rfft(windowed, nfft)
+    acf = np.fft.irfft(spec * np.conjugate(spec), nfft)[: max_lag + 1]
+    taus = np.arange(1, max_lag + 1)
+    left = csum[n - taus] - csum[0]
+    right = csum[n] - csum[taus]
+    d[1:] = left + right - 2.0 * acf[1:]
+    return d
+
+
+def _cuda_yin_f0_contour(
+    clip: np.ndarray,
+    sr: int,
+    hop: int,
+    win: int,
+    min_lag: int,
+    max_lag: int,
+) -> list[float] | None:
+    """Batched YIN on CUDA when torch is present; otherwise None (CPU fallback)."""
+    try:
+        import torch
+    except Exception:
+        return None
+    try:
+        if not torch.cuda.is_available():
+            return None
+        device = torch.device("cuda")
+        wav = torch.as_tensor(np.asarray(clip, dtype=np.float32), device=device)
+        if wav.numel() < win:
+            return [0.0]
+        frames = wav.unfold(0, win, hop)
+        if frames.numel() == 0:
+            return [0.0]
+        frames = frames - frames.mean(dim=1, keepdim=True)
+        energy = (frames * frames).sum(dim=1)
+        n = int(frames.shape[1])
+        n_frames = int(frames.shape[0])
+        nfft = 1 << (2 * n - 1).bit_length()
+        spec = torch.fft.rfft(frames, n=nfft)
+        acf = torch.fft.irfft(spec * spec.conj(), n=nfft)[:, : max_lag + 1]
+        sq = frames * frames
+        csum = torch.cumsum(sq, dim=1)
+        zeros = torch.zeros((n_frames, 1), device=device, dtype=csum.dtype)
+        csum = torch.cat([zeros, csum], dim=1)
+        taus = torch.arange(1, max_lag + 1, device=device)
+        left = csum[:, n - taus] - csum[:, :1]
+        right = csum[:, n:] - csum[:, taus]
+        d = torch.zeros((n_frames, max_lag + 1), device=device, dtype=frames.dtype)
+        d[:, 1:] = left + right - 2.0 * acf[:, 1:]
+        running = torch.cumsum(d, dim=1)
+        cmnd = torch.ones_like(d)
+        cmnd[:, 1:] = d[:, 1:] * taus.to(dtype=d.dtype) / (running[:, 1:] + 1e-12)
+        contour: list[float] = []
+        cmnd_cpu = cmnd.detach().cpu().numpy()
+        energy_cpu = energy.detach().cpu().numpy()
+        for i in range(n_frames):
+            if float(energy_cpu[i]) < 1e-6:
+                contour.append(0.0)
+                continue
+            contour.append(_f0_from_cmnd(cmnd_cpu[i], sr, min_lag, max_lag))
+        return contour or [0.0]
+    except Exception as exc:  # noqa: BLE001 — CUDA is optional
+        logger.info("CUDA F0 unavailable (%s); using CPU YIN", exc)
+        return None
+
+
+def _f0_from_cmnd(cmnd: np.ndarray, sr: int, min_lag: int, max_lag: int) -> float:
+    tau = None
+    for candidate in range(min_lag, max_lag + 1):
+        if cmnd[candidate] < YIN_THRESHOLD:
+            while candidate + 1 <= max_lag and cmnd[candidate + 1] < cmnd[candidate]:
+                candidate += 1
+            tau = float(candidate)
+            break
+    if tau is None:
+        region = cmnd[min_lag : max_lag + 1]
+        if region.size == 0:
+            return 0.0
+        rel = int(np.argmin(region))
+        if float(region[rel]) > 0.45:
+            return 0.0
+        tau = float(min_lag + rel)
+    tau_i = int(round(tau))
+    if 1 <= tau_i < max_lag:
+        s0, s1, s2 = float(cmnd[tau_i - 1]), float(cmnd[tau_i]), float(cmnd[tau_i + 1])
+        denom = 2.0 * (2.0 * s1 - s2 - s0)
+        if abs(denom) > 1e-12:
+            tau = tau_i + (s2 - s0) / denom
+    if tau <= 0:
+        return 0.0
+    f0 = float(sr) / float(tau)
+    if f0 < F0_MIN_HZ or f0 > F0_MAX_HZ:
+        return 0.0
+    return f0
+
+
+def _loudest_window(mono: np.ndarray, max_n: int) -> np.ndarray:
+    if mono.size <= max_n:
+        return mono
+    hop = max(1, max_n // 4)
+    best_start = 0
+    best_energy = -1.0
+    for start in range(0, mono.size - max_n + 1, hop):
+        window = mono[start : start + max_n]
+        energy = float(np.dot(window, window))
+        if energy > best_energy:
+            best_energy = energy
+            best_start = start
+    return mono[best_start : best_start + max_n]
+
+
+def _resample_linear(mono: np.ndarray, sr: int, target_sr: int) -> np.ndarray:
+    if sr <= 0 or target_sr <= 0 or mono.size == 0 or sr == target_sr:
+        return mono.astype(np.float32)
+    duration = mono.size / float(sr)
+    n = max(1, int(round(duration * target_sr)))
+    if mono.size == 1:
+        return np.full(n, float(mono[0]), dtype=np.float32)
+    x_old = np.linspace(0.0, 1.0, mono.size, endpoint=False)
+    x_new = np.linspace(0.0, 1.0, n, endpoint=False)
+    return np.interp(x_new, x_old, mono.astype(np.float64)).astype(np.float32)
 
 
 def _autocorr_frame(frame: np.ndarray, sr: int, min_lag: int, max_lag: int) -> float:

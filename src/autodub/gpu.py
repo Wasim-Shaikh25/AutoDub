@@ -274,10 +274,37 @@ def lipsync_workers_for_gpu(total_gb: float, *, backend: str = "musetalk") -> in
     )
 
 
+# Host DSP / I/O pools must stay well below a 96-vCPU box. Raw os.cpu_count()
+# threads fight the GIL and OpenBLAS/librosa and stall Stage 5 for tens of minutes.
+CPU_PREP_WORKER_CAP = 8
+FFMPEG_THREAD_CAP = 8
+
+
 def host_cpu_count(cpu_count: int | None = None) -> int:
     if cpu_count is not None:
         return max(1, int(cpu_count))
     return max(1, int(os.cpu_count() or 1))
+
+
+def cpu_prep_workers(
+    pending: int | None = None,
+    *,
+    cpu_count: int | None = None,
+    cap: int = CPU_PREP_WORKER_CAP,
+) -> int:
+    """Bounded CPU threads for DSP, reference prep, mix I/O, and QA.
+
+    Never returns raw ``os.cpu_count()`` on a many-core host.
+    """
+    workers = max(1, min(int(cap), host_cpu_count(cpu_count)))
+    if pending is not None:
+        workers = min(workers, max(1, int(pending)))
+    return workers
+
+
+def ffmpeg_threads(cpu_count: int | None = None) -> int:
+    """FFmpeg ``-threads`` value: multi-core, but never the full 96-vCPU count."""
+    return max(1, min(FFMPEG_THREAD_CAP, host_cpu_count(cpu_count)))
 
 
 def clamp_worker_count(

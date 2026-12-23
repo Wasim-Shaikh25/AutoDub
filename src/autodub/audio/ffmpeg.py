@@ -22,6 +22,12 @@ def require_ffmpeg() -> str:
     return path
 
 
+def ffmpeg_thread_args() -> list[str]:
+    from autodub.gpu import ffmpeg_threads
+
+    return ["-threads", str(ffmpeg_threads())]
+
+
 def run_ffmpeg(
     args: list[str],
     *,
@@ -30,7 +36,10 @@ def run_ffmpeg(
     backoff_s: float = 0.25,
 ) -> subprocess.CompletedProcess[str]:
     require_ffmpeg()
-    cmd = ["ffmpeg", "-hide_banner", "-y", *args]
+    threaded = list(args)
+    if "-threads" not in threaded:
+        threaded = [*ffmpeg_thread_args(), *threaded]
+    cmd = ["ffmpeg", "-hide_banner", "-y", *threaded]
     logger.debug("ffmpeg %s", " ".join(args))
 
     def _once() -> subprocess.CompletedProcess[str]:
@@ -185,8 +194,65 @@ def mux_video(video: Path, audio: Path, output: Path, subtitle: Path | None = No
     if subtitle and Path(subtitle).exists():
         args.extend(["-i", str(subtitle), "-map", "2:0", "-c:s", "mov_text"])
     args.append(str(output))
-    run_ffmpeg(args)
+    try:
+        run_ffmpeg(args)
+    except FFmpegError:
+        logger.warning("Stream-copy mux failed; re-encoding video")
+        _mux_video_reencode(video, audio, output, subtitle=subtitle, audio_codec=audio_codec)
     return output
+
+
+def _mux_video_reencode(
+    video: Path,
+    audio: Path,
+    output: Path,
+    *,
+    subtitle: Path | None,
+    audio_codec: str,
+) -> None:
+    from autodub.lipsync.encode import video_encoder
+
+    encoder = video_encoder()
+    args = [
+        "-i",
+        str(video),
+        "-i",
+        str(audio),
+        "-map",
+        "0:v:0",
+        "-map",
+        "1:a:0",
+        "-c:v",
+        encoder,
+        "-pix_fmt",
+        "yuv420p",
+        "-c:a",
+        audio_codec,
+        "-b:a",
+        "192k",
+        "-shortest",
+    ]
+    if encoder == "h264_nvenc":
+        args.extend(["-preset", "p4", "-cq", "19"])
+    else:
+        args.extend(["-preset", "veryfast", "-crf", "18"])
+    if subtitle and Path(subtitle).exists():
+        args.extend(["-i", str(subtitle), "-map", "2:0", "-c:s", "mov_text"])
+    args.append(str(output))
+    try:
+        run_ffmpeg(args)
+    except FFmpegError:
+        if encoder == "libx264":
+            raise
+        logger.warning("NVENC mux failed; retrying with libx264")
+        args = [a if a != encoder else "libx264" for a in args]
+        if "-preset" in args:
+            preset_at = args.index("-preset")
+            args[preset_at + 1] = "veryfast"
+        if "-cq" in args:
+            cq_at = args.index("-cq")
+            args[cq_at] = "-crf"
+        run_ffmpeg(args)
 
 
 def mux_soft_subtitles(video: Path, subtitle: Path, output: Path) -> Path:

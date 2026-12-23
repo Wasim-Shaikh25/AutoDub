@@ -66,6 +66,61 @@ class NLLBTranslator(Translator):
         out = self._tokenizer.batch_decode(generated, skip_special_tokens=True)[0].strip()
         return out or text
 
+    def translate_batch(
+        self,
+        items: list[dict],
+        *,
+        source_lang: str,
+        target_lang: str,
+    ) -> list:
+        from autodub.gpu import auto_whisper_batch_size
+        from autodub.translate.result import TranslationResult
+
+        if not items:
+            return []
+        self._load()
+        assert self._tokenizer is not None and self._model is not None
+        src = nllb_code(source_lang)
+        tgt = nllb_code(target_lang)
+        self._tokenizer.src_lang = src
+        forced_bos = self._tokenizer.convert_tokens_to_ids(tgt)
+        batch_size = max(1, int(auto_whisper_batch_size(self.device)))
+        results: list[TranslationResult] = []
+        from autodub.retry import retry_call
+
+        for start in range(0, len(items), batch_size):
+            chunk = items[start : start + batch_size]
+            texts = [str(item.get("text") or "") for item in chunk]
+            encoded = self._tokenizer(
+                texts,
+                return_tensors="pt",
+                padding=True,
+                truncation=True,
+                max_length=256,
+            )
+            encoded = {k: v.to(self.device) for k, v in encoded.items()}
+            generated = retry_call(
+                lambda enc=encoded: self._model.generate(
+                    **enc,
+                    forced_bos_token_id=forced_bos,
+                    max_new_tokens=128,
+                ),
+                attempts=3,
+                backoff_s=0.3,
+                label="nllb batch generate",
+            )
+            decoded = self._tokenizer.batch_decode(generated, skip_special_tokens=True)
+            for item, text, raw in zip(chunk, texts, decoded):
+                translated = (raw or "").strip() or text
+                translated = condense_to_window(
+                    translated,
+                    float(item.get("duration_s") or 1.0),
+                    target_lang=target_lang,
+                )
+                tag = infer_emotion_offline(text)
+                results.append(TranslationResult(translated, tag.emotion, tag.intensity))
+        return results
+
     def translate_line(
         self,
         text: str,

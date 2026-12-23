@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -28,6 +29,7 @@ from autodub.audio.qa import (
     translation_sanity,
 )
 from autodub.config import Settings
+from autodub.gpu import cpu_prep_workers
 from autodub.models import LAYER_FOREGROUND
 from autodub.stages.synthesize import load_fitted, load_sync_report
 from autodub.stages.transcribe import load_segments
@@ -108,7 +110,8 @@ def run_qa_repair(
     dub_intensity: list[float] = []
 
     fitted_by_id = {item.get("segment_id"): item for item in fitted}
-    for item in sync_segments:
+
+    def _measure(item: dict) -> dict:
         seg_id = str(item.get("segment_id") or "")
         start = float(item.get("placed_start") or 0.0)
         end = float(item.get("placed_end") or start)
@@ -117,10 +120,6 @@ def run_qa_repair(
         orig_start = float(item.get("original_start") or (original.start if original else start))
         orig_end = float(item.get("original_end") or (original.end if original else end))
         clarity = measure_clarity(mixed, fg, bgm, sr, start, end)
-        if layer == LAYER_FOREGROUND:
-            speech_levels.append(float(clarity["speech_db"]))
-        clarity_rows.append({"segment_id": seg_id, "layer": layer, **clarity})
-
         a = max(0, int(round(orig_start * sr)))
         b = min(vocals.shape[0], int(round(orig_end * sr)))
         orig_feat = intensity_features(to_mono(vocals[a:b]), sr) if b > a else intensity_features(np.zeros(1), sr)
@@ -128,17 +127,6 @@ def run_qa_repair(
         db = min(fg.shape[0], int(round(end * sr)))
         dub_feat = intensity_features(to_mono(fg[da:db]), sr) if db > da else intensity_features(np.zeros(1), sr)
         comparison = compare_intensity(orig_feat, dub_feat)
-        intensity_rows.append(
-            {
-                "segment_id": seg_id,
-                "original": orig_feat,
-                "dubbed": dub_feat,
-                **comparison,
-            }
-        )
-        orig_intensity.append(float(orig_feat.get("active_db") or orig_feat.get("rms_db") or -120.0))
-        dub_intensity.append(float(dub_feat.get("active_db") or dub_feat.get("rms_db") or -120.0))
-
         source_text = original.text if original else str(item.get("original_text") or "")
         translated = str(
             item.get("rewritten_text")
@@ -153,7 +141,42 @@ def run_qa_repair(
             target_lang=settings.target_lang,
             duration_s=max(0.2, orig_end - orig_start),
         )
-        translation_rows.append({"segment_id": seg_id, "text": translated, **sanity})
+        return {
+            "seg_id": seg_id,
+            "layer": layer,
+            "clarity": clarity,
+            "orig_feat": orig_feat,
+            "dub_feat": dub_feat,
+            "comparison": comparison,
+            "translated": translated,
+            "sanity": sanity,
+        }
+
+    workers = cpu_prep_workers(pending=len(sync_segments) or 1)
+    logger.info("Stage 6 QA measuring %s segments with %s CPU threads", len(sync_segments), workers)
+    if workers == 1 or len(sync_segments) <= 1:
+        measured = [_measure(item) for item in sync_segments]
+    else:
+        with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="stage6-qa") as pool:
+            measured = list(pool.map(_measure, sync_segments))
+    for row in measured:
+        clarity = row["clarity"]
+        if row["layer"] == LAYER_FOREGROUND:
+            speech_levels.append(float(clarity["speech_db"]))
+        clarity_rows.append({"segment_id": row["seg_id"], "layer": row["layer"], **clarity})
+        orig_feat = row["orig_feat"]
+        dub_feat = row["dub_feat"]
+        intensity_rows.append(
+            {
+                "segment_id": row["seg_id"],
+                "original": orig_feat,
+                "dubbed": dub_feat,
+                **row["comparison"],
+            }
+        )
+        orig_intensity.append(float(orig_feat.get("active_db") or orig_feat.get("rms_db") or -120.0))
+        dub_intensity.append(float(dub_feat.get("active_db") or dub_feat.get("rms_db") or -120.0))
+        translation_rows.append({"segment_id": row["seg_id"], "text": row["translated"], **row["sanity"]})
 
     median_speech = safe_median(speech_levels, default=-22.0)
     clarity_fail = 0

@@ -20,7 +20,10 @@ from autodub.audio.diarize import (
     speaker_summary,
 )
 from autodub.audio.io import load_wav, rms, save_wav, to_mono
+from concurrent.futures import ThreadPoolExecutor
+
 from autodub.config import Settings
+from autodub.gpu import cpu_prep_workers
 from autodub.models import DialogueSegment
 from autodub.stages.transcribe import load_segments, save_segments
 
@@ -105,13 +108,21 @@ def run_speaker_refs(
 
     lines_dir = stage_dir / "lines"
     lines_dir.mkdir(parents=True, exist_ok=True)
-    for seg in segments:
-        if not seg.is_dubbed:
-            continue
+    dubbed_segs = [seg for seg in segments if seg.is_dubbed]
+
+    def _write_line(seg: DialogueSegment) -> None:
         clip = _slice(mono, sr, seg.start, seg.end)
         if clip.size == 0:
             clip = np.zeros(int(0.4 * sr), dtype=np.float32)
         save_wav(lines_dir / f"{seg.id}.wav", clip, sr)
+
+    workers = cpu_prep_workers(pending=len(dubbed_segs) or 1)
+    if workers == 1 or len(dubbed_segs) <= 1:
+        for seg in dubbed_segs:
+            _write_line(seg)
+    else:
+        with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="stage3-lines") as pool:
+            list(pool.map(_write_line, dubbed_segs))
 
     (stage_dir / "refs.json").write_text(json.dumps(refs, indent=2), encoding="utf-8")
     return refs

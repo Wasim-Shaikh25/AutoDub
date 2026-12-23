@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import shutil
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -38,6 +38,7 @@ from autodub.device import resolve_device
 from autodub.emotion import EmotionTag, blend_emotion_intensity, intensity_from_waveform
 from autodub.gpu import (
     clamp_worker_count,
+    cpu_prep_workers,
     effective_tts_workers_with_llm,
     log_worker_plan,
     plan_tts_workers,
@@ -589,7 +590,7 @@ def prepare_stage5_lines(
     faults: list[dict] = []
     if not segments:
         return [], faults
-    workers = max(1, min(len(segments), int(os.cpu_count() or 1)))
+    workers = cpu_prep_workers(pending=len(segments))
     logger.info("Stage 5 preparing %s lines with %s CPU threads", len(segments), workers)
 
     vocals_mono = None
@@ -599,9 +600,19 @@ def prepare_stage5_lines(
         audio, vocals_sr = load_wav(vocals_path)
         vocals_mono = to_mono(audio)
 
+    cache = _Stage5PrepCache()
+    cache.prewarm(work_dir, refs, segments)
+
     def _one(seg: DialogueSegment) -> dict | None:
         return _prepare_stage5_line(
-            work_dir, seg, refs, settings, raw_dir, vocals_mono=vocals_mono, vocals_sr=vocals_sr
+            work_dir,
+            seg,
+            refs,
+            settings,
+            raw_dir,
+            vocals_mono=vocals_mono,
+            vocals_sr=vocals_sr,
+            cache=cache,
         )
 
     prepared: list[dict] = []
@@ -616,6 +627,105 @@ def prepare_stage5_lines(
     return prepared, faults
 
 
+class _Stage5PrepCache:
+    """Per-run cache so each unique speaker/line WAV is analysed once."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self.gender: dict[str, str] = {}
+        self.clean: dict[str, bool] = {}
+        self.duration: dict[str, float] = {}
+        self.prosody: dict[str, object] = {}
+
+    def prewarm(self, work_dir: Path, refs: dict, segments: list[DialogueSegment]) -> None:
+        from autodub.audio.diarize import warm_wav_analysis_cache
+
+        paths: list[Path] = []
+        for ref in (refs or {}).values():
+            if ref:
+                paths.append(Path(ref))
+        secondary = work_dir / "stage3" / "secondary.wav"
+        if secondary.exists():
+            paths.append(secondary)
+        lines_dir = work_dir / "stage3" / "lines"
+        if lines_dir.exists():
+            paths.extend(sorted(lines_dir.glob("*.wav")))
+        for seg in segments:
+            line_ref = line_emotion_ref(work_dir, seg.id)
+            if line_ref:
+                paths.append(line_ref)
+        warm_wav_analysis_cache(paths)
+        for path in paths:
+            self.gender_of(path)
+            self.is_clean(path)
+            self.duration_of(path)
+            self.prosody_of(path)
+
+    def _key(self, path: Path | str) -> str:
+        try:
+            return str(Path(path).resolve())
+        except OSError:
+            return str(path)
+
+    def gender_of(self, path: Path | None) -> str:
+        if path is None or not Path(path).exists():
+            return GENDER_UNKNOWN
+        key = self._key(path)
+        with self._lock:
+            cached = self.gender.get(key)
+        if cached is not None:
+            return cached
+        gender, _f0 = estimate_wav_gender(path)
+        with self._lock:
+            self.gender[key] = gender
+        return gender
+
+    def is_clean(self, path: Path | None) -> bool:
+        if path is None or not Path(path).exists():
+            return False
+        key = self._key(path)
+        with self._lock:
+            cached = self.clean.get(key)
+        if cached is not None:
+            return cached
+        value = _ref_is_clean_uncached(Path(path))
+        with self._lock:
+            self.clean[key] = value
+        return value
+
+    def duration_of(self, path: Path | None) -> float:
+        if path is None or not Path(path).exists():
+            return 0.0
+        key = self._key(path)
+        with self._lock:
+            cached = self.duration.get(key)
+        if cached is not None:
+            return cached
+        try:
+            value = float(wav_duration(path))
+        except Exception:
+            value = 0.0
+        with self._lock:
+            self.duration[key] = value
+        return value
+
+    def prosody_of(self, path: Path | None):
+        if path is None or not Path(path).exists():
+            return None
+        key = self._key(path)
+        with self._lock:
+            cached = self.prosody.get(key)
+        if cached is not None:
+            return cached
+        try:
+            value = extract_line_prosody(Path(path), 0.0, 1e9, pause_s=0.25)
+        except Exception:
+            value = None
+        with self._lock:
+            self.prosody[key] = value
+        return value
+
+
 def _prepare_stage5_line(
     work_dir: Path,
     seg: DialogueSegment,
@@ -624,6 +734,7 @@ def _prepare_stage5_line(
     raw_dir: Path,
     vocals_mono=None,
     vocals_sr: int | None = None,
+    cache: _Stage5PrepCache | None = None,
 ) -> dict | None:
     text = (seg.translated or "").strip()
     if not text or looks_like_source_language(text, settings.source_lang, settings.target_lang):
@@ -645,7 +756,7 @@ def _prepare_stage5_line(
         budget,
         seg.original_db,
     )
-    speaker_ref, emotion_ref = _select_line_refs(work_dir, refs, seg, prosody, settings)
+    speaker_ref, emotion_ref = _select_line_refs(work_dir, refs, seg, prosody, settings, cache=cache)
     mapped = map_prosody_to_tts_params(
         prosody,
         seg.emotion,
@@ -844,35 +955,40 @@ def _boost_emotion_from_line(work_dir: Path, seg: DialogueSegment) -> None:
         return
 
 
-def _line_gender(seg: DialogueSegment, line_ref: Path | None = None) -> str:
+def _line_gender(seg: DialogueSegment, line_ref: Path | None = None, cache: _Stage5PrepCache | None = None) -> str:
     gender = str(getattr(seg, "gender", "") or GENDER_UNKNOWN).strip().lower()
     if gender in {"male", "female", "child"}:
         return gender
     if line_ref and Path(line_ref).exists():
+        if cache is not None:
+            return cache.gender_of(line_ref)
         detected, _f0 = estimate_wav_gender(line_ref)
         return detected
     return GENDER_UNKNOWN
 
 
-def _ref_gender(path: Path | None) -> str:
+def _ref_gender(path: Path | None, cache: _Stage5PrepCache | None = None) -> str:
     if path is None or not Path(path).exists():
         return GENDER_UNKNOWN
+    if cache is not None:
+        return cache.gender_of(path)
     gender, _f0 = estimate_wav_gender(path)
     return gender
 
 
-def _gender_safe_ref(path: Path | None, line_gender: str) -> Path | None:
+def _gender_safe_ref(path: Path | None, line_gender: str, cache: _Stage5PrepCache | None = None) -> Path | None:
     if path is None:
         return None
     ref_path = Path(path)
     if not ref_path.exists():
         return None
-    if same_gender_ref_ok(line_gender, _ref_gender(ref_path)):
+    ref_gender = _ref_gender(ref_path, cache)
+    if same_gender_ref_ok(line_gender, ref_gender):
         return ref_path
     logger.warning(
         "Rejecting opposite-gender speaker ref %s (ref=%s, line=%s)",
         ref_path,
-        _ref_gender(ref_path),
+        ref_gender,
         line_gender,
     )
     return None
@@ -883,31 +999,39 @@ def _same_gender_cluster_ref(
     refs: dict[str, str],
     seg: DialogueSegment,
     line_gender: str,
+    cache: _Stage5PrepCache | None = None,
 ) -> Path | None:
-    preferred = _gender_safe_ref(Path(refs[seg.speaker]) if seg.speaker in refs else None, line_gender)
+    preferred = _gender_safe_ref(
+        Path(refs[seg.speaker]) if seg.speaker in refs else None, line_gender, cache
+    )
     if preferred is not None:
         return preferred
     for speaker, ref in refs.items():
         if speaker == seg.speaker:
             continue
-        safe = _gender_safe_ref(Path(ref), line_gender)
+        safe = _gender_safe_ref(Path(ref), line_gender, cache)
         if safe is not None and line_gender != GENDER_UNKNOWN:
             return safe
     line_ref = line_emotion_ref(work_dir, seg.id)
     if line_ref:
         return line_ref
     secondary = work_dir / "stage3" / "secondary.wav"
-    return _gender_safe_ref(secondary if secondary.exists() else None, line_gender)
+    return _gender_safe_ref(secondary if secondary.exists() else None, line_gender, cache)
 
 
-def _speaker_ref(work_dir: Path, refs: dict[str, str], seg: DialogueSegment) -> Path | None:
+def _speaker_ref(
+    work_dir: Path,
+    refs: dict[str, str],
+    seg: DialogueSegment,
+    cache: _Stage5PrepCache | None = None,
+) -> Path | None:
     line_ref = line_emotion_ref(work_dir, seg.id)
-    line_gender = _line_gender(seg, line_ref)
+    line_gender = _line_gender(seg, line_ref, cache)
     if seg.speaker in refs:
-        safe = _gender_safe_ref(Path(refs[seg.speaker]), line_gender)
+        safe = _gender_safe_ref(Path(refs[seg.speaker]), line_gender, cache)
         if safe is not None:
             return safe
-    return _same_gender_cluster_ref(work_dir, refs, seg, line_gender)
+    return _same_gender_cluster_ref(work_dir, refs, seg, line_gender, cache)
 
 
 def _apply_acoustic_prosody(
@@ -944,7 +1068,7 @@ def _apply_acoustic_prosody(
     return features
 
 
-def _ref_is_clean(path: Path) -> bool:
+def _ref_is_clean_uncached(path: Path) -> bool:
     try:
         audio, sr = load_wav(path)
         mono = to_mono(audio)
@@ -955,11 +1079,27 @@ def _ref_is_clean(path: Path) -> bool:
         return False
 
 
+def _ref_is_clean(path: Path, cache: _Stage5PrepCache | None = None) -> bool:
+    if cache is not None:
+        return cache.is_clean(path)
+    return _ref_is_clean_uncached(path)
+
+
+def _cached_duration(path: Path, cache: _Stage5PrepCache | None = None) -> float:
+    if cache is not None:
+        return cache.duration_of(path)
+    try:
+        return float(wav_duration(path))
+    except Exception:
+        return 0.0
+
+
 def _intensity_matched_line_ref(
     work_dir: Path,
     seg: DialogueSegment,
     features,
     line_gender: str = GENDER_UNKNOWN,
+    cache: _Stage5PrepCache | None = None,
 ) -> Path | None:
     lines_dir = work_dir / "stage3" / "lines"
     if not lines_dir.exists():
@@ -968,14 +1108,16 @@ def _intensity_matched_line_ref(
     best = None
     best_score = 1e9
     for path in sorted(lines_dir.glob("*.wav")):
-        if not _ref_is_clean(path):
+        if not _ref_is_clean(path, cache):
             continue
-        if genders_conflict(line_gender, _ref_gender(path)):
+        if genders_conflict(line_gender, _ref_gender(path, cache)):
             continue
-        try:
-            other = extract_line_prosody(path, 0.0, 1e9, pause_s=0.25)
-        except Exception:
-            continue
+        other = cache.prosody_of(path) if cache is not None else None
+        if other is None:
+            try:
+                other = extract_line_prosody(path, 0.0, 1e9, pause_s=0.25)
+            except Exception:
+                continue
         score = abs(other.intensity_mean - float(getattr(features, "intensity_mean", 0.0)))
         if other.intensity_class == target:
             score -= 0.05
@@ -988,46 +1130,47 @@ def _intensity_matched_line_ref(
     return best
 
 
-def _select_line_refs(work_dir: Path, refs: dict[str, str], seg: DialogueSegment, features, settings: Settings):
+def _select_line_refs(
+    work_dir: Path,
+    refs: dict[str, str],
+    seg: DialogueSegment,
+    features,
+    settings: Settings,
+    cache: _Stage5PrepCache | None = None,
+):
     line_ref = line_emotion_ref(work_dir, seg.id)
-    line_gender = _line_gender(seg, line_ref)
-    speaker_ref = _speaker_ref(work_dir, refs, seg)
+    line_gender = _line_gender(seg, line_ref, cache)
+    speaker_ref = _speaker_ref(work_dir, refs, seg, cache)
     use_emo_ref = settings.use_line_emotion_ref or settings.tts == "indextts2"
     emotion_ref = line_ref if use_emo_ref else None
-    own_clean = bool(line_ref and _ref_is_clean(line_ref))
+    own_clean = bool(line_ref and _ref_is_clean(line_ref, cache))
     own_dur = 0.0
     if own_clean and line_ref is not None:
-        try:
-            own_dur = float(wav_duration(line_ref))
-        except Exception:
-            own_dur = 0.0
+        own_dur = _cached_duration(line_ref, cache)
         emotion_ref = line_ref
         # A clean slice of this actor is the safest same-gender clone source.
         if own_dur >= 1.2:
             speaker_ref = line_ref
     else:
-        matched = _intensity_matched_line_ref(work_dir, seg, features, line_gender=line_gender)
+        matched = _intensity_matched_line_ref(work_dir, seg, features, line_gender=line_gender, cache=cache)
         if matched is not None:
             emotion_ref = matched
-            try:
-                matched_dur = float(wav_duration(matched))
-            except Exception:
-                matched_dur = 0.0
-            if matched_dur >= 1.2 and not genders_conflict(line_gender, _ref_gender(matched)):
-                if speaker_ref is None or genders_conflict(line_gender, _ref_gender(speaker_ref)):
+            matched_dur = _cached_duration(matched, cache)
+            if matched_dur >= 1.2 and not genders_conflict(line_gender, _ref_gender(matched, cache)):
+                if speaker_ref is None or genders_conflict(line_gender, _ref_gender(speaker_ref, cache)):
                     speaker_ref = matched
-    if speaker_ref is not None and genders_conflict(line_gender, _ref_gender(speaker_ref)):
+    if speaker_ref is not None and genders_conflict(line_gender, _ref_gender(speaker_ref, cache)):
         logger.warning(
             "Stage 5 gender guard: refusing %s ref for %s line %s",
-            _ref_gender(speaker_ref),
+            _ref_gender(speaker_ref, cache),
             line_gender,
             seg.id,
         )
-        speaker_ref = line_ref if own_clean else _same_gender_cluster_ref(work_dir, refs, seg, line_gender)
-        if speaker_ref is not None and genders_conflict(line_gender, _ref_gender(speaker_ref)):
+        speaker_ref = line_ref if own_clean else _same_gender_cluster_ref(work_dir, refs, seg, line_gender, cache)
+        if speaker_ref is not None and genders_conflict(line_gender, _ref_gender(speaker_ref, cache)):
             speaker_ref = line_ref if line_ref and Path(line_ref).exists() else None
     if settings.tts == "chatterbox-turbo":
-        speaker_ref = _turbo_safe_speaker_ref(work_dir, refs, seg, speaker_ref, line_gender)
+        speaker_ref = _turbo_safe_speaker_ref(work_dir, refs, seg, speaker_ref, line_gender, cache)
     return speaker_ref, emotion_ref
 
 
@@ -1037,30 +1180,26 @@ def _turbo_safe_speaker_ref(
     seg: DialogueSegment,
     speaker_ref: Path | None,
     line_gender: str,
+    cache: _Stage5PrepCache | None = None,
 ) -> Path | None:
     """Turbo rejects prompts of 5.0s or less; prefer a longer same-gender cluster clip."""
-    from autodub.tts.chatterbox_turbo import TURBO_MIN_PROMPT_S, wav_duration_s
+    from autodub.tts.chatterbox_turbo import TURBO_MIN_PROMPT_S
 
     if speaker_ref is not None and Path(speaker_ref).exists():
-        try:
-            if float(wav_duration_s(Path(speaker_ref))) > TURBO_MIN_PROMPT_S:
-                return speaker_ref
-        except Exception:
-            pass
-    cluster = _speaker_ref(work_dir, refs, seg)
+        if _cached_duration(Path(speaker_ref), cache) > TURBO_MIN_PROMPT_S:
+            return speaker_ref
+    cluster = _speaker_ref(work_dir, refs, seg, cache)
     if cluster is None:
-        cluster = _same_gender_cluster_ref(work_dir, refs, seg, line_gender)
-    if cluster is not None and Path(cluster).exists() and not genders_conflict(line_gender, _ref_gender(cluster)):
-        try:
-            if float(wav_duration_s(Path(cluster))) > TURBO_MIN_PROMPT_S:
-                logger.info(
-                    "Stage 5 Turbo ref: using cluster clip %s (%.2fs) instead of short line ref",
-                    Path(cluster).name,
-                    wav_duration_s(Path(cluster)),
-                )
-                return Path(cluster)
-        except Exception:
-            pass
+        cluster = _same_gender_cluster_ref(work_dir, refs, seg, line_gender, cache)
+    if cluster is not None and Path(cluster).exists() and not genders_conflict(line_gender, _ref_gender(cluster, cache)):
+        cluster_dur = _cached_duration(Path(cluster), cache)
+        if cluster_dur > TURBO_MIN_PROMPT_S:
+            logger.info(
+                "Stage 5 Turbo ref: using cluster clip %s (%.2fs) instead of short line ref",
+                Path(cluster).name,
+                cluster_dur,
+            )
+            return Path(cluster)
     return speaker_ref
 
 
