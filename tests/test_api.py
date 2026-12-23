@@ -23,6 +23,11 @@ def test_web_ui_renders(tmp_data: Path):
     assert "IndexTTS2" in res.text
     assert "Emotion" in res.text
     assert "MuseTalk" in res.text
+    assert "TTS workers" in res.text
+    assert "Lip-sync workers" in res.text
+    assert "One-shot LLM" in res.text
+    assert "Qwen/Qwen2.5-7B-Instruct" in res.text
+    assert "Enable lip-sync" in res.text
     assert "Layer" in res.text
     assert "subtitle" in res.text.lower()
     css = client.get("/static/styles.css")

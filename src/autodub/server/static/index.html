@@ -80,8 +80,8 @@
         <div class="row">
           <label>Translator
             <select name="translator">
-              <option value="llm" selected>LLM (OpenAI-compatible)</option>
-              <option value="nllb">NLLB-200 offline</option>
+              <option value="nllb" selected>NLLB-200 offline (default)</option>
+              <option value="llm">LLM (OpenAI-compatible)</option>
               <option value="stub">Stub (test)</option>
             </select>
           </label>
@@ -92,15 +92,19 @@
             </select>
           </label>
         </div>
-        <label>LLM base URL
-          <input name="llm_base_url" placeholder="https://api.openai.com/v1 or http://127.0.0.1:11434/v1" />
+        <label class="check">
+          <input name="one_shot_llm" type="checkbox" value="true" />
+          One-shot LLM translation and duration sizing (local 4-bit GPU model by default; falls back to NLLB)
+        </label>
+        <label>Local / remote LLM model
+          <input name="llm_model" placeholder="Qwen/Qwen2.5-7B-Instruct" value="Qwen/Qwen2.5-7B-Instruct" />
+        </label>
+        <label>Optional remote LLM base URL
+          <input name="llm_base_url" placeholder="Leave blank to run locally; or Ollama / OpenRouter / RunPod URL" />
         </label>
         <div class="row">
-          <label>LLM model
-            <input name="llm_model" placeholder="gpt-4o-mini / qwen2.5" />
-          </label>
-          <label>LLM API key
-            <input name="llm_api_key" type="password" placeholder="optional for local servers" />
+          <label>Optional remote LLM API key
+            <input name="llm_api_key" type="password" placeholder="only needed for a remote OpenAI-compatible server" />
           </label>
         </div>
         <div class="row">
@@ -108,7 +112,7 @@
             <input name="min_gap_ms" type="number" value="150" min="0" max="1000" />
           </label>
           <label>Max rewrite attempts
-            <input name="max_rewrite_attempts" type="number" value="3" min="0" max="8" />
+            <input name="max_rewrite_attempts" type="number" value="1" min="0" max="8" />
           </label>
         </div>
         <div class="row">
@@ -122,9 +126,9 @@
         <div class="row">
           <label>Lip-sync
             <select name="lipsync">
-              <option value="musetalk" selected>MuseTalk (GPU, default)</option>
+              <option value="none" selected>Off (stream-copy dubbed video)</option>
+              <option value="musetalk">MuseTalk (GPU)</option>
               <option value="latentsync">LatentSync (high detail)</option>
-              <option value="none">None (audio-only / CPU debug)</option>
               <option value="stub">Stub (test)</option>
             </select>
           </label>
@@ -132,7 +136,19 @@
             <input name="min_face_px" type="number" value="80" min="32" max="400" />
           </label>
         </div>
-        <p class="muted">MuseTalk Stage 7 uses GPU time. A 60-minute episode is planned at about 15–22 minutes on a 24 GB 4090/3090 when only near-frontal speaking faces are processed. Choose None for fast audio-only runs.</p>
+        <div class="row">
+          <label>TTS workers
+            <input name="tts_workers" value="auto" placeholder="auto or 1+" />
+          </label>
+          <label>Lip-sync workers
+            <input name="lipsync_workers" value="auto" placeholder="auto or 1+" />
+          </label>
+        </div>
+        <label class="check">
+          <input name="lip_sync" type="checkbox" value="true" />
+          Enable lip-sync (MuseTalk). Off by default: dubbed audio and subtitles are muxed with stream copy
+        </label>
+        <p class="muted">Lip-sync is optional. Leave it off for a near-instant `-c:v copy` mux. Turn it on to run VRAM-sized MuseTalk workers and keyframe-aligned stitching.</p>
         <label class="check">
           <input name="preserve_bg_vocals" type="checkbox" value="true" checked />
           Keep Layer 3 ambient crowd bed and dub intelligible background speech at original quiet intensity

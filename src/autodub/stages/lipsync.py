@@ -7,14 +7,18 @@ import logging
 import shutil
 from pathlib import Path
 
-from autodub.audio.ffmpeg import run_ffmpeg
+from autodub.audio.ffmpeg import cuda_hwaccel_args, run_ffmpeg
 from autodub.config import Settings
+from autodub.device import resolve_device
+from autodub.gpu import auto_lipsync_batch_size, auto_lipsync_workers, resolve_worker_count
 from autodub.lipsync.base import LipSyncJob
 from autodub.lipsync.encode import encode_video, mux_audio, stitch_windows, video_encoder
 from autodub.lipsync.faces import analyze_window_faces, av_sync_correlation, vocal_envelope_for_window
 from autodub.lipsync.factory import build_lipsync
+from autodub.lipsync.parallel import sync_windows_parallel
 from autodub.lipsync.timing import probe_video_timing, window_frame_range
 from autodub.models import LAYER_FOREGROUND
+from autodub.retry import retry_call, retry_settings
 from autodub.stages.synthesize import load_sync_report
 
 logger = logging.getLogger(__name__)
@@ -39,21 +43,45 @@ def run_lipsync(
 
     outputs = dict(assembled)
     if settings.lipsync == "none":
+        dubbed_srt = Path(assembled.get("dubbed_srt") or "")
+        source_video = Path(assembled.get("video") or source_video)
+        if dubbed_srt.exists() and source_video.exists():
+            try:
+                from autodub.audio.ffmpeg import mux_soft_subtitles
+
+                mux_soft_subtitles(source_video, dubbed_srt, source_video)
+                outputs["video"] = str(source_video)
+                outputs["video_codec"] = "copy"
+                outputs["subtitles_muxed"] = "soft"
+            except Exception as exc:  # noqa: BLE001 — keep the copy-muxed dubbed video
+                logger.warning("Soft subtitle mux skipped (%s); keeping stream-copied dubbed video", exc)
         report = {
             "lipsync": "none",
             "skipped": True,
             "reason": "lip-sync disabled",
+            "video_codec": "copy",
             "windows": [],
         }
         (stage_dir / "lipsync_report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
         outputs["lipsync"] = "none"
         outputs["lipsync_report"] = str(stage_dir / "lipsync_report.json")
+        outputs.setdefault("video_codec", "copy")
         return outputs
 
     backend = build_lipsync(settings)
     if backend is None:
         outputs["lipsync"] = "none"
         return outputs
+
+    device = resolve_device(settings.device)
+    lipsync_backend = "stub" if settings.backend == "stub" else backend.name
+    workers = resolve_worker_count(
+        settings.lipsync_workers,
+        auto_lipsync_workers(backend=lipsync_backend, device=device, chunk_workers=settings.chunk_workers),
+    )
+    batch_size = auto_lipsync_batch_size(settings.lipsync_batch_size, device=device)
+    attempts, backoff = retry_settings(settings)
+    logger.info("Stage 7 lip-sync workers=%s batch=%s (requested workers %s)", workers, batch_size, settings.lipsync_workers)
 
     timing = probe_video_timing(source_video)
     fps = float(timing["fps"])
@@ -114,8 +142,23 @@ def run_lipsync(
             clip_video = stage_dir / f"win_{i:04d}_src.mp4"
             clip_audio = stage_dir / f"win_{i:04d}_fg.wav"
             synced = stage_dir / f"win_{i:04d}_synced.mp4"
-            _cut_window(source_video, clip_video, locked_start, locked_end, fps)
-            _slice_clean_stem(fg_stem, clip_audio, locked_start, locked_end)
+            try:
+                retry_call(
+                    lambda sv=source_video, cv=clip_video, ls=locked_start, le=locked_end, f=fps: _cut_window(sv, cv, ls, le, f),
+                    attempts=attempts,
+                    backoff_s=backoff,
+                    label=f"cut window {i}",
+                )
+                retry_call(
+                    lambda stem=fg_stem, ca=clip_audio, ls=locked_start, le=locked_end: _slice_clean_stem(stem, ca, ls, le),
+                    attempts=attempts,
+                    backoff_s=backoff,
+                    label=f"slice stem {i}",
+                )
+            except Exception as exc:  # noqa: BLE001 — isolate a single window
+                logger.warning("Window %s media cut failed (%s); keeping original frames", window.get("segment_id"), exc)
+                skip_reason = f"window_cut_failed: {exc}"
+                window["gate"] = "lipsync_failed"
             item = {
                 **window,
                 "index": i,
@@ -142,14 +185,22 @@ def run_lipsync(
                         fps=fps,
                         face_box=face_box,
                         half=settings.lipsync_half,
-                        batch_size=settings.lipsync_batch_size,
+                        batch_size=batch_size,
                     )
                 )
 
         job_results: list[Path | Exception] = []
         if jobs:
             try:
-                job_results = backend.sync_windows(jobs)
+                if workers > 1 and len(jobs) > 1 and settings.backend != "stub":
+                    job_results = sync_windows_parallel(jobs, settings, workers=workers)
+                else:
+                    job_results = retry_call(
+                        lambda: backend.sync_windows(jobs),
+                        attempts=attempts,
+                        backoff_s=backoff,
+                        label="lipsync windows",
+                    )
             except Exception as exc:  # noqa: BLE001 — never crash Stage 7 on a backend failure
                 logger.warning("Batched lip-sync failed (%s); marking gated windows as skipped", exc)
                 job_results = [exc for _ in jobs]
@@ -218,7 +269,7 @@ def run_lipsync(
                     "audio_stem": str(item["clip_audio"]),
                     "drive": "dubbed_fg_vocals",
                     "half": settings.lipsync_half,
-                    "batch_size": settings.lipsync_batch_size,
+                    "batch_size": batch_size,
                     "blend_frames": settings.lipsync_blend_frames,
                 }
             )
@@ -240,7 +291,8 @@ def run_lipsync(
         "fps_rational": timing.get("fps_rational"),
         "encoder": encoder,
         "half": settings.lipsync_half,
-        "batch_size": settings.lipsync_batch_size,
+        "batch_size": batch_size,
+        "lipsync_workers": workers,
         "min_face_px": settings.min_face_px,
         "min_av_sync": settings.min_av_sync,
         "av_sync_vocals": str(vocals_for_gate) if vocals_for_gate else None,
@@ -286,24 +338,29 @@ def _foreground_windows(report: dict) -> list[dict]:
 def _cut_window(src: Path, dst: Path, start: float, end: float, fps: float) -> Path:
     dst.parent.mkdir(parents=True, exist_ok=True)
     duration = max(0.04, end - start)
-    run_ffmpeg(
-        [
-            "-ss",
-            f"{start:.6f}",
-            "-i",
-            str(src),
-            "-t",
-            f"{duration:.6f}",
-            "-r",
-            f"{fps:.6f}",
-            "-c:v",
-            "libx264",
-            "-pix_fmt",
-            "yuv420p",
-            "-an",
-            str(dst),
-        ]
-    )
+    tail = [
+        "-ss",
+        f"{start:.6f}",
+        "-i",
+        str(src),
+        "-t",
+        f"{duration:.6f}",
+        "-r",
+        f"{fps:.6f}",
+        "-c:v",
+        "libx264",
+        "-pix_fmt",
+        "yuv420p",
+        "-an",
+        str(dst),
+    ]
+    hwaccel = cuda_hwaccel_args()
+    try:
+        run_ffmpeg([*hwaccel, *tail] if hwaccel else tail)
+    except Exception:
+        if not hwaccel:
+            raise
+        run_ffmpeg(tail)
     return dst
 
 

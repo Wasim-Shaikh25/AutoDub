@@ -8,11 +8,43 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from functools import lru_cache
+
 from autodub.audio.ffmpeg import FFmpegError, run_ffmpeg
 
 logger = logging.getLogger(__name__)
 
 
+@lru_cache(maxsize=1)
+def nvdec_available() -> bool:
+    """True when FFmpeg lists CUDA hwaccel and a trivial CUDA decode probe succeeds."""
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        return False
+    hwaccels = subprocess.run([ffmpeg, "-hide_banner", "-hwaccels"], capture_output=True, text=True)
+    if "cuda" not in (hwaccels.stdout or "").lower():
+        return False
+    probe = subprocess.run(
+        [
+            ffmpeg,
+            "-hide_banner",
+            "-hwaccel",
+            "cuda",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=black:s=64x64:d=0.1",
+            "-f",
+            "null",
+            "-",
+        ],
+        capture_output=True,
+        text=True,
+    )
+    return probe.returncode == 0
+
+
+@lru_cache(maxsize=1)
 def nvenc_available() -> bool:
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:

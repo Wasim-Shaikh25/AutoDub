@@ -22,14 +22,26 @@ def require_ffmpeg() -> str:
     return path
 
 
-def run_ffmpeg(args: list[str], *, check: bool = True) -> subprocess.CompletedProcess[str]:
+def run_ffmpeg(
+    args: list[str],
+    *,
+    check: bool = True,
+    attempts: int = 3,
+    backoff_s: float = 0.25,
+) -> subprocess.CompletedProcess[str]:
     require_ffmpeg()
     cmd = ["ffmpeg", "-hide_banner", "-y", *args]
     logger.debug("ffmpeg %s", " ".join(args))
-    result = subprocess.run(cmd, capture_output=True, text=True)
-    if check and result.returncode != 0:
-        raise FFmpegError(result.stderr.strip() or f"ffmpeg failed: {' '.join(cmd)}")
-    return result
+
+    def _once() -> subprocess.CompletedProcess[str]:
+        result = subprocess.run(cmd, capture_output=True, text=True)
+        if check and result.returncode != 0:
+            raise FFmpegError(result.stderr.strip() or f"ffmpeg failed: {' '.join(cmd)}")
+        return result
+
+    from autodub.retry import retry_call
+
+    return retry_call(_once, attempts=attempts, backoff_s=backoff_s, retry_on=(FFmpegError, OSError), label="ffmpeg")
 
 
 def probe_duration(path: Path | str) -> float:
@@ -44,30 +56,50 @@ def probe_duration(path: Path | str) -> float:
         "json",
         path,
     ]
-    result = subprocess.run(cmd, capture_output=True, text=True)
-    if result.returncode != 0:
-        raise FFmpegError(result.stderr.strip() or f"ffprobe failed for {path}")
-    data = json.loads(result.stdout or "{}")
-    duration = float((data.get("format") or {}).get("duration") or 0.0)
-    return duration
+
+    def _once() -> float:
+        result = subprocess.run(cmd, capture_output=True, text=True)
+        if result.returncode != 0:
+            raise FFmpegError(result.stderr.strip() or f"ffprobe failed for {path}")
+        data = json.loads(result.stdout or "{}")
+        return float((data.get("format") or {}).get("duration") or 0.0)
+
+    from autodub.retry import retry_call
+
+    return retry_call(_once, attempts=3, backoff_s=0.2, retry_on=(FFmpegError, OSError, json.JSONDecodeError), label="ffprobe")
+
+
+def cuda_hwaccel_args() -> list[str]:
+    """NVDEC decode flags when the local FFmpeg build can use CUDA."""
+    from autodub.lipsync.encode import nvdec_available
+
+    if nvdec_available():
+        return ["-hwaccel", "cuda"]
+    return []
 
 
 def extract_audio(video: Path, wav_out: Path, sample_rate: int = 44100) -> Path:
     wav_out.parent.mkdir(parents=True, exist_ok=True)
-    run_ffmpeg(
-        [
-            "-i",
-            str(video),
-            "-vn",
-            "-acodec",
-            "pcm_s16le",
-            "-ar",
-            str(sample_rate),
-            "-ac",
-            "2",
-            str(wav_out),
-        ]
-    )
+    tail = [
+        "-i",
+        str(video),
+        "-vn",
+        "-acodec",
+        "pcm_s16le",
+        "-ar",
+        str(sample_rate),
+        "-ac",
+        "2",
+        str(wav_out),
+    ]
+    hwaccel = cuda_hwaccel_args()
+    try:
+        run_ffmpeg([*hwaccel, *tail] if hwaccel else tail)
+    except FFmpegError:
+        if not hwaccel:
+            raise
+        logger.warning("NVDEC extract failed; retrying audio extract on CPU")
+        run_ffmpeg(tail)
     return wav_out
 
 
@@ -109,31 +141,61 @@ def apply_loudnorm(src: Path, dst: Path, lufs: float = -23.0) -> Path:
     return dst
 
 
-def mux_video(video: Path, audio: Path, output: Path) -> Path:
+def mux_video(video: Path, audio: Path, output: Path, subtitle: Path | None = None) -> Path:
     """Mux dubbed audio with the original video stream (copy, no re-encode)."""
     output.parent.mkdir(parents=True, exist_ok=True)
     suffix = output.suffix.lower()
     audio_codec = "aac" if suffix in {".mp4", ".m4v", ".mov"} else "aac"
+    args = [
+        "-i",
+        str(video),
+        "-i",
+        str(audio),
+        "-map",
+        "0:v:0",
+        "-map",
+        "1:a:0",
+        "-c:v",
+        "copy",
+        "-c:a",
+        audio_codec,
+        "-b:a",
+        "192k",
+        "-shortest",
+    ]
+    if subtitle and Path(subtitle).exists():
+        args.extend(["-i", str(subtitle), "-map", "2:0", "-c:s", "mov_text"])
+    args.append(str(output))
+    run_ffmpeg(args)
+    return output
+
+
+def mux_soft_subtitles(video: Path, subtitle: Path, output: Path) -> Path:
+    """Attach a soft subtitle track while stream-copying video and audio."""
+    output.parent.mkdir(parents=True, exist_ok=True)
+    tmp = output.with_suffix(".subs" + (output.suffix or ".mp4"))
     run_ffmpeg(
         [
             "-i",
             str(video),
             "-i",
-            str(audio),
+            str(subtitle),
             "-map",
             "0:v:0",
             "-map",
-            "1:a:0",
+            "0:a:0?",
+            "-map",
+            "1:0",
             "-c:v",
             "copy",
             "-c:a",
-            audio_codec,
-            "-b:a",
-            "192k",
-            "-shortest",
-            str(output),
+            "copy",
+            "-c:s",
+            "mov_text",
+            str(tmp),
         ]
     )
+    tmp.replace(output)
     return output
 
 

@@ -13,10 +13,10 @@ Seven checkpointed stages:
 1. **Extract & separate** — FFmpeg audio extract, Demucs `htdemucs` vocal / BGM split
 2. **Transcribe & diarize** — WhisperX `large-v3-turbo` + wav2vec2 alignment; pyannote speakers when `HF_TOKEN` is set; otherwise faster-whisper. Word timestamps split ASR segments on internal pauses longer than 1.0 s. Whisper hallucinations (`no_speech_prob`, `compression_ratio`, Korean/YouTube credit lines) are dropped. Each remaining segment is classified as `foreground`, `background_speech`, or `ambient_bed`. Soft subtitles (explicit `--subtitle`, sidecar, or embedded text tracks) are cleaned and snapped onto those vocal windows. **Subtitle-first** is the default when a target-language track exists: dialogue windows follow the clean cues, unmatched ASR is not copied into English, and leftover source-language lines are translated instead of pasted through.
 3. **Speaker references** — 6–12 s clean vocal clips per speaker, plus an optional season voice bank and a secondary reference for Layer 2 voices
-4. **Translate** — timing-aware OpenAI-compatible LLM, or offline NLLB-200. Lines are budgeted at ~2.3–2.7 English words/sec. The LLM also tags `emotion` and `emotion_intensity`.
-5. **Synthesize & sync** — per-line IndexTTS2 or Chatterbox cloning. If TTS is outside the ±8% polish band, the line is rewritten shorter or fuller (default 3 attempts) and the candidate closest to natural duration is kept. Rubber Band / FFmpeg stretch is only a final polish, hard-capped at `0.92x–1.08x`.
+4. **Translate** — offline NLLB-200 by default, with subtitle-first English when a clean target track exists. Optional `--one-shot-llm` loads a local 4-bit 7B/8B instruct model (`Qwen/Qwen2.5-7B-Instruct` by default) on the GPU, translates and duration-sizes each line in one shot, then unloads the model so Stage 5 can use the full VRAM pool. `--llm-base-url` is only needed for an external OpenAI-compatible server. Failed one-shot calls fall back to NLLB.
+5. **Synthesize & sync** — per-line IndexTTS2 or Chatterbox cloning, with VRAM-sized parallel workers (`--tts-workers auto`). Each finished line is cached as `stage5/seg_XXXX.wav` plus a fingerprint so a crash resumes at the unfinished line. Natural mode accepts a take that already fits the dialogue window plus safe adjacent silence; rewrite is capped at `--max-rewrite-attempts` (default 1) and only fires on a genuine overflow. Rubber Band / FFmpeg stretch is only a final polish, hard-capped at `0.92x–1.08x`.
 6. **Assemble** — 3-layer mix: `no_vocals` BGM + Layer 3 ambient vocal bed + Layer 2 English at original quiet intensity + Layer 1 English at original foreground intensity. Dialogue intensity uses **active-speech RMS** (silence padding is ignored). Foreground lines are floored and lifted above the local accompaniment with sidechain ducking so they cannot be crushed under the music; background speech stays softer but audible. A cinema blend pass matches spectral brightness to the original dialogue stem, adds light scene reverb, and fades segment edges so voices sit in the room instead of sounding like a dry studio paste. Integrated loudness is matched to the source clip.
-7. **Lip-sync** — MuseTalk by default on GPU. Models load **once** and every gated window is processed in a single batched inference YAML. Only Layer 1 windows with a clear near-frontal speaking face (`min_face_px=80`) are processed. Per-window MuseTalk failures fall back to the original frames (`gate: lipsync_failed`) without aborting the stage. Untouched gaps are stream-copied on keyframe boundaries; only lip-synced windows are re-encoded (`h264_nvenc` when available). Drive audio is the clean `dubbed_fg_vocals.wav` stem. FPS and line timestamps stay locked to the source, including 23.976 / 29.97.
+7. **Lip-sync** — off by default. Stage 6 already muxes dubbed audio onto the original picture with `-c:v copy`; Stage 7 then attaches adaptive soft subtitles and skips MuseTalk. Pass `--lip-sync` to run VRAM-sized MuseTalk workers (`--lipsync-workers auto`). Each worker loads MuseTalk once and processes its assigned windows. Only Layer 1 windows with a clear near-frontal speaking face (`min_face_px=80`) are processed. Per-window MuseTalk failures fall back to the original frames (`gate: lipsync_failed`) without aborting the stage. Untouched gaps are stream-copied on keyframe boundaries; only lip-synced windows are re-encoded (`h264_nvenc` when available). Drive audio is the clean `dubbed_fg_vocals.wav` stem. FPS and line timestamps stay locked to the source, including 23.976 / 29.97.
 
 Outputs per episode: dubbed `.mp4`/`.mkv`, original + dubbed `.srt`, `sync_report.json`, `dubbed_fg_vocals.wav`, and `lipsync_report.json`.
 
@@ -65,20 +65,22 @@ Copy `.env.example` to `.env` and set `HF_TOKEN` and LLM credentials if you use 
 autodub dub episode.mp4 \
   --source-lang ko --target-lang en \
   --sync-mode natural \
-  --tts chatterbox --translator llm \
-  --lipsync musetalk \
+  --tts chatterbox --translator nllb \
   --subtitle episode.en.srt \
   --resume --output ./outputs/ep01
 
+# Optional local 4-bit one-shot translation, then optional MuseTalk lip-sync
+autodub dub episode.mp4 --one-shot-llm --llm-model Qwen/Qwen2.5-7B-Instruct --lip-sync
+
 # Audio-only / CPU debug
-autodub dub episode.mp4 --lipsync none --backend stub --tts stub --translator stub --output ./outputs/demo
+autodub dub episode.mp4 --backend stub --tts stub --translator stub --output ./outputs/demo
 
 # 12-episode season
-autodub batch ./season --out ./season_dubbed --sync-mode natural --translator nllb --lipsync musetalk --auto-stop-pod
+autodub batch ./season --out ./season_dubbed --sync-mode natural --translator nllb --auto-stop-pod
 
 # Fast verification: densest 10-minute dialogue window
 autodub find-dense-window episode.mp4 --seconds 600
-autodub dub episode.mp4 --pick-dense-window 600 --lipsync none --translator nllb
+autodub dub episode.mp4 --pick-dense-window 600 --translator nllb
 
 # Parallel chunks (shared voice bank, silence-snapped splits)
 autodub prepare-voice-bank episode.mp4 --output ./ep01_prepare
@@ -94,7 +96,7 @@ Open `http://127.0.0.1:7860`. The UI shows the job queue, stage progress, a dial
 
 ## GPU memory
 
-Stages load one heavy model at a time and unload VRAM before the next stage. Season batches run **stage-major** and keep weights on `/workspace/models`.
+Stages load one heavy model family at a time and unload VRAM before the next stage. Inside Stage 5 and Stage 7, AutoDub copies that model across a VRAM-sized worker pool (~6 GB per Chatterbox worker + 4 GB headroom: 1 worker on ≤12 GB, 2 on 16 GB, 3 on 24 GB, 6 on a 48 GB A40). `--chunks` / `--chunk i/N` still work; auto worker counts are divided across local chunk workers so a single GPU is not oversubscribed. Transient Demucs, Whisper, translation, TTS, FFmpeg, and MuseTalk errors retry with backoff and CUDA cache cleanup. A single failed line or lip-sync window is logged and skipped instead of aborting the episode. Season batches run **stage-major** and keep weights on `/workspace/models`.
 
 ## Docker / RunPod
 
@@ -121,12 +123,19 @@ Tests cover rewrite-first sync, 3-layer gating and mix, loudness matching, stubb
 | `AUTODUB_DATA_DIR` | Jobs, uploads, work dirs |
 | `AUTODUB_MODELS_DIR` | Model cache root (`/workspace/models` on RunPod) |
 | `AUTODUB_MEDIA_ROOT` | Folder the Web UI can browse |
-| `AUTODUB_LIPSYNC` | `musetalk` / `latentsync` / `none` / `stub` |
+| `AUTODUB_LIPSYNC` | `none` (default) / `musetalk` / `latentsync` / `stub` |
+| `AUTODUB_ONE_SHOT_LLM` | `true` to enable local 4-bit one-shot translation |
+| `AUTODUB_LLM_MODEL` | Local HF id, default `Qwen/Qwen2.5-7B-Instruct` |
+| `AUTODUB_LLM_BASE_URL` | Optional remote OpenAI-compatible server; blank = local GPU |
 | `HF_TOKEN` | pyannote diarization |
 | `AUTODUB_LLM_BASE_URL` | OpenAI-compatible server |
 | `AUTODUB_LLM_API_KEY` | LLM key |
 | `AUTODUB_LLM_MODEL` | Model name |
 | `AUTODUB_BACKEND` | `auto` or `stub` |
+| `AUTODUB_TTS_WORKERS` | `auto` or Stage 5 worker count |
+| `AUTODUB_LIPSYNC_WORKERS` | `auto` or Stage 7 worker count |
+| `AUTODUB_MAX_REWRITE_ATTEMPTS` | Rewrite cap after the first TTS take (default 1) |
+| `AUTODUB_RETRY_ATTEMPTS` | Bounded retries for transient stage errors |
 | `RUNPOD_API_KEY` / `RUNPOD_POD_ID` | Used by `autodub batch --auto-stop-pod` |
 
 ## Emotion and TTS backends

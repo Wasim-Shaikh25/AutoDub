@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -36,12 +36,13 @@ class Settings(BaseSettings):
     target_lang: str = "en"
     sync_mode: SyncMode = "natural"
     tts: TTSBackendName = "chatterbox"
-    translator: TranslatorName = "llm"
-    lipsync: LipSyncName = "musetalk"
+    translator: TranslatorName = "nllb"
+    lipsync: LipSyncName = "none"
+    one_shot_llm: bool = False
 
-    llm_base_url: str = "https://api.openai.com/v1"
+    llm_base_url: str = ""
     llm_api_key: str = ""
-    llm_model: str = "gpt-4o-mini"
+    llm_model: str = "Qwen/Qwen2.5-7B-Instruct"
     llm_timeout_s: float = 60.0
 
     hf_token: str = Field(default="", validation_alias="HF_TOKEN")
@@ -56,7 +57,7 @@ class Settings(BaseSettings):
     allow_hard_stretch: bool = False
     smooth_stretch_max: float = 1.08
     cautious_stretch_max: float = 1.08
-    max_rewrite_attempts: int = 3
+    max_rewrite_attempts: int = 1
     max_borrow_ms: int = 1200
     words_per_second: float = 2.5
     pause_split_s: float = 1.0
@@ -96,6 +97,11 @@ class Settings(BaseSettings):
     latentsync_dir: Path = Path("./models/latentsync")
     lipsync_half: bool = True
     lipsync_batch_size: int = 16
+    tts_workers: str = "auto"
+    lipsync_workers: str = "auto"
+    retry_attempts: int = 3
+    retry_backoff_s: float = 0.35
+    tts_retry_attempts: int = 4
     min_face_px: int = 80
     min_av_sync: float = 0.25
     lipsync_blend_frames: int = 4
@@ -107,6 +113,30 @@ class Settings(BaseSettings):
     host: str = "0.0.0.0"
     port: int = 7860
 
+    @field_validator("tts_workers", "lipsync_workers", mode="before")
+    @classmethod
+    def _coerce_workers(cls, value: object) -> str:
+        from autodub.gpu import parse_worker_setting
+
+        return parse_worker_setting(value)
+
+    @model_validator(mode="after")
+    def _openai_env_fallbacks(self) -> "Settings":
+        import os
+
+        if not (self.llm_api_key or "").strip():
+            self.llm_api_key = os.environ.get("OPENAI_API_KEY", "") or os.environ.get("AUTODUB_LLM_API_KEY", "")
+        if not (self.llm_base_url or "").strip():
+            # Remote OpenAI-compatible servers are opt-in. Leave blank to run locally.
+            alt = os.environ.get("AUTODUB_LLM_BASE_URL") or ""
+            if alt:
+                self.llm_base_url = alt
+        if not (self.llm_model or "").strip():
+            self.llm_model = os.environ.get("AUTODUB_LLM_MODEL", "") or "Qwen/Qwen2.5-7B-Instruct"
+        if self.one_shot_llm and self.translator == "nllb":
+            self.translator = "llm"
+        return self
+
     @property
     def keep_ambient_bed(self) -> bool:
         return bool(self.preserve_ambient_bed and self.preserve_bg_vocals)
@@ -115,7 +145,14 @@ class Settings(BaseSettings):
 def get_settings(**overrides: object) -> Settings:
     settings = Settings()
     if overrides:
-        settings = settings.model_copy(update={k: v for k, v in overrides.items() if v is not None})
+        cleaned = {k: v for k, v in overrides.items() if v is not None}
+        if "tts_workers" in cleaned:
+            cleaned["tts_workers"] = Settings._coerce_workers(cleaned["tts_workers"])
+        if "lipsync_workers" in cleaned:
+            cleaned["lipsync_workers"] = Settings._coerce_workers(cleaned["lipsync_workers"])
+        settings = settings.model_copy(update=cleaned)
+        if settings.one_shot_llm and settings.translator == "nllb":
+            settings = settings.model_copy(update={"translator": "llm"})
     settings.data_dir.mkdir(parents=True, exist_ok=True)
     settings.models_dir.mkdir(parents=True, exist_ok=True)
     return settings

@@ -54,8 +54,9 @@ autodub batch /data/season --out /data/season_dubbed \
   --source-lang ko --target-lang en \
   --sync-mode natural \
   --tts indextts2 \
-  --translator llm \
-  --lipsync musetalk \
+  --translator nllb \
+  --one-shot-llm \
+  --lip-sync \
   --lipsync-batch-size 16 \
   --half \
   --auto-stop-pod \

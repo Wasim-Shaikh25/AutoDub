@@ -13,6 +13,7 @@ from fastapi.staticfiles import StaticFiles
 
 from autodub.config import get_settings
 from autodub.device import describe_device, resolve_device
+from autodub.gpu import describe_profile
 from autodub.server.jobs import get_store
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -47,6 +48,9 @@ def health() -> dict[str, Any]:
         "device": describe_device(device),
         "backend": settings.backend,
         "media_root": str(settings.media_root.resolve()),
+        "gpu": describe_profile(),
+        "tts_workers": settings.tts_workers,
+        "lipsync_workers": settings.lipsync_workers,
     }
 
 
@@ -85,18 +89,22 @@ async def create_job(
     target_lang: str = Form(default="en"),
     sync_mode: str = Form(default="natural"),
     tts: str = Form(default="chatterbox"),
-    translator: str = Form(default="llm"),
+    translator: str = Form(default="nllb"),
+    one_shot_llm: bool = Form(default=False),
     backend: str = Form(default="auto"),
     device: str = Form(default="auto"),
     llm_base_url: str = Form(default=""),
     llm_api_key: str = Form(default=""),
     llm_model: str = Form(default=""),
     min_gap_ms: int = Form(default=150),
-    max_rewrite_attempts: int = Form(default=3),
+    max_rewrite_attempts: int = Form(default=1),
+    tts_workers: str = Form(default="auto"),
+    lipsync_workers: str = Form(default="auto"),
     max_stretch_pct: float = Form(default=8.0),
     resume: bool = Form(default=True),
     use_line_emotion_ref: bool = Form(default=False),
-    lipsync: str = Form(default="musetalk"),
+    lipsync: str = Form(default="none"),
+    lip_sync: bool = Form(default=False),
     preserve_bg_vocals: bool = Form(default=True),
     fg_snr_db: float = Form(default=8.0),
     lipsync_batch_size: int = Form(default=16),
@@ -145,7 +153,8 @@ async def create_job(
         "target_lang": target_lang,
         "sync_mode": sync_mode,
         "tts": tts,
-        "translator": translator,
+        "translator": "llm" if one_shot_llm else translator,
+        "one_shot_llm": bool(one_shot_llm or translator == "llm"),
         "backend": backend,
         "device": device,
         "llm_base_url": llm_base_url or settings.llm_base_url,
@@ -153,10 +162,12 @@ async def create_job(
         "llm_model": llm_model or settings.llm_model,
         "min_gap_ms": min_gap_ms,
         "max_rewrite_attempts": max_rewrite_attempts,
+        "tts_workers": tts_workers,
+        "lipsync_workers": lipsync_workers,
         "max_stretch_pct": max_stretch_pct,
         "resume": resume,
         "use_line_emotion_ref": use_line_emotion_ref,
-        "lipsync": lipsync,
+        "lipsync": lipsync if lipsync not in {"", "none"} else ("musetalk" if lip_sync else "none"),
         "preserve_bg_vocals": preserve_bg_vocals,
         "fg_snr_db": fg_snr_db,
         "lipsync_batch_size": lipsync_batch_size,

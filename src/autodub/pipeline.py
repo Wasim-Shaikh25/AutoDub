@@ -9,7 +9,9 @@ from typing import Callable
 from autodub.checkpoint import CheckpointStore
 from autodub.config import Settings
 from autodub.device import describe_device, resolve_device
+from autodub.gpu import describe_profile
 from autodub.models import STAGE_NAMES
+from autodub.retry import retry_call, retry_settings
 from autodub.stages.assemble import run_assemble
 from autodub.stages.extract import run_extract
 from autodub.stages.lipsync import run_lipsync
@@ -77,7 +79,15 @@ class DubPipeline:
             )
 
         logger.info("Dubbing %s on %s", video.name, describe_device(self.device))
+        profile = describe_profile()
+        logger.info(
+            "GPU profile: %s device(s); auto TTS workers=%s lip-sync workers=%s",
+            profile.get("gpu_count"),
+            profile.get("tts_workers_auto"),
+            profile.get("lipsync_workers_auto"),
+        )
         artifacts = dict(ckpt.load().get("artifacts") or {})
+        attempts, backoff = retry_settings(self.settings)
 
         stages = [
             (1, lambda: run_extract(video, work_dir, self.settings)),
@@ -97,7 +107,7 @@ class DubPipeline:
                     outputs = dict(ckpt.artifact("outputs") or outputs)
                 continue
             self.progress(stage, (stage - 1) / TOTAL_STAGES, f"Stage {stage}/{TOTAL_STAGES} {STAGE_NAMES[stage]}")
-            result = fn()
+            result = retry_call(fn, attempts=attempts, backoff_s=backoff, label=f"stage {stage} {STAGE_NAMES[stage]}")
             if isinstance(result, dict):
                 artifacts.update({k: v for k, v in result.items() if not isinstance(v, (list, dict))})
                 if stage == 1:

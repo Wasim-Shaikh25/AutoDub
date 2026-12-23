@@ -82,7 +82,9 @@ class IndexTTS2Backend(TTSBackend):
             target_duration=target_duration,
             language=language,
         )
-        self._model.infer(**kwargs)
+        from autodub.retry import retry_call
+
+        retry_call(lambda: self._model.infer(**kwargs), attempts=3, backoff_s=0.35, label="indextts2 infer")
         if not raw.exists():
             raise RuntimeError("IndexTTS2 did not write an output wav")
         convert_to_wav(raw, output_wav, sample_rate=self.sample_rate, channels=1)

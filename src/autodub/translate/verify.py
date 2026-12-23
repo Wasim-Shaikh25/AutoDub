@@ -1,0 +1,175 @@
+"""Deterministic verification gate for one-shot LLM translations."""
+
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass
+
+from autodub.asr.hallucination import looks_like_source_language
+from autodub.subtitles.language import cue_matches_language, detect_text_language
+from autodub.translate.base import target_word_budget
+
+_HANGUL_RE = re.compile(r"[\uac00-\ud7af]")
+_KANA_RE = re.compile(r"[\u3040-\u30ff]")
+_HAN_RE = re.compile(r"[\u4e00-\u9fff]")
+_LATIN_WORD_RE = re.compile(r"[A-Za-zÀ-ÿ']+")
+_SPOKEN_RE = re.compile(r"[A-Za-zÀ-ÿ\uac00-\ud7af\u3040-\u30ff\u4e00-\u9fff]")
+_FENCE_RE = re.compile(r"```.*?```", re.S)
+_META_RE = re.compile(
+    r"(here is the translation|here's the translation|sure[,!]|"
+    r"^\s*note\s*:|^\s*translation\s*:|as an ai|as a language model|"
+    r"i cannot|i can't translate|translated from|"
+    r"\(translator|\[translator|translator'?s note)",
+    re.I,
+)
+_BULLET_RE = re.compile(r"^\s*([-*•]|\d+[.)])\s+")
+_LATIN_TARGETS = {"en", "es", "fr", "de", "pt", "id", "vi"}
+
+
+@dataclass
+class VerificationResult:
+    ok: bool
+    text: str = ""
+    reason: str = ""
+    raw: str = ""
+
+    def to_dict(self) -> dict:
+        return {"ok": self.ok, "text": self.text, "reason": self.reason, "raw": self.raw}
+
+
+def sanitize_llm_output(raw: str) -> str:
+    text = (raw or "").strip()
+    text = _FENCE_RE.sub("", text).strip()
+    if text.startswith("```"):
+        text = text.strip("`").strip()
+    if (text.startswith('"') and text.endswith('"')) or (text.startswith("'") and text.endswith("'")):
+        text = text[1:-1].strip()
+    if (text.startswith("“") and text.endswith("”")) or (text.startswith("‘") and text.endswith("’")):
+        text = text[1:-1].strip()
+    return text.strip()
+
+
+def parse_structured_output(raw: str) -> tuple[dict | None, str]:
+    """Return (payload, error). JSON is preferred; a single spoken line is allowed."""
+    cleaned = sanitize_llm_output(raw)
+    if not cleaned:
+        return None, "empty"
+    parsed = None
+    try:
+        parsed = json.loads(cleaned)
+    except json.JSONDecodeError:
+        match = re.search(r"\{.*\}", cleaned, re.S)
+        if match:
+            try:
+                parsed = json.loads(match.group(0))
+            except json.JSONDecodeError:
+                parsed = None
+        elif "{" in cleaned or "}" in cleaned:
+            return None, "malformed_json"
+    if isinstance(parsed, dict):
+        translation = str(parsed.get("translation") or parsed.get("text") or "").strip()
+        if not translation:
+            return None, "malformed_json"
+        parsed["translation"] = sanitize_llm_output(translation)
+        return parsed, ""
+    # Strict single-line fallback: one spoken sentence, no JSON braces.
+    if "\n" in cleaned:
+        return None, "malformed_json"
+    return {"translation": cleaned}, ""
+
+
+def verify_translation_line(
+    candidate: str,
+    *,
+    source_text: str,
+    source_lang: str,
+    target_lang: str,
+    duration_s: float,
+    raw: str = "",
+) -> VerificationResult:
+    text = sanitize_llm_output(candidate)
+    raw = raw or candidate
+    if not text:
+        return VerificationResult(False, reason="empty", raw=raw)
+    if not _SPOKEN_RE.search(text):
+        return VerificationResult(False, text=text, reason="no_spoken_words", raw=raw)
+    if _META_RE.search(text) or _BULLET_RE.search(text) or "```" in (raw or ""):
+        return VerificationResult(False, text=text, reason="meta_chatter", raw=raw)
+    if "(" in text and ")" in text and re.search(r"\((note|translation|literally|from korean)[^)]*\)", text, re.I):
+        return VerificationResult(False, text=text, reason="meta_chatter", raw=raw)
+
+    tgt = (target_lang or "en").lower()[:2]
+    src = (source_lang or "").lower()[:2]
+    if _is_repetition_loop(text):
+        return VerificationResult(False, text=text, reason="repetition", raw=raw)
+    if looks_like_source_language(text, source_lang, target_lang):
+        return VerificationResult(False, text=text, reason="source_language", raw=raw)
+    if tgt in _LATIN_TARGETS and (_HANGUL_RE.search(text) or _KANA_RE.search(text) or _HAN_RE.search(text)):
+        return VerificationResult(False, text=text, reason="source_script_leak", raw=raw)
+    detected = detect_text_language(text)
+    if detected and src and detected == src and detected != tgt:
+        return VerificationResult(False, text=text, reason="source_language", raw=raw)
+    if tgt and not cue_matches_language(text, tgt) and detected and detected not in {tgt, "latin"}:
+        return VerificationResult(False, text=text, reason="target_language", raw=raw)
+
+    words = _spoken_words(text, tgt)
+    if not words:
+        return VerificationResult(False, text=text, reason="no_spoken_words", raw=raw)
+    budget = max(1, target_word_budget(duration_s))
+    source_words = max(1, len([w for w in re.split(r"\s+", source_text or "") if w]))
+    if len(words) > max(12, int(budget * 3), source_words * 4):
+        return VerificationResult(False, text=text, reason="extreme_bloat", raw=raw)
+    estimated = len(words) / 2.5
+    if duration_s >= 1.6 and source_words >= 4 and len(words) <= 1 and budget >= 4:
+        return VerificationResult(False, text=text, reason="extreme_truncation", raw=raw)
+    if duration_s >= 0.8 and estimated > max(duration_s * 3.5, duration_s + 3.0) and len(words) > budget + 4:
+        return VerificationResult(False, text=text, reason="extreme_bloat", raw=raw)
+    return VerificationResult(True, text=text, raw=raw)
+
+
+def verify_llm_response(
+    raw: str,
+    *,
+    source_text: str,
+    source_lang: str,
+    target_lang: str,
+    duration_s: float,
+) -> VerificationResult:
+    payload, err = parse_structured_output(raw)
+    if err or not payload:
+        return VerificationResult(False, reason=err or "malformed_json", raw=raw)
+    return verify_translation_line(
+        str(payload.get("translation") or ""),
+        source_text=source_text,
+        source_lang=source_lang,
+        target_lang=target_lang,
+        duration_s=duration_s,
+        raw=raw,
+    )
+
+
+def _spoken_words(text: str, target_lang: str) -> list[str]:
+    if (target_lang or "en").lower()[:2] in _LATIN_TARGETS:
+        return _LATIN_WORD_RE.findall(text)
+    return [tok for tok in re.split(r"\s+", text) if _SPOKEN_RE.search(tok)]
+
+
+def _is_repetition_loop(text: str) -> bool:
+    words = [w.lower() for w in re.findall(r"[A-Za-zÀ-ÿ\uac00-\ud7af']+", text)]
+    if len(words) >= 4 and len(set(words)) == 1:
+        return True
+    if len(words) >= 6:
+        unique_ratio = len(set(words)) / len(words)
+        if unique_ratio < 0.35:
+            return True
+    if len(words) >= 6:
+        bigrams = list(zip(words, words[1:]))
+        if bigrams:
+            most = max(bigrams.count(bg) for bg in set(bigrams))
+            if most >= 3:
+                return True
+    compact = re.sub(r"\s+", "", text.lower())
+    if len(compact) >= 8 and len(set(compact)) <= 2:
+        return True
+    return False

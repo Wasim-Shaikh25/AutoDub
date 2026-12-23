@@ -13,7 +13,9 @@ from autodub.audio.gating import classify_vocal_layers
 from autodub.audio.io import load_wav, to_mono
 from autodub.config import Settings
 from autodub.device import compute_type_for, resolve_device
+from autodub.gpu import auto_whisper_batch_size
 from autodub.languages import whisper_code
+from autodub.retry import retry_call, retry_settings
 from autodub.models import LAYER_AMBIENT_BED, DialogueSegment
 from autodub.subtitles.align import snap_cues_to_vocals
 from autodub.subtitles.discover import discover_subtitles
@@ -37,7 +39,13 @@ def run_transcribe(
     if settings.backend == "stub":
         segments = _stub_transcribe(vocals)
     else:
-        segments = _whisper_transcribe(vocals, settings, source_lang)
+        attempts, backoff = retry_settings(settings)
+        segments = retry_call(
+            lambda: _whisper_transcribe(vocals, settings, source_lang),
+            attempts=attempts,
+            backoff_s=backoff,
+            label="whisper transcribe",
+        )
 
     segments = split_on_internal_pauses(segments, pause_s=settings.pause_split_s)
     segments = drop_hallucinated_segments(
@@ -208,7 +216,7 @@ def _whisperx_transcribe(
     logger.info("Loading WhisperX %s on %s", settings.whisper_model, device)
     model = whisperx.load_model(settings.whisper_model, device, compute_type=compute_type, language=language)
     audio = whisperx.load_audio(str(vocals))
-    result = model.transcribe(audio, batch_size=16 if device == "cuda" else 4, language=language)
+    result = model.transcribe(audio, batch_size=auto_whisper_batch_size(device), language=language)
     unload(model)
 
     align_model, metadata = whisperx.load_align_model(language_code=language, device=device)
