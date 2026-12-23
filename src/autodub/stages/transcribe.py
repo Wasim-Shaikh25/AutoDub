@@ -10,6 +10,7 @@ import numpy as np
 
 from autodub.asr.hallucination import drop_hallucinated_segments, is_hallucinated_segment
 from autodub.audio.align import align_segments_to_vocals, save_alignment_meta, speech_windows_for_bleed
+from autodub.audio.diarize import assign_speakers
 from autodub.audio.gating import classify_vocal_layers
 from autodub.audio.io import load_wav, to_mono
 from autodub.config import Settings
@@ -150,8 +151,18 @@ def run_transcribe(
     )
     save_subtitle_meta(work_dir, discovery_meta)
 
-    payload = [s.to_dict() for s in segments]
-    (stage_dir / "segments.json").write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+    unique_before = {s.speaker for s in segments if s.is_dubbed}
+    # No HF_TOKEN, a pyannote failure, or a 1-speaker collapse all land here.
+    collapsed = len(unique_before) <= 1
+    segments = assign_speakers(segments, vocals, collapsed_hint=collapsed)
+    unique_after = {s.speaker for s in segments if s.is_dubbed}
+    logger.info(
+        "Speaker assignment: %s unique speakers after acoustic/gender guard (was %s)",
+        len(unique_after),
+        len(unique_before) or 1,
+    )
+
+    save_segments(work_dir, segments)
     _write_srt(segments, stage_dir / "original.srt", field="text")
     return segments
 
@@ -173,6 +184,15 @@ def load_segments(work_dir: Path) -> list[DialogueSegment]:
     path = work_dir / "stage2" / "segments.json"
     data = json.loads(path.read_text(encoding="utf-8"))
     return [DialogueSegment.from_dict(item) for item in data]
+
+
+def save_segments(work_dir: Path, segments: list[DialogueSegment]) -> Path:
+    stage_dir = Path(work_dir) / "stage2"
+    stage_dir.mkdir(parents=True, exist_ok=True)
+    path = stage_dir / "segments.json"
+    payload = [s.to_dict() for s in segments]
+    path.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+    return path
 
 
 def _stub_transcribe(vocals: Path) -> list[DialogueSegment]:

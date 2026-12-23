@@ -45,6 +45,8 @@ class DialogueSegment:
     avg_logprob: float = 0.0
     compression_ratio: float = 0.0
     words: list[dict[str, Any]] = field(default_factory=list)
+    gender: str = "unknown"
+    median_f0_hz: float = 0.0
 
     @property
     def duration(self) -> float:
@@ -82,6 +84,14 @@ class DialogueSegment:
             layer = LAYER_FOREGROUND
         known["layer"] = layer
         known["role"] = layer
+        gender = str(known.get("gender") or data.get("gender") or "unknown").strip().lower()
+        if gender not in {"male", "female", "child", "unknown"}:
+            gender = "unknown"
+        known["gender"] = gender
+        try:
+            known["median_f0_hz"] = float(known.get("median_f0_hz") or data.get("median_f0_hz") or 0.0)
+        except (TypeError, ValueError):
+            known["median_f0_hz"] = 0.0
         return cls(**known)
 
 
