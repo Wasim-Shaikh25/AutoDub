@@ -1,0 +1,62 @@
+from __future__ import annotations
+
+from autodub.models import DialogueSegment
+from autodub.sync.turns import is_continuation_cue, merge_speaker_turns, spoken_text
+
+
+def _cue(idx: int, start: float, end: float, text: str, speaker: str) -> DialogueSegment:
+    return DialogueSegment(
+        id=f"seg_{idx:04d}",
+        start=start,
+        end=end,
+        text=text,
+        translated=text,
+        speaker=speaker,
+    )
+
+
+def test_mid_sentence_cues_merge_across_shattered_speakers():
+    segs = [
+        _cue(9, 10.0, 12.4, "Um, since we're on the topic of you being a supportive wife,", "SPEAKER_13"),
+        _cue(10, 12.5, 14.2, "some people say that your husband's success", "SPEAKER_14"),
+        _cue(11, 14.3, 16.1, "is greatly benefited by his in-laws?", "SPEAKER_43"),
+        _cue(12, 17.0, 18.0, "His in-laws?", "SPEAKER_43"),
+    ]
+    turns, mapping = merge_speaker_turns(segs)
+    assert len(turns) == 2
+    assert turns[0].cue_ids == ["seg_0009", "seg_0010", "seg_0011"]
+    assert "supportive wife" in turns[0].translated
+    assert "in-laws?" in turns[0].translated
+    assert mapping["seg_0010"] == turns[0].id
+    assert turns[1].translated == "His in-laws?"
+
+
+def test_short_continuation_fragment_is_not_left_alone():
+    segs = [
+        _cue(16, 20.0, 24.5, "And it's true that JB Group is the most powerful conglomerate", "SPEAKER_14"),
+        _cue(17, 24.6, 25.4, "in this country.", "SPEAKER_19"),
+    ]
+    assert is_continuation_cue(segs[0], segs[1])
+    turns, _ = merge_speaker_turns(segs)
+    assert len(turns) == 1
+    assert turns[0].translated.endswith("in this country.")
+    assert turns[0].duration > 5.0
+
+
+def test_complete_short_shouts_stay_separate():
+    segs = [
+        _cue(4, 1.0, 1.6, "Call 911!", "SPEAKER_00"),
+        _cue(5, 1.8, 2.4, "It's unlocked!", "SPEAKER_01"),
+    ]
+    turns, _ = merge_speaker_turns(segs)
+    assert len(turns) == 2
+    assert spoken_text(segs[0]) == "Call 911!"
+
+
+def test_long_pause_does_not_merge_even_without_period():
+    segs = [
+        _cue(0, 0.0, 1.2, "Wait for me", "SPEAKER_00"),
+        _cue(1, 3.0, 4.2, "please come back", "SPEAKER_00"),
+    ]
+    turns, _ = merge_speaker_turns(segs)
+    assert len(turns) == 2

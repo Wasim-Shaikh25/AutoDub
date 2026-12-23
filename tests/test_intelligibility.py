@@ -70,7 +70,7 @@ def test_intelligibility_retry_keeps_best_take_and_falls_back_from_turbo(tmp_pat
 
     def fake_transcribe(path: Path) -> str:
         name = Path(path).name
-        if "intel" in name:
+        if "intel2" in name:
             return "Don't go please."
         return "mmm blah toaster salad"
 

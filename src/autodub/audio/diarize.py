@@ -49,6 +49,14 @@ CLEAR_FEMALE_MIN_HZ = 180.0
 
 MIN_VOICED_S = 0.18
 MIN_VOICED_FRAMES = 4
+# Short shouts do not carry enough clean speech to lock gender or identity.
+GENDER_LOCK_MIN_S = 0.90
+FRAGMENT_SPEAKER_MAX_S = 2.4
+FRAGMENT_SPEAKER_MAX_LINES = 2
+TARGET_SPEAKER_MIN = 6
+TARGET_SPEAKER_MAX = 10
+CONSOLIDATE_FEATURE_DIST = 0.42
+CONSOLIDATE_F0_GAP_HZ = 38.0
 F0_MIN_HZ = 70.0
 F0_MAX_HZ = 400.0
 YIN_THRESHOLD = 0.15
@@ -338,7 +346,11 @@ def annotate_segment_genders(
         seg = by_id[seg_id]
         if seg.is_dubbed:
             seg.median_f0_hz = round(float(info.median_f0_hz), 2)
-            seg.gender = info.gender
+            # 0.5s shouts stay unknown so they cannot mint a new speaker ID.
+            if float(seg.duration) < GENDER_LOCK_MIN_S:
+                seg.gender = GENDER_UNKNOWN
+            else:
+                seg.gender = info.gender
         else:
             if not getattr(seg, "gender", None):
                 seg.gender = GENDER_UNKNOWN
@@ -382,6 +394,9 @@ def assign_speakers(
     _split_mixed_gender_clusters(dubbed, acoustics)
     _split_same_gender_clusters(dubbed, acoustics)
     _attach_unknowns(dubbed, acoustics)
+    _reattach_short_fragments(dubbed)
+    consolidate_fragmented_speakers(dubbed, acoustics)
+    lock_speaker_genders(dubbed, acoustics, mono, sr)
     _relabel_stable(dubbed)
     return segments
 
@@ -420,6 +435,179 @@ def log_speaker_summary(segments: list[DialogueSegment]) -> list[dict]:
             row["lines"],
         )
     return rows
+
+
+def _reattach_short_fragments(dubbed: list[DialogueSegment], *, neighbor_s: float = 1.6) -> None:
+    """Give 0.5s shouts the speaker of a nearby longer line instead of a new ID."""
+    ordered = sorted(dubbed, key=lambda seg: seg.start)
+    for seg in ordered:
+        if float(seg.duration) >= GENDER_LOCK_MIN_S:
+            continue
+        neighbors = [
+            other
+            for other in ordered
+            if other.id != seg.id
+            and float(other.duration) >= GENDER_LOCK_MIN_S
+            and min(abs(other.end - seg.start), abs(seg.end - other.start), abs(other.start - seg.start)) <= neighbor_s
+        ]
+        if not neighbors:
+            continue
+        nearest = min(
+            neighbors,
+            key=lambda other: min(abs(other.end - seg.start), abs(seg.end - other.start), abs(other.start - seg.start)),
+        )
+        seg.speaker = nearest.speaker
+        if _norm_gender(nearest.gender) != GENDER_UNKNOWN:
+            seg.gender = nearest.gender
+
+
+def consolidate_fragmented_speakers(
+    dubbed: list[DialogueSegment],
+    acoustics: dict[str, SegmentAcoustics],
+    *,
+    max_speakers: int = TARGET_SPEAKER_MAX,
+) -> None:
+    """Merge 1–2s fragment clusters into nearby same-gender characters.
+
+    Over-split diarization (dozens of IDs on a 10-minute clip) leaves too
+    little clean speech to lock gender or clone a stable voice. Tiny clusters
+    are absorbed into the nearest same-gender speaker that has longer speech.
+    """
+    if len(dubbed) < 2:
+        return
+    changed = True
+    guard = 0
+    while changed and guard < 8:
+        guard += 1
+        changed = False
+        groups = _speaker_groups(dubbed)
+        if len(groups) <= 1:
+            break
+        stats = {speaker: _cluster_stats(segs, acoustics) for speaker, segs in groups.items()}
+        # Absorb fragment clusters first, then collapse toward a realistic cast
+        # size when same-gender centroids are still close.
+        for speaker, segs in list(groups.items()):
+            info = stats[speaker]
+            fragment = (
+                info["duration_s"] <= FRAGMENT_SPEAKER_MAX_S
+                or info["lines"] <= FRAGMENT_SPEAKER_MAX_LINES
+                and info["duration_s"] < 4.0
+            )
+            if not fragment:
+                continue
+            target = _nearest_consolidatable_speaker(speaker, stats, allow_any_size=True)
+            if target is None or target == speaker:
+                continue
+            # Only absorb into a neighbour with more clean speech so two
+            # fragments cannot swap IDs and undo each other in one pass.
+            if stats[target]["duration_s"] + 1e-6 < info["duration_s"]:
+                continue
+            if (
+                abs(stats[target]["duration_s"] - info["duration_s"]) <= 1e-6
+                and target > speaker
+            ):
+                continue
+            logger.info(
+                "Consolidating fragment speaker %s (%s lines, %.2fs) into %s",
+                speaker,
+                info["lines"],
+                info["duration_s"],
+                target,
+            )
+            for seg in segs:
+                seg.speaker = target
+            changed = True
+            break
+        if changed:
+            continue
+        groups = _speaker_groups(dubbed)
+        if len(groups) <= int(max_speakers):
+            break
+        stats = {speaker: _cluster_stats(segs, acoustics) for speaker, segs in groups.items()}
+        # Merge the closest same-gender pair until we are near a TV-cast size.
+        best_pair = None
+        best_d = 1e9
+        speakers = list(stats)
+        for i, left in enumerate(speakers):
+            for right in speakers[i + 1 :]:
+                if genders_conflict(stats[left]["gender"], stats[right]["gender"]):
+                    continue
+                dist = _centroid_distance(stats[left], stats[right])
+                if dist < best_d:
+                    best_d = dist
+                    best_pair = (left, right)
+        if best_pair is None or best_d > CONSOLIDATE_FEATURE_DIST * 1.35:
+            break
+        keep, drop = best_pair
+        if stats[drop]["duration_s"] > stats[keep]["duration_s"]:
+            keep, drop = drop, keep
+        logger.info(
+            "Consolidating speaker %s into %s (cast size %s, dist=%.3f)",
+            drop,
+            keep,
+            len(groups),
+            best_d,
+        )
+        for seg in groups[drop]:
+            seg.speaker = keep
+        changed = True
+
+
+def lock_speaker_genders(
+    dubbed: list[DialogueSegment],
+    acoustics: dict[str, SegmentAcoustics],
+    mono: np.ndarray,
+    sr: int,
+) -> None:
+    """Lock one gender per speaker from that speaker's longer clean speech."""
+    groups = _speaker_groups(dubbed)
+    for speaker, segs in groups.items():
+        clean = [seg for seg in segs if float(seg.duration) >= GENDER_LOCK_MIN_S]
+        source = clean or segs
+        pieces: list[np.ndarray] = []
+        total = 0.0
+        for seg in sorted(source, key=lambda item: item.duration, reverse=True):
+            clip = _slice(mono, sr, seg.start, seg.end)
+            if clip.size == 0:
+                continue
+            pieces.append(clip)
+            total += float(clip.size) / float(sr or 1)
+            if total >= 6.0:
+                break
+        gender = GENDER_UNKNOWN
+        median_f0 = 0.0
+        if pieces:
+            joined = np.concatenate(pieces)
+            info = estimate_clip_acoustics(joined, sr)
+            gender = info.gender
+            median_f0 = float(info.median_f0_hz)
+        if gender == GENDER_UNKNOWN:
+            known = [
+                _norm_gender(seg.gender)
+                for seg in source
+                if _norm_gender(seg.gender) != GENDER_UNKNOWN
+            ]
+            gender = _majority(known) if known else GENDER_UNKNOWN
+        for seg in segs:
+            if gender != GENDER_UNKNOWN:
+                # Keep a clearly conflicting long line from being rewritten;
+                # short fragments inherit the locked speaker gender.
+                if (
+                    float(seg.duration) >= GENDER_LOCK_MIN_S
+                    and genders_conflict(seg.gender, gender)
+                    and float(seg.duration) >= 1.6
+                ):
+                    continue
+                seg.gender = gender
+            if median_f0 > 0.0 and (float(seg.median_f0_hz or 0.0) <= 0.0 or float(seg.duration) < GENDER_LOCK_MIN_S):
+                seg.median_f0_hz = round(median_f0, 2)
+        logger.info(
+            "Gender lock %s -> %s (clean_lines=%s, f0=%.1f Hz)",
+            speaker,
+            gender,
+            len(clean),
+            median_f0,
+        )
 
 
 def gender_pure_segments(
@@ -586,6 +774,71 @@ def _relabel_stable(dubbed: list[DialogueSegment]) -> None:
         if not seg.speaker:
             seg.speaker = "SPEAKER_00"
         seg.gender = _norm_gender(seg.gender)
+
+
+def _speaker_groups(dubbed: list[DialogueSegment]) -> dict[str, list[DialogueSegment]]:
+    groups: dict[str, list[DialogueSegment]] = defaultdict(list)
+    for seg in dubbed:
+        groups[seg.speaker or "SPEAKER_00"].append(seg)
+    return groups
+
+
+def _cluster_stats(segs: list[DialogueSegment], acoustics: dict[str, SegmentAcoustics]) -> dict:
+    duration = float(sum(max(0.0, seg.duration) for seg in segs))
+    genders = [_norm_gender(seg.gender) for seg in segs if _norm_gender(seg.gender) != GENDER_UNKNOWN]
+    gender = _majority(genders) if genders else GENDER_UNKNOWN
+    f0s = [float(seg.median_f0_hz) for seg in segs if float(seg.median_f0_hz or 0.0) > 0.0]
+    feats = [acoustics[seg.id].feature for seg in segs if seg.id in acoustics]
+    centroid = np.mean(np.stack(feats, axis=0), axis=0) if feats else np.zeros(32, dtype=np.float32)
+    norm = float(np.linalg.norm(centroid)) or 1.0
+    return {
+        "lines": len(segs),
+        "duration_s": duration,
+        "gender": gender,
+        "median_f0_hz": float(np.median(f0s)) if f0s else 0.0,
+        "centroid": (centroid / norm).astype(np.float32),
+        "clean_s": float(sum(seg.duration for seg in segs if seg.duration >= GENDER_LOCK_MIN_S)),
+    }
+
+
+def _centroid_distance(left: dict, right: dict) -> float:
+    dist = float(np.linalg.norm(left["centroid"] - right["centroid"]))
+    f0_gap = abs(float(left.get("median_f0_hz") or 0.0) - float(right.get("median_f0_hz") or 0.0))
+    if left.get("median_f0_hz") and right.get("median_f0_hz") and f0_gap > CONSOLIDATE_F0_GAP_HZ:
+        dist += 0.25
+    return dist
+
+
+def _nearest_consolidatable_speaker(
+    speaker: str,
+    stats: dict[str, dict],
+    *,
+    allow_any_size: bool,
+) -> str | None:
+    source = stats.get(speaker)
+    if source is None:
+        return None
+    best = None
+    best_d = 1e9
+    for other, info in stats.items():
+        if other == speaker:
+            continue
+        if genders_conflict(source["gender"], info["gender"]):
+            continue
+        if not allow_any_size and info["duration_s"] < source["duration_s"]:
+            continue
+        # Prefer a neighbour that actually has clean speech for cloning.
+        if info["clean_s"] < 0.8 and info["duration_s"] < FRAGMENT_SPEAKER_MAX_S:
+            continue
+        dist = _centroid_distance(source, info)
+        if dist < best_d:
+            best_d = dist
+            best = other
+    if best is None:
+        return None
+    if best_d <= CONSOLIDATE_FEATURE_DIST or source["duration_s"] <= FRAGMENT_SPEAKER_MAX_S:
+        return best
+    return None
 
 
 def _cluster_within_gender(

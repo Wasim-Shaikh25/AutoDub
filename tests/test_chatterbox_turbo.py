@@ -60,21 +60,22 @@ class _TurboModel:
 
 
 def test_turbo_budget_constants_match_calibrated_plan():
-    assert CHATTERBOX_TURBO_VRAM_PER_WORKER_GB == 2.5
-    assert CHATTERBOX_TURBO_HEADROOM_GB == 3.0
+    assert CHATTERBOX_TURBO_VRAM_PER_WORKER_GB == 3.5
+    assert CHATTERBOX_TURBO_HEADROOM_GB == 3.5
     assert CHATTERBOX_TURBO_MAX_WORKERS == 16
     per, reserve, cap = tts_budget_for_backend("chatterbox-turbo")
-    assert (per, reserve, cap) == (2.5, 3.0, 16)
+    assert (per, reserve, cap) == (3.5, 3.5, 16)
     # Standard Chatterbox / IndexTTS2 / lip-sync stay on their existing budgets.
     assert tts_budget_for_backend("chatterbox") == (4.0, 3.25, 16)
     assert tts_budget_for_backend("indextts2")[0] == 6.0
 
 
 def test_turbo_vram_autoscaling_across_gpu_classes():
-    assert tts_workers_for_gpu(12, backend="chatterbox-turbo") == 3
-    assert tts_workers_for_gpu(16, backend="chatterbox-turbo") == 5
-    assert tts_workers_for_gpu(24, backend="chatterbox-turbo") == 8
-    assert tts_workers_for_gpu(48, backend="chatterbox-turbo") == 16
+    assert tts_workers_for_gpu(12, backend="chatterbox-turbo") == 2
+    assert tts_workers_for_gpu(16, backend="chatterbox-turbo") == 3
+    assert tts_workers_for_gpu(20, backend="chatterbox-turbo") == 4
+    assert tts_workers_for_gpu(24, backend="chatterbox-turbo") == 5
+    assert tts_workers_for_gpu(48, backend="chatterbox-turbo") == 12
     assert tts_workers_for_gpu(80, backend="chatterbox-turbo") == 16
     # Unchanged standard Chatterbox sizing.
     assert tts_workers_for_gpu(12) == 2
@@ -87,11 +88,12 @@ def test_turbo_vram_autoscaling_across_gpu_classes():
 def test_turbo_auto_workers_clamp_to_cpu_and_pending():
     a40 = [fake_gpu(48, name="NVIDIA A40")]
     assert auto_tts_workers(a40, backend="chatterbox-turbo", device="cuda", cpu_count=9) == 9
-    assert auto_tts_workers(a40, backend="chatterbox-turbo", device="cuda", cpu_count=32) == 16
+    assert auto_tts_workers(a40, backend="chatterbox-turbo", device="cuda", cpu_count=32) == 12
     assert auto_tts_workers(a40, backend="chatterbox-turbo", device="cuda", cpu_count=32, pending=4) == 4
-    assert auto_tts_workers([fake_gpu(12)], backend="chatterbox-turbo", device="cuda", cpu_count=32) == 3
-    assert auto_tts_workers([fake_gpu(16)], backend="chatterbox-turbo", device="cuda", cpu_count=32) == 5
-    assert auto_tts_workers([fake_gpu(24)], backend="chatterbox-turbo", device="cuda", cpu_count=32) == 8
+    assert auto_tts_workers([fake_gpu(12)], backend="chatterbox-turbo", device="cuda", cpu_count=32) == 2
+    assert auto_tts_workers([fake_gpu(16)], backend="chatterbox-turbo", device="cuda", cpu_count=32) == 3
+    assert auto_tts_workers([fake_gpu(20)], backend="chatterbox-turbo", device="cuda", cpu_count=32) == 4
+    assert auto_tts_workers([fake_gpu(24)], backend="chatterbox-turbo", device="cuda", cpu_count=32) == 5
     assert auto_tts_workers([fake_gpu(80)], backend="chatterbox-turbo", device="cuda", cpu_count=32) == 16
 
 

@@ -30,6 +30,9 @@ def test_dockerfile_installs_deps_before_copying_source():
     assert "nvidia/cublas/lib" in text
     assert "libcudnn_ops.so.9" in text
     assert "libcublas.so.12" in text
+    assert "ffmpeg" in text
+    assert text.count("FROM ") == 1
+    assert "CMD [\"/start.sh\"]" in text
 
 
 def test_pyproject_pins_compatible_gpu_stack():
