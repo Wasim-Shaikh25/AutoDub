@@ -1,0 +1,376 @@
+"""Stage 6.5 — original-vs-dubbed QA audit and targeted auto-repair."""
+
+from __future__ import annotations
+
+import json
+import logging
+from pathlib import Path
+
+import numpy as np
+
+from autodub.audio.ffmpeg import probe_duration
+from autodub.audio.io import duration_seconds, load_wav, save_wav, to_mono, to_stereo
+from autodub.audio.qa import (
+    CLARITY_REPAIR_DB,
+    CLARITY_TARGET_DB,
+    DURATION_TOLERANCE_S,
+    SPEECH_OUTLIER_DB,
+    apply_intensity_repair_gain,
+    audit_segment_sync,
+    compare_intensity,
+    intensity_features,
+    load_aligned,
+    match_audio_duration,
+    measure_clarity,
+    pearson,
+    repair_segment_mix,
+    safe_median,
+    translation_sanity,
+)
+from autodub.config import Settings
+from autodub.models import LAYER_FOREGROUND
+from autodub.stages.synthesize import load_fitted, load_sync_report
+from autodub.stages.transcribe import load_segments
+from autodub.translate.factory import build_translator
+from autodub.translate.verify import verify_translation_line
+
+logger = logging.getLogger(__name__)
+
+
+def run_qa_repair(
+    video: Path,
+    work_dir: Path,
+    output_dir: Path,
+    settings: Settings,
+    *,
+    mixed_path: Path,
+    fg_stem_path: Path,
+    bg_stem_path: Path | None = None,
+    bgm_path: Path | None = None,
+    vocals_path: Path | None = None,
+    media_duration: float | None = None,
+) -> dict:
+    """Audit the dubbed mix against the original and repair local faults."""
+    stage_dir = work_dir / "stage6"
+    stage_dir.mkdir(parents=True, exist_ok=True)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    mixed_path = Path(mixed_path)
+    mixed, sr = load_wav(mixed_path)
+    mixed = to_stereo(mixed)
+    if media_duration is None:
+        try:
+            media_duration = probe_duration(video)
+        except Exception:
+            media_duration = duration_seconds(mixed, sr)
+
+    report = load_sync_report(work_dir)
+    fitted = load_fitted(work_dir)
+    original_segments = load_segments(work_dir)
+    originals = {seg.id: seg for seg in original_segments}
+
+    duration_audio, duration_info = match_audio_duration(mixed, sr, float(media_duration))
+    repairs: list[dict] = []
+    if duration_info.get("repaired"):
+        repairs.append({"type": "duration", **duration_info})
+        mixed = duration_audio
+        save_wav(mixed_path, mixed, sr)
+
+    total_frames = mixed.shape[0]
+    fg = load_aligned(fg_stem_path, total_frames, sr)
+    bg = load_aligned(bg_stem_path, total_frames, sr) if bg_stem_path else np.zeros_like(mixed)
+    bgm_src = Path(bgm_path) if bgm_path else work_dir / "stage1" / "bgm.wav"
+    bgm = load_aligned(bgm_src, total_frames, sr)
+    vocals_src = Path(vocals_path) if vocals_path else work_dir / "stage1" / "vocals.wav"
+    vocals = load_aligned(vocals_src, total_frames, sr) if vocals_src.exists() else np.zeros_like(mixed)
+
+    sync_segments = list(report.get("segments") or [])
+    if not sync_segments:
+        sync_segments = [
+            {
+                "segment_id": item.get("segment_id"),
+                "placed_start": item.get("start"),
+                "placed_end": float(item.get("start") or 0.0) + 0.4,
+                "original_start": item.get("start"),
+                "original_end": float(item.get("start") or 0.0) + 0.4,
+                "speaker": item.get("speaker"),
+                "layer": item.get("layer") or LAYER_FOREGROUND,
+                "rewritten_text": item.get("text") or "",
+            }
+            for item in fitted
+        ]
+    sync_audit = audit_segment_sync(sync_segments, media_duration=float(media_duration or 0.0))
+
+    speech_levels: list[float] = []
+    clarity_rows: list[dict] = []
+    intensity_rows: list[dict] = []
+    translation_rows: list[dict] = []
+    orig_intensity: list[float] = []
+    dub_intensity: list[float] = []
+
+    fitted_by_id = {item.get("segment_id"): item for item in fitted}
+    for item in sync_segments:
+        seg_id = str(item.get("segment_id") or "")
+        start = float(item.get("placed_start") or 0.0)
+        end = float(item.get("placed_end") or start)
+        layer = str(item.get("layer") or LAYER_FOREGROUND)
+        original = originals.get(seg_id)
+        orig_start = float(item.get("original_start") or (original.start if original else start))
+        orig_end = float(item.get("original_end") or (original.end if original else end))
+        clarity = measure_clarity(mixed, fg, bgm, sr, start, end)
+        if layer == LAYER_FOREGROUND:
+            speech_levels.append(float(clarity["speech_db"]))
+        clarity_rows.append({"segment_id": seg_id, "layer": layer, **clarity})
+
+        a = max(0, int(round(orig_start * sr)))
+        b = min(vocals.shape[0], int(round(orig_end * sr)))
+        orig_feat = intensity_features(to_mono(vocals[a:b]), sr) if b > a else intensity_features(np.zeros(1), sr)
+        da = max(0, int(round(start * sr)))
+        db = min(fg.shape[0], int(round(end * sr)))
+        dub_feat = intensity_features(to_mono(fg[da:db]), sr) if db > da else intensity_features(np.zeros(1), sr)
+        comparison = compare_intensity(orig_feat, dub_feat)
+        intensity_rows.append(
+            {
+                "segment_id": seg_id,
+                "original": orig_feat,
+                "dubbed": dub_feat,
+                **comparison,
+            }
+        )
+        orig_intensity.append(float(orig_feat.get("active_db") or orig_feat.get("rms_db") or -120.0))
+        dub_intensity.append(float(dub_feat.get("active_db") or dub_feat.get("rms_db") or -120.0))
+
+        source_text = original.text if original else str(item.get("original_text") or "")
+        translated = str(
+            item.get("rewritten_text")
+            or (fitted_by_id.get(seg_id) or {}).get("text")
+            or (original.translated if original else "")
+            or ""
+        )
+        sanity = translation_sanity(
+            translated,
+            source_text=source_text,
+            source_lang=settings.source_lang,
+            target_lang=settings.target_lang,
+            duration_s=max(0.2, orig_end - orig_start),
+        )
+        translation_rows.append({"segment_id": seg_id, "text": translated, **sanity})
+
+    median_speech = safe_median(speech_levels, default=-22.0)
+    clarity_fail = 0
+    intensity_fail = 0
+    for clarity, intensity, item in zip(clarity_rows, intensity_rows, sync_segments):
+        if str(item.get("layer") or LAYER_FOREGROUND) != LAYER_FOREGROUND:
+            continue
+        start = float(item.get("placed_start") or 0.0)
+        end = float(item.get("placed_end") or start)
+        speech_db = float(clarity["speech_db"])
+        margin = float(clarity["margin_db"])
+        speech_gain = 0.0
+        extra_duck = 0.0
+        reasons: list[str] = []
+        if margin < CLARITY_REPAIR_DB:
+            extra_duck = min(12.0, max(3.0, CLARITY_TARGET_DB - margin))
+            if speech_db < median_speech - 1.0:
+                speech_gain += min(6.0, median_speech - speech_db)
+            reasons.append("bgm_too_loud")
+            clarity_fail += 1
+        delta = speech_db - median_speech
+        orig_delta = float(intensity.get("rms_delta_db") or 0.0)
+        # Keep natural emotion, but pull extreme outliers back toward the episode median.
+        if delta > SPEECH_OUTLIER_DB and orig_delta < 3.0:
+            speech_gain -= min(6.0, delta - 3.0)
+            reasons.append("speech_too_loud")
+        elif delta < -SPEECH_OUTLIER_DB:
+            speech_gain += min(6.0, abs(delta) - 3.0)
+            reasons.append("speech_too_quiet")
+        if intensity.get("mismatch"):
+            speech_gain += apply_intensity_repair_gain(intensity, current_margin_db=margin + speech_gain)
+            reasons.append("intensity_mismatch")
+            intensity_fail += 1
+        if abs(speech_gain) < 0.35 and extra_duck < 0.35:
+            continue
+        mixed = repair_segment_mix(
+            mixed,
+            fg,
+            bgm,
+            sr,
+            start,
+            end,
+            speech_gain_db=speech_gain,
+            extra_duck_db=extra_duck,
+        )
+        # Keep the isolated foreground stem consistent with the repaired mix.
+        if abs(speech_gain) >= 0.35:
+            gain = 10 ** (speech_gain / 20.0)
+            a = max(0, int(round(start * sr)))
+            b = min(fg.shape[0], int(round(end * sr)))
+            if b > a:
+                fg[a:b] *= gain
+        repairs.append(
+            {
+                "type": "segment_balance",
+                "segment_id": item.get("segment_id"),
+                "reasons": reasons,
+                "speech_gain_db": speech_gain,
+                "extra_duck_db": extra_duck,
+                "margin_before_db": margin,
+                "speech_db": speech_db,
+            }
+        )
+
+    if repairs:
+        save_wav(mixed_path, mixed, sr)
+        save_wav(fg_stem_path, fg, sr)
+
+    # Re-measure clarity after repair for the pass-rate summary.
+    repaired_margins = []
+    for item in sync_segments:
+        if str(item.get("layer") or LAYER_FOREGROUND) != LAYER_FOREGROUND:
+            continue
+        start = float(item.get("placed_start") or 0.0)
+        end = float(item.get("placed_end") or start)
+        repaired_margins.append(measure_clarity(mixed, fg, bgm, sr, start, end)["margin_db"])
+    clarity_pass = sum(1 for margin in repaired_margins if margin >= CLARITY_REPAIR_DB)
+    clarity_total = max(1, len(repaired_margins))
+    translation_flags = [row for row in translation_rows if not row.get("ok")]
+    intensity_corr = pearson(orig_intensity, dub_intensity)
+    duration_after = duration_seconds(mixed, sr)
+    summary = {
+        "duration_match": abs(duration_after - float(media_duration or duration_after)) <= DURATION_TOLERANCE_S + 1e-3,
+        "original_duration": float(media_duration or 0.0),
+        "dubbed_duration": duration_after,
+        "max_start_drift_s": sync_audit["max_start_drift_s"],
+        "max_end_overrun_s": sync_audit["max_end_overrun_s"],
+        "overlap_count": len(sync_audit["overlaps"]),
+        "clarity_pass_rate": clarity_pass / float(clarity_total),
+        "clarity_pass": clarity_pass,
+        "clarity_total": len(repaired_margins),
+        "auto_repairs": len(repairs),
+        "intensity_correlation": intensity_corr,
+        "translation_flags": len(translation_flags),
+        "median_speech_db": median_speech,
+    }
+    qa_report = {
+        "summary": summary,
+        "duration": duration_info,
+        "sync": sync_audit,
+        "clarity": clarity_rows,
+        "intensity": intensity_rows,
+        "translation": translation_rows,
+        "repairs": repairs,
+        "flagged_translations": translation_flags,
+    }
+    qa_path = output_dir / f"{Path(video).stem}.qa_report.json"
+    qa_path.write_text(json.dumps(qa_report, indent=2, ensure_ascii=False), encoding="utf-8")
+    (stage_dir / "qa_report.json").write_text(json.dumps(qa_report, indent=2, ensure_ascii=False), encoding="utf-8")
+    log_qa_summary(summary)
+    return {"qa_report": qa_report, "qa_report_path": str(qa_path), "mixed_path": str(mixed_path)}
+
+
+def repair_translations_before_tts(
+    work_dir: Path,
+    segments: list,
+    settings: Settings,
+    translator=None,
+) -> tuple[list, list[dict]]:
+    """Re-translate or fall back when a Stage 4 line fails sanity before TTS."""
+    flagged: list[dict] = []
+    owned = None
+    repaired = []
+    changed = False
+    try:
+        for seg in segments:
+            updated = seg
+            if not getattr(seg, "is_dubbed", True):
+                repaired.append(updated)
+                continue
+            text = (getattr(seg, "translated", "") or "").strip()
+            sanity = translation_sanity(
+                text,
+                source_text=getattr(seg, "text", "") or "",
+                source_lang=settings.source_lang,
+                target_lang=settings.target_lang,
+                duration_s=float(getattr(seg, "duration", 1.0) or 1.0),
+            )
+            if sanity["ok"]:
+                repaired.append(updated)
+                continue
+            flagged.append({"segment_id": seg.id, "reasons": sanity["reasons"], "text": text, "action": "flagged"})
+            if translator is None and owned is None:
+                try:
+                    owned = build_translator(settings)
+                    translator = owned
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("Could not rebuild translator for QA fallback: %s", exc)
+                    translator = None
+            replacement = ""
+            if translator is not None:
+                try:
+                    result = translator.translate_line(
+                        seg.text,
+                        source_lang=settings.source_lang,
+                        target_lang=settings.target_lang,
+                        duration_s=seg.duration,
+                        speaker=seg.speaker,
+                    ).normalized()
+                    candidate = (result.text or "").strip()
+                    checked = verify_translation_line(
+                        candidate,
+                        source_text=seg.text,
+                        source_lang=settings.source_lang,
+                        target_lang=settings.target_lang,
+                        duration_s=seg.duration,
+                    )
+                    if checked.ok:
+                        replacement = checked.text
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("QA re-translate failed for %s: %s", seg.id, exc)
+            if replacement:
+                updated.translated = replacement
+                changed = True
+                flagged[-1]["action"] = "retranslated"
+                flagged[-1]["repaired_text"] = replacement
+                logger.info("QA re-translated %s after sanity failure %s", seg.id, sanity["reasons"])
+            else:
+                logger.warning("QA flagged translation %s (%s): %s", seg.id, sanity["reasons"], text)
+            repaired.append(updated)
+    finally:
+        if owned is not None:
+            owned.unload()
+    if changed:
+        payload = [s.to_dict() for s in repaired]
+        (work_dir / "stage4" / "translated.json").write_text(
+            json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8"
+        )
+    return repaired, flagged
+
+
+def log_qa_summary(summary: dict) -> None:
+    logger.info(
+        "QA summary: duration_match=%s (orig %.2fs / dub %.2fs) max_drift=%.3fs "
+        "clarity_pass=%.0f%% (%s/%s) repairs=%s intensity_corr=%.2f translation_flags=%s",
+        summary.get("duration_match"),
+        float(summary.get("original_duration") or 0.0),
+        float(summary.get("dubbed_duration") or 0.0),
+        float(summary.get("max_start_drift_s") or 0.0),
+        100.0 * float(summary.get("clarity_pass_rate") or 0.0),
+        summary.get("clarity_pass"),
+        summary.get("clarity_total"),
+        summary.get("auto_repairs"),
+        float(summary.get("intensity_correlation") or 0.0),
+        summary.get("translation_flags"),
+    )
+
+
+def format_qa_summary(summary: dict) -> str:
+    return (
+        f"QA: duration {'match' if summary.get('duration_match') else 'MISMATCH'} "
+        f"({float(summary.get('original_duration') or 0.0):.2f}s vs "
+        f"{float(summary.get('dubbed_duration') or 0.0):.2f}s), "
+        f"max drift {float(summary.get('max_start_drift_s') or 0.0):.3f}s, "
+        f"clarity {100.0 * float(summary.get('clarity_pass_rate') or 0.0):.0f}% "
+        f"({summary.get('clarity_pass')}/{summary.get('clarity_total')}), "
+        f"repairs {summary.get('auto_repairs')}, "
+        f"intensity corr {float(summary.get('intensity_correlation') or 0.0):.2f}, "
+        f"translation flags {summary.get('translation_flags')}"
+    )

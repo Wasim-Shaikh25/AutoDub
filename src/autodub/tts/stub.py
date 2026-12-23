@@ -30,6 +30,7 @@ class StubTTS(TTSBackend):
         emotion_intensity: float = 0.4,
         emotion_ref: Path | None = None,
         target_duration: float | None = None,
+        temperature: float | None = None,
     ) -> Path:
         words = max(1, len([w for w in text.split() if w]))
         duration = max(0.25, words * self.seconds_per_word)

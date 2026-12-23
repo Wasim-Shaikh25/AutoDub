@@ -33,6 +33,7 @@ class EdgeTTSBackend(TTSBackend):
         emotion_intensity: float = 0.4,
         emotion_ref: Path | None = None,
         target_duration: float | None = None,
+        temperature: float | None = None,
     ) -> Path:
         try:
             import edge_tts

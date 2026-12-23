@@ -15,6 +15,7 @@ from autodub.audio.loudness import resolve_target_lufs
 from autodub.audio.mix import mix_timeline, render_dialogue_stem
 from autodub.config import Settings
 from autodub.models import LAYER_BACKGROUND_SPEECH, LAYER_FOREGROUND, DialogueSegment
+from autodub.stages.qa import format_qa_summary, run_qa_repair
 from autodub.stages.synthesize import load_fitted, load_sync_report
 from autodub.stages.transcribe import _write_srt, load_segments
 from autodub.subtitles.export import dubbed_export_segments
@@ -115,12 +116,32 @@ def run_assemble(
         bg_smr_db=settings.bg_smr_db,
         speech_windows=speech_windows,
         speech_vocal_duck_db=max(48.0, float(settings.vocal_duck_db)),
+        duck_attack_ms=settings.duck_attack_ms,
+        duck_release_ms=settings.duck_release_ms,
+        bg_below_fg_db=settings.bg_below_fg_db,
+        compress_foreground=True,
     )
 
     fg_stem = stage_dir / "dubbed_fg_vocals.wav"
     bg_stem = stage_dir / "dubbed_bg_vocals.wav"
     render_dialogue_stem(fg_clips, fg_stem, sample_rate=settings.sample_rate, media_duration=duration)
     render_dialogue_stem(bg_clips, bg_stem, sample_rate=settings.sample_rate, media_duration=duration)
+
+    qa_result = None
+    if settings.qa_repair:
+        qa_result = run_qa_repair(
+            video,
+            work_dir,
+            output_dir,
+            settings,
+            mixed_path=mixed,
+            fg_stem_path=fg_stem,
+            bg_stem_path=bg_stem,
+            bgm_path=bgm,
+            vocals_path=vocals,
+            media_duration=duration,
+        )
+        mixed = Path(qa_result.get("mixed_path") or mixed)
 
     stem = video.stem
     dubbed_video = output_dir / f"{stem}.dubbed{video.suffix or '.mp4'}"
@@ -143,6 +164,9 @@ def run_assemble(
 
     report["loudness_lufs"] = target_lufs
     report["loudness_mode"] = settings.loudness_mode
+    if qa_result:
+        report["qa"] = (qa_result.get("qa_report") or {}).get("summary") or {}
+        report["qa_report"] = qa_result.get("qa_report_path")
     subtitle_meta = load_subtitle_meta(work_dir)
     report["subtitle_mode"] = subtitle_meta.get("subtitle_mode") or report.get("subtitle_mode") or "none"
     report["subtitle_cue_count"] = int(subtitle_meta.get("cue_count") or report.get("subtitle_cue_count") or 0)
@@ -162,6 +186,11 @@ def run_assemble(
         "dubbed_fg_vocals": str(fg_out),
         "loudness_lufs": str(target_lufs),
     }
+    if qa_result and qa_result.get("qa_report_path"):
+        outputs["qa_report"] = str(qa_result["qa_report_path"])
+        summary = ((qa_result.get("qa_report") or {}).get("summary") or {})
+        if summary:
+            logger.info(format_qa_summary(summary))
     if settings.audio_only:
         m4a_out = output_dir / f"{stem}.dubbed.m4a"
         try:

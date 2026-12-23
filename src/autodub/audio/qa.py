@@ -1,0 +1,330 @@
+"""Original-vs-dubbed audio QA measurements and targeted mix repairs."""
+
+from __future__ import annotations
+
+import math
+from pathlib import Path
+
+import numpy as np
+
+from autodub.asr.hallucination import looks_like_source_language
+from autodub.audio.dynamics import rms_db, soft_limit
+from autodub.audio.intensity import active_speech_db, rms_to_db, slice_db
+from autodub.audio.io import duration_seconds, load_wav, save_wav, to_mono, to_stereo
+from autodub.audio.vad import frame_rms_envelope
+from autodub.translate.verify import verify_translation_line
+
+DURATION_TOLERANCE_S = 0.10
+CLARITY_REPAIR_DB = 6.0
+CLARITY_TARGET_DB = 10.5
+SPEECH_OUTLIER_DB = 6.0
+INTENSITY_MISMATCH = 0.45
+MAX_REPAIR_GAIN_DB = 8.0
+
+
+def match_audio_duration(
+    audio: np.ndarray,
+    sr: int,
+    target_duration: float,
+    *,
+    tolerance_s: float = DURATION_TOLERANCE_S,
+) -> tuple[np.ndarray, dict]:
+    """Pad or trim dubbed audio so it matches the original duration."""
+    clip = to_stereo(np.asarray(audio, dtype=np.float32))
+    current = duration_seconds(clip, sr)
+    target = max(0.0, float(target_duration))
+    info = {
+        "original_duration": target,
+        "dubbed_duration": current,
+        "delta_s": current - target,
+        "repaired": False,
+        "action": "none",
+    }
+    if target <= 0 or abs(current - target) <= tolerance_s:
+        return clip, info
+    target_n = max(1, int(round(target * sr)))
+    if clip.shape[0] > target_n:
+        repaired = clip[:target_n]
+        info["action"] = "trim"
+    else:
+        pad = np.zeros((target_n - clip.shape[0], clip.shape[1]), dtype=np.float32)
+        repaired = np.concatenate([clip, pad], axis=0)
+        info["action"] = "pad"
+    info["repaired"] = True
+    info["dubbed_duration"] = duration_seconds(repaired, sr)
+    info["delta_s"] = info["dubbed_duration"] - target
+    return repaired, info
+
+
+def audit_segment_sync(segments: list[dict], *, media_duration: float) -> dict:
+    rows = []
+    max_start_drift = 0.0
+    max_end_overrun = 0.0
+    overlaps = []
+    ordered = sorted(segments, key=lambda item: float(item.get("placed_start") or item.get("start") or 0.0))
+    prev = None
+    for item in ordered:
+        start = float(item.get("placed_start") or item.get("start") or 0.0)
+        end = float(item.get("placed_end") or item.get("end") or start)
+        original_start = float(item.get("original_start") or item.get("start") or start)
+        original_end = float(item.get("original_end") or item.get("end") or end)
+        drift = start - original_start
+        overrun = max(0.0, end - original_end)
+        max_start_drift = max(max_start_drift, abs(drift))
+        max_end_overrun = max(max_end_overrun, overrun)
+        row = {
+            "segment_id": item.get("segment_id") or item.get("id"),
+            "placed_start": start,
+            "placed_end": end,
+            "start_drift_s": drift,
+            "end_overrun_s": overrun,
+            "overlap_s": 0.0,
+        }
+        if prev is not None:
+            overlap = max(0.0, float(prev["placed_end"]) - start)
+            same_speaker = (prev.get("speaker") or "") == (item.get("speaker") or "")
+            if overlap > 0.02 and same_speaker:
+                row["overlap_s"] = overlap
+                overlaps.append(
+                    {
+                        "a": prev.get("segment_id"),
+                        "b": row["segment_id"],
+                        "overlap_s": overlap,
+                    }
+                )
+        rows.append(row)
+        prev = {**item, **row}
+        if media_duration and end > media_duration + 0.05:
+            row["past_media_end"] = True
+    return {
+        "max_start_drift_s": max_start_drift,
+        "max_end_overrun_s": max_end_overrun,
+        "overlaps": overlaps,
+        "segments": rows,
+        "ok": max_start_drift <= 0.35 and not overlaps,
+    }
+
+
+def measure_clarity(
+    mixed: np.ndarray,
+    fg: np.ndarray,
+    bgm: np.ndarray,
+    sr: int,
+    start: float,
+    end: float,
+) -> dict:
+    mixed_m = to_mono(mixed)
+    fg_m = to_mono(fg)
+    bgm_m = to_mono(bgm)
+    a = max(0, int(round(start * sr)))
+    b = min(len(mixed_m), int(round(end * sr)))
+    if b <= a:
+        return {"speech_db": -120.0, "bgm_db": -120.0, "margin_db": 0.0}
+    speech = fg_m[a : min(len(fg_m), b)]
+    bed = bgm_m[a : min(len(bgm_m), b)]
+    speech_db = active_speech_db(speech, sr) if speech.size else -120.0
+    bgm_db = slice_db(bed, sr, 0.0, (b - a) / float(sr)) if bed.size else -120.0
+    # If the isolated BGM slice is silent, fall back to the mix minus speech.
+    if bgm_db < -80 and mixed_m.size:
+        mix_db = slice_db(mixed_m, sr, start, end)
+        bgm_db = mix_db
+    return {
+        "speech_db": float(speech_db),
+        "bgm_db": float(bgm_db),
+        "margin_db": float(speech_db - bgm_db),
+        "mix_db": float(slice_db(mixed_m, sr, start, end)),
+    }
+
+
+def intensity_features(mono: np.ndarray, sr: int) -> dict:
+    clip = to_mono(np.asarray(mono, dtype=np.float32))
+    if clip.size == 0:
+        return {"rms_db": -120.0, "dynamic_range_db": 0.0, "peak_db": -120.0}
+    env, _ = frame_rms_envelope(clip, sr, frame_ms=20.0)
+    active = env[env > max(1e-4, float(np.percentile(env, 40)))] if env.size else env
+    if active.size == 0:
+        active = env
+    rms = float(np.sqrt(np.mean(np.square(clip))))
+    peak = float(np.max(np.abs(clip))) if clip.size else 0.0
+    lo = float(np.percentile(active, 15)) if active.size else 0.0
+    hi = float(np.percentile(active, 90)) if active.size else 0.0
+    dyn = rms_to_db(hi) - rms_to_db(lo) if hi > 0 else 0.0
+    return {
+        "rms_db": rms_to_db(rms),
+        "dynamic_range_db": float(dyn),
+        "peak_db": rms_to_db(peak),
+        "active_db": active_speech_db(clip, sr),
+    }
+
+
+def compare_intensity(original: dict, dubbed: dict) -> dict:
+    rms_delta = float(dubbed.get("active_db") or dubbed.get("rms_db") or -120.0) - float(
+        original.get("active_db") or original.get("rms_db") or -120.0
+    )
+    dyn_delta = float(dubbed.get("dynamic_range_db") or 0.0) - float(original.get("dynamic_range_db") or 0.0)
+    orig_dyn = max(0.5, float(original.get("dynamic_range_db") or 0.5))
+    dub_dyn = float(dubbed.get("dynamic_range_db") or 0.0)
+    flatter = dub_dyn < orig_dyn * (1.0 - INTENSITY_MISMATCH) and orig_dyn >= 4.0
+    hotter = rms_delta > 6.0
+    quieter = rms_delta < -6.0
+    mismatch = bool(flatter or hotter or quieter or abs(dyn_delta) > 8.0)
+    return {
+        "rms_delta_db": rms_delta,
+        "dynamic_range_delta_db": dyn_delta,
+        "flatter": flatter,
+        "hotter": hotter,
+        "quieter": quieter,
+        "mismatch": mismatch,
+    }
+
+
+def translation_sanity(
+    text: str,
+    *,
+    source_text: str,
+    source_lang: str,
+    target_lang: str,
+    duration_s: float,
+) -> dict:
+    checked = verify_translation_line(
+        text,
+        source_text=source_text,
+        source_lang=source_lang,
+        target_lang=target_lang,
+        duration_s=duration_s,
+    )
+    reasons = []
+    if not checked.ok:
+        reasons.append(checked.reason or "verify_failed")
+    stripped = (text or "").strip()
+    if not stripped:
+        reasons.append("empty")
+    if looks_like_source_language(stripped, source_lang, target_lang):
+        reasons.append("source_language")
+    words = [w.lower() for w in stripped.split() if w]
+    if len(words) >= 4 and len(set(words)) == 1:
+        reasons.append("repeated_word_garbage")
+    expected_words = max(1.0, float(duration_s) * 2.4)
+    if duration_s >= 0.8 and len(words) > max(14, expected_words * 3.2):
+        reasons.append("word_count_mismatch")
+    if duration_s >= 2.0 and len(words) <= 1:
+        reasons.append("word_count_mismatch")
+    unique = []
+    for reason in reasons:
+        if reason and reason not in unique:
+            unique.append(reason)
+    return {
+        "ok": not unique,
+        "text": checked.text or stripped,
+        "reasons": unique,
+    }
+
+
+def repair_segment_mix(
+    mixed: np.ndarray,
+    fg: np.ndarray,
+    bgm: np.ndarray,
+    sr: int,
+    start: float,
+    end: float,
+    *,
+    speech_gain_db: float = 0.0,
+    extra_duck_db: float = 0.0,
+    fade_ms: float = 40.0,
+) -> np.ndarray:
+    """Apply targeted foreground gain and local BGM ducking to one mix region."""
+    out = to_stereo(np.asarray(mixed, dtype=np.float32)).copy()
+    fg_st = to_stereo(fg)
+    bgm_st = to_stereo(bgm)
+    n = out.shape[0]
+    a = max(0, int(round(start * sr)))
+    b = min(n, int(round(end * sr)))
+    if b <= a:
+        return out
+    fade = max(1, int(round(sr * fade_ms / 1000.0)))
+    env = np.ones(b - a, dtype=np.float32)
+    fade = min(fade, max(1, (b - a) // 4))
+    ramp = np.linspace(0.0, 1.0, fade, dtype=np.float32)
+    env[:fade] = ramp
+    env[-fade:] = ramp[::-1]
+
+    if abs(speech_gain_db) > 0.05:
+        gain = 10 ** (speech_gain_db / 20.0)
+        fg_slice = np.zeros((b - a, 2), dtype=np.float32)
+        src_b = min(fg_st.shape[0], b)
+        if src_b > a:
+            fg_slice[: src_b - a] = fg_st[a:src_b]
+        out[a:b] += fg_slice * ((gain - 1.0) * env)[:, None]
+
+    if extra_duck_db > 0.05:
+        duck = 1.0 - (10 ** (-extra_duck_db / 20.0))
+        bgm_slice = np.zeros((b - a, 2), dtype=np.float32)
+        src_b = min(bgm_st.shape[0], b)
+        if src_b > a:
+            bgm_slice[: src_b - a] = bgm_st[a:src_b]
+        out[a:b] -= bgm_slice * (duck * env)[:, None]
+
+    peak = float(np.max(np.abs(out))) if out.size else 0.0
+    if peak > 0.99:
+        out = soft_limit(out, ceiling=0.97)
+    return out.astype(np.float32)
+
+
+def apply_intensity_repair_gain(comparison: dict, *, current_margin_db: float) -> float:
+    """Return a bounded gain that tracks original intensity without killing clarity."""
+    gain = 0.0
+    if comparison.get("quieter"):
+        gain += min(MAX_REPAIR_GAIN_DB, abs(float(comparison.get("rms_delta_db") or 0.0)) * 0.65)
+    if comparison.get("hotter"):
+        gain -= min(MAX_REPAIR_GAIN_DB, abs(float(comparison.get("rms_delta_db") or 0.0)) * 0.55)
+    if comparison.get("flatter") and current_margin_db >= CLARITY_REPAIR_DB:
+        gain += 1.2
+    # Never push a quiet line so far down that it becomes unintelligible.
+    if current_margin_db + gain < CLARITY_REPAIR_DB and gain < 0:
+        gain = min(0.0, CLARITY_REPAIR_DB - current_margin_db)
+    return float(max(-MAX_REPAIR_GAIN_DB, min(MAX_REPAIR_GAIN_DB, gain)))
+
+
+def pearson(xs: list[float], ys: list[float]) -> float:
+    if len(xs) < 2 or len(xs) != len(ys):
+        return 0.0
+    x = np.asarray(xs, dtype=np.float64)
+    y = np.asarray(ys, dtype=np.float64)
+    if float(np.std(x)) < 1e-9 or float(np.std(y)) < 1e-9:
+        return 0.0
+    return float(np.corrcoef(x, y)[0, 1])
+
+
+def load_aligned(path: Path, total_frames: int, sr: int) -> np.ndarray:
+    if not path or not Path(path).exists():
+        return np.zeros((total_frames, 2), dtype=np.float32)
+    audio, file_sr = load_wav(path)
+    stereo = to_stereo(audio)
+    if file_sr != sr and stereo.size:
+        duration = stereo.shape[0] / float(file_sr)
+        target_n = max(1, int(round(duration * sr)))
+        idx = np.clip((np.arange(target_n) * file_sr / sr).astype(int), 0, stereo.shape[0] - 1)
+        stereo = stereo[idx]
+    out = np.zeros((max(total_frames, stereo.shape[0]), 2), dtype=np.float32)
+    out[: stereo.shape[0]] = stereo
+    if total_frames:
+        if out.shape[0] < total_frames:
+            pad = np.zeros((total_frames - out.shape[0], 2), dtype=np.float32)
+            out = np.concatenate([out, pad], axis=0)
+        out = out[:total_frames]
+    return out
+
+
+def write_wav(path: Path, audio: np.ndarray, sr: int) -> Path:
+    return save_wav(path, audio, sr)
+
+
+def db_delta(a: float, b: float) -> float:
+    return float(a) - float(b)
+
+
+def safe_median(values: list[float], default: float = -22.0) -> float:
+    cleaned = [float(v) for v in values if math.isfinite(float(v))]
+    if not cleaned:
+        return default
+    return float(np.median(np.asarray(cleaned, dtype=np.float64)))

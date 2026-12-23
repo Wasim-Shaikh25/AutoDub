@@ -14,9 +14,9 @@ from autodub.models import LAYER_BACKGROUND_SPEECH, LAYER_FOREGROUND
 # report a quiet original_db. Cinema beds often sit near -25 dB RMS.
 FG_FLOOR_DB = -22.0
 BG_FLOOR_DB = -30.0
-FG_SMR_DB = 6.0
-BG_SMR_DB = 1.5
-BG_BELOW_FG_DB = 5.0
+FG_SMR_DB = 10.5
+BG_SMR_DB = 4.0
+BG_BELOW_FG_DB = 8.5
 MAX_DIALOGUE_DB = -12.0
 
 
@@ -78,6 +78,7 @@ def dialogue_target_db(
     bg_floor_db: float = BG_FLOOR_DB,
     fg_smr_db: float = FG_SMR_DB,
     bg_smr_db: float = BG_SMR_DB,
+    bg_below_fg_db: float = BG_BELOW_FG_DB,
 ) -> float:
     """Keep original colour when it is already loud enough; otherwise lift to a floor."""
     original = float(original_db)
@@ -86,7 +87,7 @@ def dialogue_target_db(
         if bed_db is not None:
             target = max(target, float(bed_db) + bg_smr_db)
         if fg_ref_db is not None:
-            target = min(target, float(fg_ref_db) - BG_BELOW_FG_DB)
+            target = min(target, float(fg_ref_db) - float(bg_below_fg_db))
         # Depth: background stays below the foreground floor when possible.
         target = min(target, fg_floor_db - 3.0)
         # Never attenuate a line that was already louder than the safety ceiling.

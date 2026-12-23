@@ -89,8 +89,14 @@ class Settings(BaseSettings):
     duck_db: float = 8.0
     fg_intelligibility_floor_db: float = -22.0
     bg_intelligibility_floor_db: float = -30.0
-    fg_smr_db: float = 6.0
-    bg_smr_db: float = 1.5
+    fg_smr_db: float = 10.5
+    bg_smr_db: float = 4.0
+    duck_attack_ms: float = 100.0
+    duck_release_ms: float = 280.0
+    bg_below_fg_db: float = 8.5
+    tts_guard_retries: int = 2
+    tts_silence_fade_ms: float = 20.0
+    qa_repair: bool = True
     loudness_mode: LoudnessMode = "match"
     loudness_lufs: float = -23.0
     sample_rate: int = 44100
