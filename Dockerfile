@@ -89,7 +89,8 @@ lines = [str(path) for path in (cudnn, cublas, cudart) if path.is_dir()]
 conf.write_text("\n".join(lines) + "\n", encoding="utf-8")
 print("NVIDIA LIBS", purelib, *lines)
 PY
-    && ldconfig
+
+RUN ldconfig
 
 COPY src ./src
 COPY scripts ./scripts
