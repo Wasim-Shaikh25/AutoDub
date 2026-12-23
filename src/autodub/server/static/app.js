@@ -4,6 +4,7 @@ const state = {
   browsePath: "",
   jobs: [],
   activeJob: null,
+  token: "",
 };
 
 const STAGE_LABELS = [
@@ -16,8 +17,33 @@ const STAGE_LABELS = [
   "Lip-sync",
 ];
 
-async function api(path, options) {
-  const res = await fetch(path, options);
+function authHeaders(extra) {
+  const headers = new Headers(extra || {});
+  if (state.token) headers.set("Authorization", `Bearer ${state.token}`);
+  return headers;
+}
+
+async function promptForToken() {
+  const entered = window.prompt("This AutoDub server requires an API token.");
+  if (!entered) throw new Error("Unauthorized");
+  const res = await fetch("/api/auth", {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ token: entered }),
+  });
+  if (!res.ok) throw new Error("Unauthorized");
+  state.token = entered;
+}
+
+async function api(path, options, retried) {
+  const opts = Object.assign({ credentials: "include" }, options || {});
+  opts.headers = authHeaders(opts.headers);
+  const res = await fetch(path, opts);
+  if (res.status === 401 && !retried) {
+    await promptForToken();
+    return api(path, options, true);
+  }
   if (!res.ok) {
     const text = await res.text();
     throw new Error(text || res.statusText);
@@ -44,10 +70,16 @@ async function browse(path = "") {
   $("browse-path").textContent = "/" + (data.path || "");
   $("browse-up").onclick = () => browse(data.parent || "");
   const list = $("browser");
-  list.innerHTML = "";
+  list.replaceChildren();
   for (const entry of data.entries) {
     const li = document.createElement("li");
-    li.innerHTML = `<span>${entry.type === "dir" ? "📁" : "🎬"} ${entry.name}</span><span class="muted">${entry.type}</span>`;
+    const label = document.createElement("span");
+    label.textContent = `${entry.type === "dir" ? "📁" : "🎬"} ${entry.name}`;
+    const kind = document.createElement("span");
+    kind.className = "muted";
+    kind.textContent = entry.type;
+    li.appendChild(label);
+    li.appendChild(kind);
     li.onclick = () => {
       if (entry.type === "dir") browse(entry.path);
       else {
@@ -113,6 +145,8 @@ async function startJob(event) {
   if (audioOnlyOn) data.set("lipsync", "none");
   const emotionRef = document.querySelector('input[name="use_line_emotion_ref"]');
   data.set("use_line_emotion_ref", emotionRef && emotionRef.checked ? "true" : "false");
+  const preserveBg = document.querySelector('input[name="preserve_bg_vocals"]');
+  data.set("preserve_bg_vocals", preserveBg && preserveBg.checked ? "true" : "false");
   const job = await api("/api/jobs", { method: "POST", body: data });
   state.activeJob = job.id;
   await refreshJobs();
@@ -127,40 +161,58 @@ async function refreshJobs() {
 
 function renderJobs() {
   const root = $("jobs");
+  root.replaceChildren();
   if (!state.jobs.length) {
-    root.innerHTML = `<p class="muted">No jobs yet.</p>`;
+    const empty = document.createElement("p");
+    empty.className = "muted";
+    empty.textContent = "No jobs yet.";
+    root.appendChild(empty);
     return;
   }
-  root.innerHTML = "";
   for (const job of state.jobs) {
-    const el = document.createElement("article");
-    el.className = "job";
+    const card = document.createElement("article");
+    card.className = "job";
     const pct = Math.round((job.progress || 0) * 100);
     const audioOnlyJob = Boolean(job.config && job.config.audio_only);
     const labels = audioOnlyJob
       ? ["Extract", "Transcribe", "Speakers", "Translate", "Synthesize", "Audio", "Lip-sync skipped"]
       : STAGE_LABELS;
-    const chips = labels.map((label, i) => {
+    const header = document.createElement("header");
+    const idEl = document.createElement("strong");
+    idEl.textContent = job.id;
+    const statusEl = document.createElement("span");
+    statusEl.textContent = job.status;
+    header.appendChild(idEl);
+    header.appendChild(statusEl);
+    const message = document.createElement("div");
+    message.className = "muted";
+    message.textContent = job.message || "";
+    const bar = document.createElement("div");
+    bar.className = "bar";
+    const fill = document.createElement("span");
+    fill.style.width = `${pct}%`;
+    bar.appendChild(fill);
+    const stages = document.createElement("div");
+    stages.className = "stages";
+    labels.forEach((label, i) => {
       const n = i + 1;
+      const chip = document.createElement("span");
       const cls = job.stage > n || job.status === "completed" ? "done" : job.stage === n ? "active" : "";
-      return `<span class="chip ${cls}">${n}. ${label}</span>`;
-    }).join("");
-    el.innerHTML = `
-      <header>
-        <strong>${job.id}</strong>
-        <span>${job.status}</span>
-      </header>
-      <div class="muted">${job.message || ""}</div>
-      <div class="bar"><span style="width:${pct}%"></span></div>
-      <div class="stages">${chips}</div>
-    `;
-    el.onclick = () => openJob(job.id);
-    root.appendChild(el);
+      chip.className = `chip ${cls}`.trim();
+      chip.textContent = `${n}. ${label}`;
+      stages.appendChild(chip);
+    });
+    card.appendChild(header);
+    card.appendChild(message);
+    card.appendChild(bar);
+    card.appendChild(stages);
+    card.onclick = () => openJob(job.id);
+    root.appendChild(card);
   }
 }
 
 function watchJob(jobId) {
-  const src = new EventSource(`/api/jobs/${jobId}/events`);
+  const src = new EventSource(`/api/jobs/${jobId}/events`, { withCredentials: true });
   src.onmessage = async (ev) => {
     const job = JSON.parse(ev.data);
     await refreshJobs();
@@ -169,6 +221,21 @@ function watchJob(jobId) {
       if (job.status === "completed") openJob(jobId);
     }
   };
+  src.onerror = async () => {
+    src.close();
+    try {
+      await api(`/api/jobs/${jobId}`);
+      watchJob(jobId);
+    } catch (err) {
+      /* auth prompt already handled by api() */
+    }
+  };
+}
+
+function addCell(tr, text) {
+  const td = document.createElement("td");
+  td.textContent = text == null ? "" : String(text);
+  tr.appendChild(td);
 }
 
 async function openJob(jobId) {
@@ -179,54 +246,59 @@ async function openJob(jobId) {
   const report = job.sync_report || {};
   $("job-summary").textContent = `Subtitles: ${report.subtitle_mode || "none"} · ${report.subtitle_cue_count || 0} cues`;
   const tbody = $("audit").querySelector("tbody");
-  tbody.innerHTML = "";
+  tbody.replaceChildren();
   const segments = (job.sync_report && job.sync_report.segments) || [];
   for (const seg of segments) {
     const tr = document.createElement("tr");
     const status = seg.rewrite_count > 0 && seg.status !== "capped" ? "rewritten" : seg.status;
-    const original = (seg.original_text || "").replace(/</g, "&lt;");
-    const rewritten = (seg.rewritten_text || "").replace(/</g, "&lt;");
-    tr.innerHTML = `
-      <td>${seg.segment_id}</td>
-      <td>${seg.speaker}</td>
-      <td>${seg.layer || seg.role || "foreground"}</td>
-      <td>${seg.original_duration.toFixed(2)}s</td>
-      <td>${(seg.raw_duration || seg.tts_duration).toFixed(2)}s</td>
-      <td>${seg.speed_factor.toFixed(2)}×</td>
-      <td>${seg.rewrite_count}</td>
-      <td>${(seg.original_db ?? 0).toFixed(1)} → ${(seg.target_db ?? 0).toFixed(1)}</td>
-      <td>${seg.emotion || "neutral"} ${(seg.emotion_intensity ?? 0).toFixed(2)}</td>
-      <td><span class="badge ${status}">${status}</span></td>
-      <td>${rewritten || original}</td>
-    `;
+    addCell(tr, seg.segment_id);
+    addCell(tr, seg.speaker);
+    addCell(tr, seg.layer || seg.role || "foreground");
+    addCell(tr, `${Number(seg.original_duration || 0).toFixed(2)}s`);
+    addCell(tr, `${Number(seg.raw_duration || seg.tts_duration || 0).toFixed(2)}s`);
+    addCell(tr, `${Number(seg.speed_factor || 0).toFixed(2)}×`);
+    addCell(tr, seg.rewrite_count);
+    addCell(tr, `${Number(seg.original_db ?? 0).toFixed(1)} → ${Number(seg.target_db ?? 0).toFixed(1)}`);
+    addCell(tr, `${seg.emotion || "neutral"} ${Number(seg.emotion_intensity ?? 0).toFixed(2)}`);
+    const statusTd = document.createElement("td");
+    const badge = document.createElement("span");
+    badge.className = `badge ${status || ""}`.trim();
+    badge.textContent = status || "";
+    statusTd.appendChild(badge);
+    tr.appendChild(statusTd);
+    addCell(tr, seg.rewritten_text || seg.original_text || "");
     tbody.appendChild(tr);
   }
   const audioOnly = Boolean((job.config && job.config.audio_only) || (job.outputs && (job.outputs.dubbed_audio || job.outputs.audio_only) && !job.outputs.video));
   const player = $("player");
   const audioPlayer = $("audio-player");
+  const downloads = $("downloads");
+  downloads.replaceChildren();
+  const addDownload = (href, label) => {
+    const a = document.createElement("a");
+    a.href = href;
+    a.textContent = label;
+    downloads.appendChild(a);
+  };
   if (audioOnly) {
     player.hidden = true;
     player.removeAttribute("src");
     audioPlayer.hidden = false;
     audioPlayer.src = `/api/jobs/${jobId}/download/audio`;
-    $("downloads").innerHTML = `
-      <a href="/api/jobs/${jobId}/download/audio">Download dubbed audio</a>
-      <a href="/api/jobs/${jobId}/download/mixed_wav">Download dubbed WAV</a>
-      <a href="/api/jobs/${jobId}/download/original_srt">Original SRT</a>
-      <a href="/api/jobs/${jobId}/download/dubbed_srt">Dubbed SRT</a>
-      <a href="/api/jobs/${jobId}/download/sync_report">sync_report.json</a>
-    `;
+    addDownload(`/api/jobs/${jobId}/download/audio`, "Download dubbed audio");
+    addDownload(`/api/jobs/${jobId}/download/mixed_wav`, "Download dubbed WAV");
+    addDownload(`/api/jobs/${jobId}/download/original_srt`, "Original SRT");
+    addDownload(`/api/jobs/${jobId}/download/dubbed_srt`, "Dubbed SRT");
+    addDownload(`/api/jobs/${jobId}/download/sync_report`, "sync_report.json");
   } else {
     audioPlayer.hidden = true;
     audioPlayer.removeAttribute("src");
     player.hidden = false;
     player.src = `/api/jobs/${jobId}/download/video`;
-    $("downloads").innerHTML = `
-      <a href="/api/jobs/${jobId}/download/video">Download dubbed video</a>
-      <a href="/api/jobs/${jobId}/download/original_srt">Original SRT</a>
-      <a href="/api/jobs/${jobId}/download/dubbed_srt">Dubbed SRT</a>
-      <a href="/api/jobs/${jobId}/download/sync_report">sync_report.json</a>
-    `;
+    addDownload(`/api/jobs/${jobId}/download/video`, "Download dubbed video");
+    addDownload(`/api/jobs/${jobId}/download/original_srt`, "Original SRT");
+    addDownload(`/api/jobs/${jobId}/download/dubbed_srt`, "Dubbed SRT");
+    addDownload(`/api/jobs/${jobId}/download/sync_report`, "sync_report.json");
   }
 }
 

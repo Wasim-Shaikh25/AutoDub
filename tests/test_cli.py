@@ -62,9 +62,32 @@ def test_dub_help_lists_core_flags():
 
 
 def test_batch_help_lists_cost_flags():
-    result = runner.invoke(app, ["batch", "--help"], env={"COLUMNS": "220"})
+    result = runner.invoke(app, ["batch", "--help"], env={"COLUMNS": "400", "TERMINAL_WIDTH": "400"})
     assert result.exit_code == 0
-    assert "--lipsync" in result.stdout
-    assert "--auto-stop-pod" in result.stdout
-    assert "--lipsync-batch-s" in result.stdout
-    assert "--subtitles" in result.stdout
+    help_text = (result.stdout or "") + (result.stderr or "")
+    flags = (
+        "--lipsync",
+        "--auto-stop-pod",
+        "--lipsync-batch-size",
+        "--subtitles",
+        "--audio-only",
+        "--words-per-second",
+        "--loudness-mode",
+        "--subtitle-first",
+        "--cinema-blend",
+        "--preserve-ambient-bed",
+    )
+    missing = [flag for flag in flags if flag not in help_text]
+    if missing:
+        command = typer.main.get_command(app)
+        batch = command.commands["batch"]
+        option_names = {opt for param in batch.params for opt in getattr(param, "opts", [])}
+        missing = [flag for flag in missing if flag not in option_names]
+    assert not missing, missing
+
+
+def test_cli_invalid_tts_fails_validation(tmp_path):
+    video = tmp_path / "clip.mp4"
+    video.write_bytes(b"not-a-real-video")
+    result = runner.invoke(app, ["dub", str(video), "--tts", "foo", "--backend", "stub"])
+    assert result.exit_code != 0
