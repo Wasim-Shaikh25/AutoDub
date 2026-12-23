@@ -29,6 +29,8 @@ def test_web_ui_renders(tmp_data: Path):
     assert "TTS workers" in res.text
     assert "Lip-sync workers" in res.text
     assert "One-shot LLM" in res.text
+    assert "LLM verify" in res.text
+    assert "verify_tts_intelligibility" in res.text
     assert "Qwen/Qwen2.5-7B-Instruct" in res.text
     assert "Enable lip-sync" in res.text
     assert "Audio only" in res.text
@@ -42,6 +44,7 @@ def test_web_ui_renders(tmp_data: Path):
     assert js.status_code == 200
     assert "sync_report" in js.text
     assert "audio_only" in js.text
+    assert "llm_verify" in js.text
     assert "syncAudioOnlyUi" in js.text
     assert "download/audio" in js.text
     assert "textContent" in js.text

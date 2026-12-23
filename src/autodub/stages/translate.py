@@ -14,8 +14,11 @@ from autodub.retry import retry_call, retry_settings
 from autodub.stages.transcribe import _write_srt, load_segments
 from autodub.subtitles.meta import load_subtitle_meta
 from autodub.translate.base import Translator, condense_to_window
-from autodub.translate.factory import build_translator
+from autodub.translate.factory import build_llm_verifier, build_translator
+from autodub.translate.llm_budget import apply_llm_vram_guard
 from autodub.translate.result import TranslationResult
+from autodub.translate.verify import is_suspicious_translation, verify_translation_line
+from autodub.vram import release_cuda_memory
 
 logger = logging.getLogger(__name__)
 
@@ -24,7 +27,9 @@ def run_translate(
     work_dir: Path,
     settings: Settings,
     translator: Translator | None = None,
+    llm_verifier: Translator | None = None,
 ) -> list[DialogueSegment]:
+    apply_llm_vram_guard(settings)
     segments = load_segments(work_dir)
     meta = load_subtitle_meta(work_dir)
     target_subs = str(meta.get("subtitle_mode") or "none") in {"external_target", "embedded_target"}
@@ -74,8 +79,6 @@ def run_translate(
             cached = _load_translate_cache(cache_dir, seg)
             result = None
             if cached is not None:
-                from autodub.translate.verify import verify_translation_line
-
                 checked = verify_translation_line(
                     cached.text,
                     source_text=seg.text,
@@ -142,6 +145,15 @@ def run_translate(
     finally:
         if translator is not None:
             translator.unload()
+            translator = None
+        release_cuda_memory("after Stage 4 translator")
+
+    translated = _verify_suspicious_translations(
+        translated,
+        settings,
+        llm_verifier=llm_verifier,
+        faults=faults,
+    )
 
     payload = [s.to_dict() for s in translated]
     (stage_dir / "translated.json").write_text(
@@ -151,6 +163,109 @@ def run_translate(
         (stage_dir / "faults.json").write_text(json.dumps(faults, indent=2, ensure_ascii=False), encoding="utf-8")
     _write_srt(translated, stage_dir / "dubbed_draft.srt", field="translated")
     return translated
+
+
+def _verify_suspicious_translations(
+    segments: list[DialogueSegment],
+    settings: Settings,
+    *,
+    llm_verifier: Translator | None,
+    faults: list[dict],
+) -> list[DialogueSegment]:
+    """Optional Stage 4 LLM pass: NLLB/subtitles write, the LLM only repairs bad lines."""
+    if not settings.llm_verify:
+        if llm_verifier is not None:
+            llm_verifier.unload()
+        return segments
+    owned = llm_verifier is None
+    verifier = llm_verifier
+    repaired = 0
+    kept = 0
+    try:
+        if verifier is None:
+            verifier = build_llm_verifier(settings)
+        if verifier is None:
+            logger.info("Stage 4 --llm-verify skipped; keeping NLLB/subtitle translations")
+            return segments
+        for seg in segments:
+            if not seg.is_dubbed:
+                continue
+            current = (seg.translated or "").strip()
+            suspicious, reason = is_suspicious_translation(
+                current,
+                source_text=seg.text,
+                source_lang=settings.source_lang,
+                target_lang=settings.target_lang,
+                duration_s=seg.duration,
+            )
+            if not suspicious:
+                kept += 1
+                continue
+            try:
+                candidate = verifier.repair_translation(
+                    seg.text,
+                    current,
+                    source_lang=settings.source_lang,
+                    target_lang=settings.target_lang,
+                    duration_s=seg.duration,
+                )
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("LLM verify failed for %s (%s); keeping original", seg.id, exc)
+                faults.append({"segment_id": seg.id, "stage": 4, "error": str(exc), "fallback": "keep_nllb"})
+                continue
+            checked = verify_translation_line(
+                candidate,
+                source_text=seg.text,
+                source_lang=settings.source_lang,
+                target_lang=settings.target_lang,
+                duration_s=seg.duration,
+            )
+            if not checked.ok:
+                logger.warning(
+                    "LLM verify rejected repair for %s (%s); keeping original %r",
+                    seg.id,
+                    checked.reason,
+                    current,
+                )
+                continue
+            original_ok = verify_translation_line(
+                current,
+                source_text=seg.text,
+                source_lang=settings.source_lang,
+                target_lang=settings.target_lang,
+                duration_s=seg.duration,
+            )
+            # Never replace a line that already passed with a weaker rewrite.
+            if original_ok.ok and checked.text.strip() == current:
+                kept += 1
+                continue
+            if original_ok.ok and _repair_is_worse(current, checked.text, seg):
+                logger.info("LLM verify kept original %s; repair looked weaker", seg.id)
+                kept += 1
+                continue
+            logger.info("LLM verify repaired %s (%s): %s -> %s", seg.id, reason, current, checked.text)
+            seg.translated = checked.text
+            repaired += 1
+        logger.info("Stage 4 LLM verify: repaired %s suspicious lines, kept %s", repaired, kept)
+    finally:
+        if verifier is not None:
+            verifier.unload()
+        release_cuda_memory("after Stage 4 LLM verify")
+        _ = owned
+    return segments
+
+
+def _repair_is_worse(original: str, repaired: str, seg: DialogueSegment) -> bool:
+    orig_words = [w for w in (original or "").split() if w]
+    new_words = [w for w in (repaired or "").split() if w]
+    if not new_words:
+        return True
+    if len(orig_words) >= 3 and len(new_words) <= 1:
+        return True
+    budget = max(1, int(round(max(seg.duration, 0.4) * 2.8)))
+    if len(new_words) > max(len(orig_words) * 2, budget * 3):
+        return True
+    return False
 
 
 def _translate_cache_path(cache_dir: Path, seg: DialogueSegment) -> Path:

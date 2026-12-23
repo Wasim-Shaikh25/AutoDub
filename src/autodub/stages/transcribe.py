@@ -8,7 +8,7 @@ from pathlib import Path
 
 import numpy as np
 
-from autodub.asr.hallucination import drop_hallucinated_segments, is_hallucinated_segment
+from autodub.asr.hallucination import filter_hallucinated_segments, is_hallucinated_segment
 from autodub.audio.align import align_segments_to_vocals, save_alignment_meta, speech_windows_for_bleed
 from autodub.audio.diarize import assign_speakers
 from autodub.audio.gating import classify_vocal_layers
@@ -50,11 +50,34 @@ def run_transcribe(
         )
 
     segments = split_on_internal_pauses(segments, pause_s=settings.pause_split_s)
-    segments = drop_hallucinated_segments(
+    asr_before = len(segments)
+    segments, dropped_hallucinations = filter_hallucinated_segments(
         segments,
         max_no_speech=settings.asr_max_no_speech,
         min_logprob=settings.asr_min_logprob,
         max_compression=settings.asr_max_compression,
+    )
+    telemetry = {
+        "asr_segments_in": asr_before,
+        "hallucinated_dropped": len(dropped_hallucinations),
+        "asr_segments_kept": len(segments),
+        "dropped_ids": [seg.id for seg in dropped_hallucinations],
+        "max_no_speech": settings.asr_max_no_speech,
+        "min_logprob": settings.asr_min_logprob,
+        "max_compression": settings.asr_max_compression,
+    }
+    (stage_dir / "asr_telemetry.json").write_text(
+        json.dumps(telemetry, indent=2, ensure_ascii=False), encoding="utf-8"
+    )
+    logger.info(
+        "Dropped %s hallucinated ASR segments (%s kept of %s) "
+        "[no_speech_prob > %.2f, avg_logprob < %.2f, compression_ratio > %.2f]",
+        telemetry["hallucinated_dropped"],
+        telemetry["asr_segments_kept"],
+        telemetry["asr_segments_in"],
+        settings.asr_max_no_speech,
+        settings.asr_min_logprob,
+        settings.asr_max_compression,
     )
     segments = classify_vocal_layers(
         segments,

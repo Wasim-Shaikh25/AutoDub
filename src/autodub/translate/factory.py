@@ -7,6 +7,7 @@ from autodub.device import resolve_device
 from autodub.translate.base import Translator
 from autodub.translate.fallback import FallbackTranslator
 from autodub.translate.llm import LLMTranslator
+from autodub.translate.llm_budget import apply_llm_vram_guard, local_llm_allowed, remote_llm_configured
 from autodub.translate.local_llm import LocalLLMTranslator
 from autodub.translate.stub import StubTranslator
 
@@ -16,6 +17,7 @@ logger = logging.getLogger(__name__)
 def build_translator(settings: Settings) -> Translator:
     if settings.backend == "stub" or settings.translator == "stub":
         return StubTranslator()
+    apply_llm_vram_guard(settings)
     use_llm = bool(settings.one_shot_llm or settings.translator == "llm")
     nllb = _build_nllb(settings)
     if not use_llm:
@@ -29,6 +31,10 @@ def build_translator(settings: Settings) -> Translator:
             timeout_s=settings.llm_timeout_s,
         )
     else:
+        allowed, reason = local_llm_allowed(settings)
+        if not allowed:
+            logger.warning("Local 4-bit LLM unavailable (%s); falling back to NLLB", reason)
+            return nllb
         try:
             primary = LocalLLMTranslator(
                 settings.llm_model,
@@ -39,6 +45,35 @@ def build_translator(settings: Settings) -> Translator:
             logger.warning("Local 4-bit LLM unavailable (%s); falling back to NLLB", exc)
             return nllb
     return FallbackTranslator(primary, nllb)
+
+
+def build_llm_verifier(settings: Settings) -> Translator | None:
+    """Local/remote LLM used only to repair suspicious NLLB/subtitle lines."""
+    if settings.backend == "stub" or settings.translator == "stub":
+        return None
+    apply_llm_vram_guard(settings)
+    if not settings.llm_verify:
+        return None
+    if remote_llm_configured(settings):
+        return LLMTranslator(
+            base_url=settings.llm_base_url,
+            api_key=settings.llm_api_key,
+            model=settings.llm_model,
+            timeout_s=settings.llm_timeout_s,
+        )
+    allowed, reason = local_llm_allowed(settings)
+    if not allowed:
+        logger.warning("Skipping --llm-verify: %s", reason)
+        return None
+    try:
+        return LocalLLMTranslator(
+            settings.llm_model,
+            device=resolve_device(settings.device),
+            cache_dir=str(settings.models_dir / "hf"),
+        )
+    except Exception as exc:
+        logger.warning("LLM verifier unavailable (%s); keeping NLLB/subtitle lines", exc)
+        return None
 
 
 def _build_nllb(settings: Settings) -> Translator:

@@ -1,0 +1,126 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from autodub.config import get_settings
+from autodub.models import DialogueSegment
+from autodub.stages.transcribe import save_segments
+from autodub.stages.translate import run_translate
+from autodub.translate.factory import build_translator
+from autodub.translate.llm_budget import apply_llm_vram_guard
+from autodub.translate.nllb import NLLBTranslator
+from autodub.translate.stub import StubTranslator
+from autodub.translate.verify import is_suspicious_translation, verify_translation_line
+
+
+class _NllbLike(StubTranslator):
+    name = "nllb-like"
+
+    def translate(self, text: str, *, source_lang: str, target_lang: str, duration_s: float, speaker: str = "") -> str:
+        if "가지" in text:
+            return "가지 마 please"
+        return super().translate(text, source_lang=source_lang, target_lang=target_lang, duration_s=duration_s, speaker=speaker)
+
+
+class _RepairLLM(StubTranslator):
+    name = "repair-llm"
+
+    def __init__(self, repaired: str = "Don't go, please.") -> None:
+        self.repaired = repaired
+        self.calls = 0
+        self.unloaded = False
+
+    def repair_translation(self, source_text: str, current_translation: str, **kwargs) -> str:
+        self.calls += 1
+        return self.repaired
+
+    def unload(self) -> None:
+        self.unloaded = True
+
+
+def _write_stage2(work: Path, text: str = "가지 마 제발", translated: str = "") -> None:
+    save_segments(
+        work,
+        [
+            DialogueSegment(
+                "seg_0000",
+                0.4,
+                2.0,
+                text,
+                translated=translated,
+                avg_logprob=-0.2,
+                no_speech_prob=0.04,
+            )
+        ],
+    )
+    (work / "stage2").mkdir(parents=True, exist_ok=True)
+
+
+def test_llm_verify_defaults_off_and_does_not_switch_translator_to_llm():
+    settings = get_settings()
+    assert settings.llm_verify is False
+    flagged = get_settings(llm_verify=True, translator="nllb")
+    assert flagged.llm_verify is True
+    assert flagged.translator == "nllb"
+    assert flagged.one_shot_llm is False
+
+
+def test_llm_verify_repairs_suspicious_nllb_line_after_translation(tmp_path: Path):
+    work = tmp_path / "work"
+    _write_stage2(work)
+    settings = get_settings(backend="stub", translator="stub", device="cpu", llm_verify=True, source_lang="ko", target_lang="en")
+    verifier = _RepairLLM("Don't go, please.")
+    translated = run_translate(work, settings, translator=_NllbLike(), llm_verifier=verifier)
+    assert verifier.calls == 1
+    assert verifier.unloaded
+    assert translated[0].translated == "Don't go, please."
+    payload = json.loads((work / "stage4" / "translated.json").read_text(encoding="utf-8"))
+    assert payload[0]["translated"] == "Don't go, please."
+
+
+def test_llm_verify_keeps_original_when_repair_fails_verify_gate(tmp_path: Path):
+    work = tmp_path / "work"
+    _write_stage2(work)
+    settings = get_settings(backend="stub", translator="stub", device="cpu", llm_verify=True)
+    verifier = _RepairLLM("Here is the translation: 가지 마")
+    translated = run_translate(work, settings, translator=_NllbLike(), llm_verifier=verifier)
+    assert verifier.calls == 1
+    checked = verify_translation_line(
+        translated[0].translated,
+        source_text="가지 마 제발",
+        source_lang="ko",
+        target_lang="en",
+        duration_s=1.6,
+    )
+    # Garbage repair is rejected; the NLLB-like line is kept even if it was suspicious.
+    assert "Here is the translation" not in translated[0].translated
+    assert translated[0].translated == "가지 마 please"
+    assert not checked.ok
+
+
+def test_llm_verify_does_not_rewrite_clean_lines(tmp_path: Path):
+    work = tmp_path / "work"
+    _write_stage2(work, text="가지 마")
+    settings = get_settings(backend="stub", translator="stub", device="cpu", llm_verify=True)
+    verifier = _RepairLLM("Please leave immediately.")
+    translated = run_translate(work, settings, translator=StubTranslator(), llm_verifier=verifier)
+    assert translated[0].translated == "Don't go."
+    assert verifier.calls == 0
+
+
+def test_llm_verify_auto_ignored_on_small_vram():
+    settings = get_settings(backend="auto", translator="nllb", llm_verify=True, device="cpu")
+    apply_llm_vram_guard(settings)
+    assert settings.llm_verify is False
+    built = build_translator(get_settings(backend="auto", translator="nllb", llm_verify=True, device="cpu"))
+    assert isinstance(built, NLLBTranslator)
+    suspicious, reason = is_suspicious_translation(
+        "",
+        source_text="가지 마",
+        source_lang="ko",
+        target_lang="en",
+        duration_s=1.2,
+    )
+    assert suspicious
+    assert reason

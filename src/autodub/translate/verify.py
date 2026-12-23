@@ -134,6 +134,47 @@ def verify_translation_line(
     return VerificationResult(True, text=text, raw=raw)
 
 
+def is_suspicious_translation(
+    text: str,
+    *,
+    source_text: str,
+    source_lang: str,
+    target_lang: str,
+    duration_s: float,
+) -> tuple[bool, str]:
+    """True when a Stage 4 line is worth an optional LLM repair pass."""
+    checked = verify_translation_line(
+        text,
+        source_text=source_text,
+        source_lang=source_lang,
+        target_lang=target_lang,
+        duration_s=duration_s,
+    )
+    if not checked.ok:
+        return True, checked.reason or "verify_failed"
+    stripped = (text or "").strip()
+    if looks_like_source_language(stripped, source_lang, target_lang):
+        return True, "source_language"
+    words = [w.lower() for w in re.findall(r"[A-Za-zÀ-ÿ']+", stripped)]
+    if len(words) >= 4 and len(set(words)) == 1:
+        return True, "repeated_word_garbage"
+    source_words = [w for w in re.split(r"\s+", source_text or "") if w]
+    # Literal gloss: English tokens that still mirror a long source line 1:1
+    # without English function words are often NLLB word-for-word output.
+    if (
+        (target_lang or "en").lower().startswith("en")
+        and len(source_words) >= 5
+        and len(words) >= 5
+        and abs(len(words) - len(source_words)) <= 1
+    ):
+        function = {"the", "a", "an", "to", "of", "and", "is", "are", "was", "i", "you", "it"}
+        if not any(tok in function for tok in words):
+            return True, "literal"
+    if duration_s >= 2.0 and len(words) <= 1:
+        return True, "awkward_short"
+    return False, ""
+
+
 def verify_llm_response(
     raw: str,
     *,

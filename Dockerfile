@@ -61,7 +61,7 @@ RUN python -m pip install --upgrade pip "setuptools<81" wheel \
     && python -m pip install "bitsandbytes>=0.43" "accelerate>=0.30" \
     && python -m pip install "av<17" pyrubberband pyloudnorm gradio gdown huggingface_hub soundfile \
     && python -m pip install "whisperx==3.3.1" --no-deps \
-    && python -m pip install "faster-whisper==1.1.0" "ctranslate2==4.4.0" "nltk>=3.8" "pandas>=2.0" "pyannote.audio==3.3.2" \
+    && python -m pip install "faster-whisper==1.1.0" "ctranslate2==4.4.0" "nltk>=3.8" "pandas>=2.0" "matplotlib>=3.7" "pyannote.audio==3.3.2" \
     && python -m pip install "av<17" "numpy>=1.26,<2.0" \
     && python -m pip install \
         torch==2.6.0 torchaudio==2.6.0 torchvision==0.21.0 \

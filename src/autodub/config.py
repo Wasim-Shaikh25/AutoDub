@@ -16,6 +16,7 @@ DeviceName = Literal["auto", "cuda", "cpu"]
 BackendProfile = Literal["auto", "stub"]
 LipSyncName = Literal["none", "musetalk", "latentsync", "stub"]
 LoudnessMode = Literal["match", "fixed"]
+VerifyTtsMode = Literal["off", "suspect", "all"]
 
 
 class Settings(BaseSettings):
@@ -39,7 +40,9 @@ class Settings(BaseSettings):
     translator: TranslatorName = "nllb"
     lipsync: LipSyncName = "none"
     one_shot_llm: bool = False
+    llm_verify: bool = False
     audio_only: bool = False
+    verify_tts_intelligibility: VerifyTtsMode = "suspect"
 
     llm_base_url: str = ""
     llm_api_key: str = ""
@@ -75,8 +78,8 @@ class Settings(BaseSettings):
     preserve_bg_vocals: bool = True
     fg_snr_db: float = 8.0
     bg_speech_snr_db: float = 3.0
-    asr_min_logprob: float = -1.0
-    asr_max_no_speech: float = 0.45
+    asr_min_logprob: float = -1.2
+    asr_max_no_speech: float = 0.65
     asr_max_compression: float = 2.4
     subtitle_first: bool = True
     cinema_blend: bool = True
@@ -134,6 +137,32 @@ class Settings(BaseSettings):
     def _coerce_tts(cls, value: object) -> str:
         return normalize_tts_name(value)
 
+    @field_validator("verify_tts_intelligibility", mode="before")
+    @classmethod
+    def _coerce_verify_tts(cls, value: object) -> str:
+        if value is None or value is True:
+            return "suspect" if value is None else "all"
+        if value is False:
+            return "off"
+        text = str(value).strip().lower()
+        aliases = {
+            "off": "off",
+            "none": "off",
+            "false": "off",
+            "0": "off",
+            "no": "off",
+            "suspect": "suspect",
+            "auto": "suspect",
+            "all": "all",
+            "always": "all",
+            "on": "all",
+            "true": "all",
+            "1": "all",
+        }
+        if text not in aliases:
+            raise ValueError("verify_tts_intelligibility must be off | suspect | all")
+        return aliases[text]
+
     @field_validator("tts_workers", "lipsync_workers", "face_gate_workers", mode="before")
     @classmethod
     def _coerce_workers(cls, value: object) -> str:
@@ -181,6 +210,8 @@ def apply_settings_overrides(settings: Settings, overrides: dict[str, object]) -
         return settings
     if "tts" in cleaned:
         cleaned["tts"] = normalize_tts_name(cleaned["tts"])
+    if "verify_tts_intelligibility" in cleaned:
+        cleaned["verify_tts_intelligibility"] = Settings._coerce_verify_tts(cleaned["verify_tts_intelligibility"])
     if "tts_workers" in cleaned:
         cleaned["tts_workers"] = Settings._coerce_workers(cleaned["tts_workers"])
     if "lipsync_workers" in cleaned:

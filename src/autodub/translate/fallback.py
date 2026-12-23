@@ -94,6 +94,29 @@ class FallbackTranslator(Translator):
             logger.warning("Primary fuller rewrite failed (%s); using fallback", exc)
         return self.fallback.rewrite_fuller(source_text, current_translation, **kwargs)
 
+    def repair_translation(
+        self,
+        source_text: str,
+        current_translation: str,
+        *,
+        source_lang: str,
+        target_lang: str,
+        duration_s: float,
+    ) -> str:
+        try:
+            repaired = self.primary.repair_translation(
+                source_text,
+                current_translation,
+                source_lang=source_lang,
+                target_lang=target_lang,
+                duration_s=duration_s,
+            )
+            if repaired and repaired.strip():
+                return repaired
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Primary translation repair failed (%s); keeping current line", exc)
+        return current_translation
+
     def unload(self) -> None:
         self.primary.unload()
         self.fallback.unload()

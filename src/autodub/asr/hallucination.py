@@ -8,6 +8,12 @@ from typing import Iterable
 from autodub.models import DialogueSegment
 from autodub.subtitles.parse import detect_text_language
 
+# Production Whisper confidence gates. A segment is dropped when any metric
+# crosses the bound: no_speech_prob > 0.65, avg_logprob < -1.2, compression_ratio > 2.4.
+DEFAULT_MAX_NO_SPEECH = 0.65
+DEFAULT_MIN_LOGPROB = -1.2
+DEFAULT_MAX_COMPRESSION = 2.4
+
 # Phrases Whisper commonly invents over music beds, logos, and quiet tails.
 HALLUCINATION_PHRASES = (
     "한글자막",
@@ -21,6 +27,8 @@ HALLUCINATION_PHRASES = (
     "자막 제공",
     "자막제공",
     "아멘 아멘",
+    "mbc 뉴스",
+    "mbc뉴스",
     "thanks for watching",
     "thank you for watching",
     "please subscribe",
@@ -28,14 +36,16 @@ HALLUCINATION_PHRASES = (
     "subtitles by",
     "subtitle by",
     "captions by",
+    "thank you thank you thank you",
 )
 
 _CREDIT_RE = re.compile(
     r"(한글\s*자막|자막\s*(by|제공)|subtitles?\s+by|captions?\s+by|"
-    r"translated\s+by|번역\s*[:：])",
+    r"translated\s+by|번역\s*[:：]|자막\s*제작|자막\s*제공)",
     re.I,
 )
 _REPEAT_SYLLABLE_RE = re.compile(r"^(.)\1{2,}$")
+_TOKEN_RE = re.compile(r"[A-Za-zÀ-ÿ0-9'\uac00-\ud7af\u3040-\u30ff\u4e00-\u9fff]+")
 _HANGUL_RE = re.compile(r"[\uac00-\ud7af]")
 _KANA_RE = re.compile(r"[\u3040-\u30ff]")
 _HAN_RE = re.compile(r"[\u4e00-\u9fff]")
@@ -55,6 +65,8 @@ def is_hallucinated_text(text: str) -> bool:
             return True
     if _CREDIT_RE.search(raw):
         return True
+    if _is_repeated_phrase_loop(raw):
+        return True
     tokens = [t for t in re.split(r"\s+", raw) if t]
     if tokens and all(_is_nonsense_token(t) for t in tokens) and len(tokens) <= 8:
         return True
@@ -66,18 +78,21 @@ def is_hallucinated_text(text: str) -> bool:
 def is_hallucinated_segment(
     seg: DialogueSegment,
     *,
-    max_no_speech: float = 0.45,
-    min_logprob: float = -1.0,
-    max_compression: float = 2.4,
+    max_no_speech: float = DEFAULT_MAX_NO_SPEECH,
+    min_logprob: float = DEFAULT_MIN_LOGPROB,
+    max_compression: float = DEFAULT_MAX_COMPRESSION,
 ) -> bool:
     """Combine Whisper confidence stats with phrase guards."""
     if is_hallucinated_text(seg.text):
         return True
-    if seg.no_speech_prob and seg.no_speech_prob >= max_no_speech:
+    no_speech = float(getattr(seg, "no_speech_prob", 0.0) or 0.0)
+    if no_speech > float(max_no_speech):
         return True
-    if seg.avg_logprob and seg.avg_logprob < min_logprob:
+    logprob = getattr(seg, "avg_logprob", None)
+    if logprob is not None and float(logprob) != 0.0 and float(logprob) < float(min_logprob):
         return True
-    if seg.compression_ratio and seg.compression_ratio >= max_compression:
+    compression = float(getattr(seg, "compression_ratio", 0.0) or 0.0)
+    if compression > float(max_compression):
         return True
     return False
 
@@ -85,12 +100,30 @@ def is_hallucinated_segment(
 def drop_hallucinated_segments(
     segments: Iterable[DialogueSegment],
     *,
-    max_no_speech: float = 0.45,
-    min_logprob: float = -1.0,
-    max_compression: float = 2.4,
+    max_no_speech: float = DEFAULT_MAX_NO_SPEECH,
+    min_logprob: float = DEFAULT_MIN_LOGPROB,
+    max_compression: float = DEFAULT_MAX_COMPRESSION,
 ) -> list[DialogueSegment]:
     """Keep real dialogue; demote hallucinations so they cannot be dubbed."""
+    kept, _dropped = filter_hallucinated_segments(
+        segments,
+        max_no_speech=max_no_speech,
+        min_logprob=min_logprob,
+        max_compression=max_compression,
+    )
+    return kept
+
+
+def filter_hallucinated_segments(
+    segments: Iterable[DialogueSegment],
+    *,
+    max_no_speech: float = DEFAULT_MAX_NO_SPEECH,
+    min_logprob: float = DEFAULT_MIN_LOGPROB,
+    max_compression: float = DEFAULT_MAX_COMPRESSION,
+) -> tuple[list[DialogueSegment], list[DialogueSegment]]:
+    """Return (kept, dropped) so Stage 2 can log how many hallucinations were removed."""
     kept: list[DialogueSegment] = []
+    dropped: list[DialogueSegment] = []
     for seg in segments:
         if is_hallucinated_segment(
             seg,
@@ -98,9 +131,10 @@ def drop_hallucinated_segments(
             min_logprob=min_logprob,
             max_compression=max_compression,
         ):
+            dropped.append(seg)
             continue
         kept.append(seg)
-    return kept
+    return kept, dropped
 
 
 def looks_like_source_language(text: str, source_lang: str, target_lang: str = "en") -> bool:
@@ -120,6 +154,40 @@ def looks_like_source_language(text: str, source_lang: str, target_lang: str = "
     if src.startswith("ja") and _KANA_RE.search(raw) and not _LATIN_RE.search(raw):
         return True
     if src.startswith("zh") and _HAN_RE.search(raw) and not _LATIN_RE.search(raw) and not _HANGUL_RE.search(raw):
+        return True
+    return False
+
+
+def _is_repeated_phrase_loop(text: str) -> bool:
+    """Catch Whisper loops such as 'thank you thank you thank you' or 'MBC 뉴스' spam."""
+    tokens = [tok.lower() for tok in _TOKEN_RE.findall(text or "")]
+    if len(tokens) >= 3 and len(set(tokens)) == 1:
+        return True
+    if len(tokens) >= 4:
+        unique_ratio = len(set(tokens)) / len(tokens)
+        if unique_ratio <= 0.40:
+            return True
+    if len(tokens) >= 6:
+        bigrams = list(zip(tokens, tokens[1:]))
+        if bigrams:
+            most = max(bigrams.count(bg) for bg in set(bigrams))
+            if most >= 3:
+                return True
+    if len(tokens) >= 6:
+        for width in (2, 3):
+            if len(tokens) < width * 3:
+                continue
+            unit = tuple(tokens[:width])
+            repeats = 0
+            for i in range(0, len(tokens) - width + 1, width):
+                if tuple(tokens[i : i + width]) == unit:
+                    repeats += 1
+                else:
+                    break
+            if repeats >= 3:
+                return True
+    compact = re.sub(r"\s+", "", (text or "").lower())
+    if len(compact) >= 8 and len(set(compact)) <= 2:
         return True
     return False
 

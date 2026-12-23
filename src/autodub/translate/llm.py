@@ -199,6 +199,33 @@ class LLMTranslator(Translator):
 
         return expand_english(current_translation, duration_s)
 
+    def repair_translation(
+        self,
+        source_text: str,
+        current_translation: str,
+        *,
+        source_lang: str,
+        target_lang: str,
+        duration_s: float,
+    ) -> str:
+        """Rewrite a suspicious NLLB/subtitle line; empty string means keep the original."""
+        budget = target_word_budget(duration_s)
+        prompt = (
+            f"The current {target_lang} dub may be literal, awkward, garbled, or incomplete.\n"
+            f"Rewrite it as natural spoken {target_lang} dialogue that preserves the meaning "
+            f"and emotion of the original. Target ~{budget} words. Do not add notes or filler.\n"
+            f"Original ({source_lang}): {source_text}\n"
+            f"Current ({target_lang}): {current_translation}\n"
+            f'Return JSON only: {{"translation": "..."}}'
+        )
+        return self._verified_rewrite(
+            prompt,
+            source_text=source_text,
+            source_lang=source_lang,
+            target_lang=target_lang,
+            duration_s=duration_s,
+        )
+
     def _verified_rewrite(
         self,
         prompt: str,

@@ -41,6 +41,11 @@ LATENTSYNC_MAX_WORKERS = 8
 WAV2LIP_VRAM_PER_WORKER_GB = 3.5
 WAV2LIP_MAX_WORKERS = 12
 
+# Local 4-bit 7B/8B instruct model + KV cache. Cards below this floor skip the LLM.
+LOCAL_LLM_MIN_TOTAL_GIB = 10.0
+LOCAL_LLM_MIN_FREE_GIB = 7.5
+LOCAL_LLM_FOOTPRINT_GIB = 6.5
+
 
 @dataclass(frozen=True)
 class GpuInfo:
@@ -207,6 +212,56 @@ def tts_workers_for_gpu(total_gb: float, *, backend: str = "chatterbox") -> int:
         headroom_gb=headroom,
         max_workers=cap,
     )
+
+
+def can_run_local_llm(total_vram_gib: float, free_vram_gib: float) -> bool:
+    """True when a 4-bit 7B/8B model + KV cache can load without starving the card."""
+    try:
+        total = float(total_vram_gib)
+        free = float(free_vram_gib)
+    except (TypeError, ValueError):
+        return False
+    return total >= LOCAL_LLM_MIN_TOTAL_GIB and free >= LOCAL_LLM_MIN_FREE_GIB
+
+
+def local_llm_vram_reason(
+    total_vram_gib: float,
+    free_vram_gib: float,
+    *,
+    device: str = "cuda",
+) -> str:
+    """Human-readable shortfall used when `--one-shot-llm` / `--llm-verify` is ignored."""
+    if (device or "cpu").lower() != "cuda":
+        return "CPU hosts cannot load the local 4-bit LLM"
+    if not can_run_local_llm(total_vram_gib, free_vram_gib):
+        return (
+            f"need >= {LOCAL_LLM_MIN_TOTAL_GIB:.1f} GiB total and "
+            f">= {LOCAL_LLM_MIN_FREE_GIB:.1f} GiB free VRAM for a 4-bit 7B/8B model "
+            f"(~{LOCAL_LLM_FOOTPRINT_GIB:.1f} GiB); have {float(total_vram_gib):.2f} GiB total / "
+            f"{float(free_vram_gib):.2f} GiB free"
+        )
+    return ""
+
+
+def effective_tts_workers_with_llm(
+    total_gb: float,
+    *,
+    backend: str = "chatterbox",
+    llm_loaded: bool = False,
+    llm_footprint_gb: float = LOCAL_LLM_FOOTPRINT_GIB,
+) -> int:
+    """TTS worker count after optionally subtracting the local LLM VRAM footprint."""
+    budget = float(total_gb)
+    if llm_loaded:
+        budget = max(0.0, budget - float(llm_footprint_gb))
+    return tts_workers_for_gpu(budget, backend=backend)
+
+
+def gpu_vram_pair(gpus: Sequence[GpuInfo] | None = None) -> tuple[float, float]:
+    gpu = primary_gpu(gpus)
+    if gpu is None:
+        return 0.0, 0.0
+    return float(gpu.total_gb), float(gpu.free_gb)
 
 
 def lipsync_workers_for_gpu(total_gb: float, *, backend: str = "musetalk") -> int:
