@@ -97,9 +97,13 @@
           <input name="one_shot_llm" type="checkbox" value="true" />
           One-shot LLM translation and duration sizing (local 4-bit GPU model by default; falls back to NLLB)
         </label>
-        <label class="check">
-          <input name="llm_verify" type="checkbox" value="true" />
-          LLM verify: keep NLLB / target subtitles, then repair only suspicious lines with the local 4-bit model
+        <label title="Auto-enables when verified target-language subtitles are missing. Always repairs suspicious NLLB lines. Off skips LLM verification. Needs a GPU with at least 10 GiB VRAM unless a remote LLM URL is set.">
+          LLM verify
+          <select name="llm_verify">
+            <option value="auto" selected>Auto (on when target subtitles are missing)</option>
+            <option value="true">Always repair suspicious lines</option>
+            <option value="false">Off</option>
+          </select>
         </label>
         <label>Post-TTS intelligibility check
           <select name="verify_tts_intelligibility">

@@ -137,8 +137,8 @@ async function startJob(event) {
   data.set("cinema_blend", cinemaBlend && cinemaBlend.checked ? "true" : "false");
   const oneShot = document.querySelector('input[name="one_shot_llm"]');
   data.set("one_shot_llm", oneShot && oneShot.checked ? "true" : "false");
-  const llmVerify = document.querySelector('input[name="llm_verify"]');
-  data.set("llm_verify", llmVerify && llmVerify.checked ? "true" : "false");
+  const llmVerify = document.querySelector('[name="llm_verify"]');
+  data.set("llm_verify", llmVerify && llmVerify.value ? llmVerify.value : "auto");
   const audioOnly = document.querySelector('input[name="audio_only"]');
   const audioOnlyOn = Boolean(audioOnly && audioOnly.checked);
   data.set("audio_only", audioOnlyOn ? "true" : "false");

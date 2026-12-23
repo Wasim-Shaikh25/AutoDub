@@ -22,12 +22,17 @@ def remote_llm_configured(settings: Settings) -> bool:
     return bool((settings.llm_base_url or "").strip())
 
 
+def llm_verify_enabled(settings: Settings) -> bool:
+    """True only when Stage 4 verification has been resolved on."""
+    return settings.llm_verify is True
+
+
 def local_llm_requested(settings: Settings) -> bool:
     if settings.backend == "stub":
         return False
     if remote_llm_configured(settings):
         return False
-    return bool(settings.one_shot_llm or settings.llm_verify or settings.translator == "llm")
+    return bool(settings.one_shot_llm or llm_verify_enabled(settings) or settings.translator == "llm")
 
 
 def local_llm_allowed(
@@ -76,7 +81,7 @@ def apply_llm_vram_guard(
     flags = []
     if settings.one_shot_llm or settings.translator == "llm":
         flags.append("--one-shot-llm")
-    if settings.llm_verify:
+    if llm_verify_enabled(settings):
         flags.append("--llm-verify")
     logger.warning(
         "Ignoring %s: %s. Falling back to NLLB so the pipeline never OOMs.",
@@ -84,7 +89,8 @@ def apply_llm_vram_guard(
         reason,
     )
     settings.one_shot_llm = False
-    settings.llm_verify = False
+    if llm_verify_enabled(settings) or settings.llm_verify is True:
+        settings.llm_verify = False
     if settings.translator == "llm":
         settings.translator = "nllb"
     return settings
