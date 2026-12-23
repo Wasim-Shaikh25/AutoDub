@@ -13,7 +13,7 @@ from autodub.device import resolve_device
 from autodub.gpu import auto_lipsync_batch_size, auto_lipsync_workers, resolve_worker_count
 from autodub.lipsync.base import LipSyncJob
 from autodub.lipsync.encode import encode_video, mux_audio, stitch_windows, video_encoder
-from autodub.lipsync.faces import analyze_window_faces, av_sync_correlation, vocal_envelope_for_window
+from autodub.lipsync.faces import analyze_window_faces, analyze_windows_parallel, av_sync_correlation, vocal_envelope_for_window
 from autodub.lipsync.factory import build_lipsync
 from autodub.lipsync.parallel import sync_windows_parallel
 from autodub.lipsync.timing import probe_video_timing, window_frame_range
@@ -99,28 +99,43 @@ def run_lipsync(
 
     gated: list[dict] = []
     jobs: list[LipSyncJob] = []
+    locked_windows: list[tuple[float, float, int, int]] = []
+    for window in windows:
+        start = float(window["placed_start"])
+        end = float(window["placed_end"])
+        start_f, end_f = window_frame_range(start, end, fps, total_frames or None)
+        locked_windows.append((start_f / fps, end_f / fps, start_f, end_f))
+    gate_workers = _face_gate_workers(settings)
+    gated_faces: list[tuple] = []
+    if not stub_mode and locked_windows:
+        logger.info(
+            "Stage 7 face-gating %s windows at %.1f fps, max_width=%s, workers=%s",
+            len(locked_windows),
+            settings.face_gate_fps,
+            settings.face_gate_max_width,
+            gate_workers,
+        )
+        gated_faces = analyze_windows_parallel(
+            source_video,
+            [(ls, le) for ls, le, _sf, _ef in locked_windows],
+            fps,
+            min_face_px=settings.min_face_px,
+            vocals_wav=vocals_for_gate,
+            min_av_sync=settings.min_av_sync,
+            sample_fps=settings.face_gate_fps,
+            max_width=settings.face_gate_max_width,
+            workers=gate_workers,
+        )
     try:
         for i, window in enumerate(windows):
-            start = float(window["placed_start"])
-            end = float(window["placed_end"])
-            start_f, end_f = window_frame_range(start, end, fps, total_frames or None)
-            locked_start = start_f / fps
-            locked_end = end_f / fps
+            locked_start, locked_end, start_f, end_f = locked_windows[i]
             face_box = None
             skip_reason = ""
             gate = ""
             if stub_mode:
                 face_box = (0, 0, 160, 160)
             else:
-                speaking, tracks = analyze_window_faces(
-                    source_video,
-                    locked_start,
-                    locked_end,
-                    fps,
-                    min_face_px=settings.min_face_px,
-                    vocals_wav=vocals_for_gate,
-                    min_av_sync=settings.min_av_sync,
-                )
+                speaking, tracks = gated_faces[i] if i < len(gated_faces) else (None, [])
                 if speaking is None:
                     skip_reason, gate = _classify_skip(tracks, settings, vocals_for_gate, locked_start, locked_end)
                     window["gate"] = gate
@@ -295,6 +310,9 @@ def run_lipsync(
         "lipsync_workers": workers,
         "min_face_px": settings.min_face_px,
         "min_av_sync": settings.min_av_sync,
+        "face_gate_fps": settings.face_gate_fps,
+        "face_gate_max_width": settings.face_gate_max_width,
+        "face_gate_workers": _face_gate_workers(settings),
         "av_sync_vocals": str(vocals_for_gate) if vocals_for_gate else None,
         "batched": True,
         "summary": {
@@ -317,6 +335,20 @@ def run_lipsync(
     outputs["lipsync"] = backend.name
     outputs["lipsync_report"] = str(out_report)
     return outputs
+
+
+def _face_gate_workers(settings: Settings) -> int:
+    requested = (settings.face_gate_workers or "auto").strip().lower()
+    if requested != "auto":
+        return max(1, int(requested))
+    cpu = os_cpu_count()
+    return max(1, min(8, cpu))
+
+
+def os_cpu_count() -> int:
+    import os
+
+    return max(1, int(os.cpu_count() or 1))
 
 
 def _public_window(item: dict) -> dict:

@@ -9,6 +9,7 @@ from pathlib import Path
 import numpy as np
 
 from autodub.asr.hallucination import drop_hallucinated_segments, is_hallucinated_segment
+from autodub.audio.align import align_segments_to_vocals, save_alignment_meta, speech_windows_for_bleed
 from autodub.audio.gating import classify_vocal_layers
 from autodub.audio.io import load_wav, to_mono
 from autodub.config import Settings
@@ -115,6 +116,38 @@ def run_transcribe(
                 discovery.path,
                 (discovery.language_check or {}).get("reason") or "n/a",
             )
+
+    segments, speech_regions, unsubtitled = align_segments_to_vocals(
+        segments,
+        vocals,
+        pad_s=settings.vad_pad_s,
+        search_s=settings.vad_search_s,
+    )
+    segments = classify_vocal_layers(
+        segments,
+        vocals,
+        fg_snr_db=settings.fg_snr_db,
+        bg_speech_snr_db=settings.bg_speech_snr_db,
+        asr_min_logprob=settings.asr_min_logprob,
+        asr_max_no_speech=settings.asr_max_no_speech,
+    )
+    bleed_windows = speech_windows_for_bleed(segments, unsubtitled)
+    save_alignment_meta(
+        work_dir,
+        pad_s=settings.vad_pad_s,
+        regions=speech_regions,
+        unsubtitled=unsubtitled,
+        windows=bleed_windows,
+    )
+    discovery_meta["vad_pad_s"] = settings.vad_pad_s
+    discovery_meta["unsubtitled_vocal_regions"] = len(unsubtitled)
+    discovery_meta["bleed_windows"] = len(bleed_windows)
+    logger.info(
+        "VAD-aligned %s dialogue windows (pad=%.2fs); %s unsubtitled vocal regions",
+        sum(1 for s in segments if s.is_dubbed),
+        settings.vad_pad_s,
+        len(unsubtitled),
+    )
     save_subtitle_meta(work_dir, discovery_meta)
 
     payload = [s.to_dict() for s in segments]

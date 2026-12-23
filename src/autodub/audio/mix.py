@@ -65,6 +65,8 @@ def mix_timeline(
     bg_floor_db: float = -30.0,
     fg_smr_db: float = 6.0,
     bg_smr_db: float = 1.5,
+    speech_windows: list[tuple[float, float]] | None = None,
+    speech_vocal_duck_db: float = 48.0,
 ) -> Path:
     """Combine no_vocals + ambient vocal bed + Layer 2 English + Layer 1 English."""
     if output_path is None:
@@ -154,9 +156,25 @@ def mix_timeline(
         vocals = to_stereo(vocals)
         vocal_bed = np.zeros((total_frames, 2), dtype=np.float32)
         vocal_bed[: vocals.shape[0]] = vocals[:total_frames]
-        # Layer 3: keep unintelligible crowd/laughs; duck original vocals only
-        # where Layer 1 or Layer 2 English replaced the original speech.
-        mixed = mixed + _duck(vocal_bed, mask, sr, duck_db=vocal_duck_db, fade_ms=vocal_fade_ms)
+        # Layer 3: keep unintelligible crowd/laughs; duck original vocals
+        # across the full acoustic Korean speech windows so cue-lag heads and
+        # tails cannot leak under the English dub.
+        duck_mask = mask.copy()
+        if speech_windows:
+            for start, end in speech_windows:
+                a = max(0, int(round(float(start) * sr)))
+                b = min(total_frames, int(round(float(end) * sr)))
+                if b > a:
+                    duck_mask[a:b] = 1.0
+            mixed = mixed + _duck(
+                vocal_bed,
+                duck_mask,
+                sr,
+                duck_db=max(float(vocal_duck_db), float(speech_vocal_duck_db)),
+                fade_ms=vocal_fade_ms,
+            )
+        else:
+            mixed = mixed + _duck(vocal_bed, mask, sr, duck_db=vocal_duck_db, fade_ms=vocal_fade_ms)
 
     mixed = mixed + background + foreground
 

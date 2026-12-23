@@ -6,6 +6,8 @@ import json
 import shutil
 from pathlib import Path
 
+from autodub.audio.align import load_bleed_windows
+from autodub.audio.bleed import suppress_vocal_bleed
 from autodub.audio.cinema import blend_clip_for_cinema
 from autodub.audio.ffmpeg import mux_video, probe_duration
 from autodub.audio.loudness import resolve_target_lufs
@@ -34,6 +36,20 @@ def run_assemble(
     vocals = work_dir / "stage1" / "vocals.wav"
     duration = probe_duration(video)
     mixed = stage_dir / "mixed.wav"
+    speech_windows = load_bleed_windows(work_dir)
+    if not speech_windows:
+        speech_windows = [
+            (float(seg.start), float(seg.end))
+            for seg in load_segments(work_dir)
+            if seg.is_dubbed
+        ]
+    if settings.bleed_suppress and bgm.exists() and vocals.exists() and speech_windows:
+        raw_bgm = work_dir / "stage1" / "bgm_raw.wav"
+        if not raw_bgm.exists():
+            shutil.copy2(bgm, raw_bgm)
+        clean_bgm = stage_dir / "bgm_clean.wav"
+        suppress_vocal_bleed(raw_bgm, vocals, speech_windows, clean_bgm)
+        bgm = clean_bgm
 
     if settings.cinema_blend:
         cinema_dir = stage_dir / "cinema"
@@ -94,6 +110,8 @@ def run_assemble(
         bg_floor_db=settings.bg_intelligibility_floor_db,
         fg_smr_db=settings.fg_smr_db,
         bg_smr_db=settings.bg_smr_db,
+        speech_windows=speech_windows,
+        speech_vocal_duck_db=max(48.0, float(settings.vocal_duck_db)),
     )
 
     fg_stem = stage_dir / "dubbed_fg_vocals.wav"

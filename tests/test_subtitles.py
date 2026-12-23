@@ -242,9 +242,11 @@ Wait for me
     snapped = json.loads((out / ".work_episode" / "stage2" / "segments.json").read_text(encoding="utf-8"))
     dubbed_windows = [s for s in snapped if s.get("layer") != "ambient_bed"]
     assert len(dubbed_windows) == 3
-    # Display times were early/late; snapped windows follow vocal activity.
-    assert dubbed_windows[0]["start"] == pytest.approx(0.4, abs=0.08)
-    assert dubbed_windows[0]["end"] == pytest.approx(1.5, abs=0.08)
+    # Display times were early/late; VAD snaps to acoustic speech then pads ±0.35s.
+    assert dubbed_windows[0]["start"] == pytest.approx(0.05, abs=0.12)
+    assert dubbed_windows[0]["end"] == pytest.approx(1.85, abs=0.12)
+    assert dubbed_windows[0]["start"] < 0.40
+    assert dubbed_windows[0]["end"] > 1.50
     for seg in report["segments"]:
         assert 0.92 - 1e-6 <= float(seg["speed_factor"]) <= 1.08 + 1e-6
 
