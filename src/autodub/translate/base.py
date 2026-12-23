@@ -81,10 +81,85 @@ FILLER = {
     "somewhat",
     "perhaps",
     "maybe",
-    "well",
+}
+
+# Never drop these: removing them mangles questions, pronouns, and clause structure.
+PROTECTED = {
+    "i",
+    "you",
+    "he",
+    "she",
+    "we",
+    "they",
+    "me",
+    "him",
+    "her",
+    "us",
+    "them",
+    "my",
+    "your",
+    "his",
+    "our",
+    "their",
+    "a",
+    "an",
+    "the",
+    "is",
+    "are",
+    "was",
+    "were",
+    "be",
+    "been",
+    "am",
+    "do",
+    "does",
+    "did",
+    "can",
+    "could",
+    "will",
+    "would",
+    "shall",
+    "should",
+    "may",
+    "might",
+    "must",
+    "have",
+    "has",
+    "had",
+    "not",
+    "no",
+    "n't",
+    "that",
+    "this",
+    "these",
+    "those",
     "so",
     "then",
-    "that",
+    "if",
+    "because",
+    "and",
+    "or",
+    "but",
+    "to",
+    "of",
+    "in",
+    "on",
+    "for",
+    "with",
+    "as",
+    "at",
+    "from",
+    "what",
+    "who",
+    "whom",
+    "whose",
+    "which",
+    "when",
+    "where",
+    "why",
+    "how",
+    "there",
+    "here",
 }
 
 
@@ -93,19 +168,40 @@ def target_word_budget(duration_s: float, words_per_second: float = 2.5) -> int:
 
 
 def compress_english(text: str, duration_s: float) -> str:
-    words = [w for w in text.replace("—", " ").split() if w]
+    """Shorten a line by dropping optional fillers only. Never delete grammar."""
+    original = (text or "").strip()
+    words = [w for w in original.replace("—", " ").split() if w]
+    if not words:
+        return original
     budget = target_word_budget(duration_s)
-    kept = [w for w in words if w.lower().strip(".,!?;:") not in FILLER]
+
+    def _stem(token: str) -> str:
+        return token.lower().strip(".,!?;:\"'")
+
+    kept = [w for w in words if _stem(w) not in FILLER or _stem(w) in PROTECTED]
     if not kept:
-        kept = words
+        kept = list(words)
+    # If still over budget, drop remaining optional fillers / intensifiers from
+    # the end, never pronouns, auxiliaries, or clause markers, and never chop
+    # the sentence down to a prefix.
     if len(kept) > budget:
-        kept = kept[:budget]
+        trimmed: list[str] = []
+        overflow = len(kept) - budget
+        for word in reversed(kept):
+            stem = _stem(word)
+            if overflow > 0 and stem in FILLER and stem not in PROTECTED:
+                overflow -= 1
+                continue
+            trimmed.append(word)
+        kept = list(reversed(trimmed)) or kept
     out = " ".join(kept).strip()
-    if text.endswith("?") and not out.endswith("?"):
+    if original.endswith("?") and not out.endswith("?"):
         out += "?"
-    elif text.endswith("!") and not out.endswith("!"):
+    elif original.endswith("!") and not out.endswith("!"):
         out += "!"
-    return out or text
+    elif original.endswith(".") and out and not out.endswith((".", "!", "?")):
+        out += "."
+    return out or original
 
 
 _EXPAND_MAP = {

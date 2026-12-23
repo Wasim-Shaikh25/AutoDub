@@ -39,5 +39,8 @@ def build_tts(settings: Settings) -> TTSBackend:
             cfg_weight=settings.chatterbox_cfg,
         )
     except Exception as exc:
-        logger.warning("Chatterbox unavailable (%s); falling back to Edge-TTS", exc)
-        return EdgeTTSBackend(voice=settings.edge_voice, sample_rate=settings.sample_rate)
+        raise RuntimeError(
+            "Requested neural TTS backend 'chatterbox' is unavailable "
+            f"({exc}). Edge-TTS fallback is disabled; install Chatterbox or "
+            "pass --tts stub for CPU tests."
+        ) from exc

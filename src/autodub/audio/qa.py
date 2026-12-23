@@ -121,10 +121,17 @@ def measure_clarity(
     if b <= a:
         return {"speech_db": -120.0, "bgm_db": -120.0, "margin_db": 0.0}
     speech = fg_m[a : min(len(fg_m), b)]
-    bed = bgm_m[a : min(len(bgm_m), b)]
+    mix_slice = mixed_m[a:b]
     speech_db = active_speech_db(speech, sr) if speech.size else -120.0
-    bgm_db = slice_db(bed, sr, 0.0, (b - a) / float(sr)) if bed.size else -120.0
-    # If the isolated BGM slice is silent, fall back to the mix minus speech.
+    # Measure the bed that is actually in the finished mix, not the raw
+    # unducked BGM stem (which overstates music after ducking / loudnorm).
+    n = min(mix_slice.size, speech.size)
+    if n > 0:
+        residual = mix_slice[:n] - speech[:n]
+        bgm_db = slice_db(residual, sr, 0.0, n / float(sr))
+    else:
+        bed = bgm_m[a : min(len(bgm_m), b)]
+        bgm_db = slice_db(bed, sr, 0.0, (b - a) / float(sr)) if bed.size else -120.0
     if bgm_db < -80 and mixed_m.size:
         mix_db = slice_db(mixed_m, sr, start, end)
         bgm_db = mix_db
@@ -232,10 +239,14 @@ def repair_segment_mix(
     extra_duck_db: float = 0.0,
     fade_ms: float = 40.0,
 ) -> np.ndarray:
-    """Apply targeted foreground gain and local BGM ducking to one mix region."""
+    """Remix one region from dialogue + residual bed. Never subtract raw BGM.
+
+    The finished mix is already ducked and loudness-normalised, so subtracting
+    the original BGM stem inverts phase and can make music louder. Extra ducking
+    attenuates the residual accompaniment that is actually in the mix.
+    """
     out = to_stereo(np.asarray(mixed, dtype=np.float32)).copy()
     fg_st = to_stereo(fg)
-    bgm_st = to_stereo(bgm)
     n = out.shape[0]
     a = max(0, int(round(start * sr)))
     b = min(n, int(round(end * sr)))
@@ -248,25 +259,22 @@ def repair_segment_mix(
     env[:fade] = ramp
     env[-fade:] = ramp[::-1]
 
-    if abs(speech_gain_db) > 0.05:
-        gain = 10 ** (speech_gain_db / 20.0)
-        fg_slice = np.zeros((b - a, 2), dtype=np.float32)
-        src_b = min(fg_st.shape[0], b)
-        if src_b > a:
-            fg_slice[: src_b - a] = fg_st[a:src_b]
-        out[a:b] += fg_slice * ((gain - 1.0) * env)[:, None]
+    fg_slice = np.zeros((b - a, 2), dtype=np.float32)
+    src_b = min(fg_st.shape[0], b)
+    if src_b > a:
+        fg_slice[: src_b - a] = fg_st[a:src_b]
+    residual = out[a:b] - fg_slice
 
-    if extra_duck_db > 0.05:
-        duck = 1.0 - (10 ** (-extra_duck_db / 20.0))
-        bgm_slice = np.zeros((b - a, 2), dtype=np.float32)
-        src_b = min(bgm_st.shape[0], b)
-        if src_b > a:
-            bgm_slice[: src_b - a] = bgm_st[a:src_b]
-        out[a:b] -= bgm_slice * (duck * env)[:, None]
+    speech_gain = 10 ** (float(speech_gain_db) / 20.0) if abs(speech_gain_db) > 0.05 else 1.0
+    duck_gain = 10 ** (-float(extra_duck_db) / 20.0) if extra_duck_db > 0.05 else 1.0
+    repaired = fg_slice * speech_gain + residual * duck_gain
+    blend = env[:, None]
+    out[a:b] = out[a:b] * (1.0 - blend) + repaired * blend
 
     peak = float(np.max(np.abs(out))) if out.size else 0.0
     if peak > 0.99:
         out = soft_limit(out, ceiling=0.97)
+    _ = bgm  # kept for call-site compatibility; raw BGM is never subtracted
     return out.astype(np.float32)
 
 

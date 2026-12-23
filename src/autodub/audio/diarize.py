@@ -28,7 +28,13 @@ KNOWN_GENDERS = {GENDER_MALE, GENDER_FEMALE, GENDER_CHILD, GENDER_UNKNOWN}
 # Classification bands (Hz). Ambiguous 160–175 stays unknown.
 MALE_MAX_HZ = 160.0
 FEMALE_MIN_HZ = 175.0
-CHILD_MIN_HZ = 255.0
+# Adult high-pitched female speech often sits at 255–290 Hz. Child is only
+# assigned when F0 is consistently very high AND spectral cues support it.
+CHILD_MIN_HZ = 300.0
+CHILD_F0_P10_MIN_HZ = 280.0
+CHILD_CENTROID_MIN_HZ = 1700.0
+CHILD_HIGHBAND_MIN = 0.08
+CHILD_HIGHBAND_HZ = 3000.0
 
 # Hard split bands: never keep clearly male and clearly female in one cluster.
 CLEAR_MALE_MAX_HZ = 155.0
@@ -41,7 +47,9 @@ F0_MAX_HZ = 400.0
 YIN_THRESHOLD = 0.15
 
 # Within-gender agglomerative merge threshold on L2-normalised features.
-WITHIN_GENDER_MERGE = 0.42
+# Tight enough that distinct same-gender actors stay in separate clusters.
+WITHIN_GENDER_MERGE = 0.26
+WITHIN_GENDER_F0_GAP_HZ = 32.0
 
 
 @dataclass
@@ -54,6 +62,7 @@ class SegmentAcoustics:
     voiced_frames: int = 0
     duration_s: float = 0.0
     spectral_centroid_hz: float = 0.0
+    highband_ratio: float = 0.0
     mfcc_mean: np.ndarray = field(default_factory=lambda: np.zeros(13, dtype=np.float32))
     mfcc_std: np.ndarray = field(default_factory=lambda: np.zeros(13, dtype=np.float32))
     feature: np.ndarray = field(default_factory=lambda: np.zeros(32, dtype=np.float32))
@@ -65,8 +74,16 @@ def classify_gender(
     duration_s: float = 1.0,
     voiced_frames: int = 8,
     f0_std: float = 0.0,
+    f0_p10: float = 0.0,
+    spectral_centroid_hz: float = 0.0,
+    highband_ratio: float = 0.0,
 ) -> str:
-    """Map voiced median F0 to male / female / child / unknown."""
+    """Map voiced median F0 to male / female / child / unknown.
+
+    High F0 alone is not enough for ``child``: adult female speech often sits
+    at or above 255 Hz. Child requires consistently very high F0 plus
+    formant / spectral-centroid support.
+    """
     f0 = float(median_f0_hz or 0.0)
     if f0 <= 0.0 or duration_s < MIN_VOICED_S or voiced_frames < MIN_VOICED_FRAMES:
         return GENDER_UNKNOWN
@@ -75,11 +92,33 @@ def classify_gender(
         return GENDER_UNKNOWN
     if f0 <= MALE_MAX_HZ:
         return GENDER_MALE
-    if f0 >= CHILD_MIN_HZ:
-        return GENDER_CHILD
     if f0 >= FEMALE_MIN_HZ:
+        if _is_child_voice(
+            f0,
+            f0_p10=f0_p10,
+            spectral_centroid_hz=spectral_centroid_hz,
+            highband_ratio=highband_ratio,
+        ):
+            return GENDER_CHILD
         return GENDER_FEMALE
     return GENDER_UNKNOWN
+
+
+def _is_child_voice(
+    median_f0_hz: float,
+    *,
+    f0_p10: float = 0.0,
+    spectral_centroid_hz: float = 0.0,
+    highband_ratio: float = 0.0,
+) -> bool:
+    if float(median_f0_hz) < CHILD_MIN_HZ:
+        return False
+    p10 = float(f0_p10 or 0.0)
+    if p10 > 0.0 and p10 < CHILD_F0_P10_MIN_HZ:
+        return False
+    centroid_ok = float(spectral_centroid_hz or 0.0) >= CHILD_CENTROID_MIN_HZ
+    band_ok = float(highband_ratio or 0.0) >= CHILD_HIGHBAND_MIN
+    return bool(centroid_ok and band_ok)
 
 
 def genders_conflict(a: str, b: str) -> bool:
@@ -100,9 +139,18 @@ def estimate_clip_acoustics(clip: np.ndarray, sr: int) -> SegmentAcoustics:
     p10 = float(np.percentile(voiced, 10)) if voiced.size else 0.0
     p90 = float(np.percentile(voiced, 90)) if voiced.size else 0.0
     std = float(np.std(voiced)) if voiced.size else 0.0
-    gender = classify_gender(median, duration_s=duration, voiced_frames=int(voiced.size), f0_std=std)
     mfcc_mean, mfcc_std = _mfcc_stats(mono, sr)
     centroid = _spectral_centroid(mono, sr)
+    highband = _highband_ratio(mono, sr)
+    gender = classify_gender(
+        median,
+        duration_s=duration,
+        voiced_frames=int(voiced.size),
+        f0_std=std,
+        f0_p10=p10,
+        spectral_centroid_hz=centroid,
+        highband_ratio=highband,
+    )
     feat = _feature_vector(median, p10, p90, std, centroid, mfcc_mean, mfcc_std)
     return SegmentAcoustics(
         median_f0_hz=median,
@@ -113,6 +161,7 @@ def estimate_clip_acoustics(clip: np.ndarray, sr: int) -> SegmentAcoustics:
         voiced_frames=int(voiced.size),
         duration_s=duration,
         spectral_centroid_hz=centroid,
+        highband_ratio=highband,
         mfcc_mean=mfcc_mean,
         mfcc_std=mfcc_std,
         feature=feat,
@@ -201,7 +250,7 @@ def assign_speakers(
     collapsed = bool(collapsed_hint) if collapsed_hint is not None else len(unique) <= 1
     distinct_bands = _distinct_pitch_bands(dubbed)
 
-    if collapsed and (distinct_bands or _feature_spread(dubbed, acoustics) > 0.55):
+    if collapsed:
         logger.info(
             "Acoustic speaker clustering fallback: %s dubbed lines, unique_speakers=%s, distinct_pitch_bands=%s",
             len(dubbed),
@@ -209,13 +258,9 @@ def assign_speakers(
             distinct_bands,
         )
         _cluster_from_scratch(dubbed, acoustics)
-    elif collapsed:
-        # Single-gender / unvoiced material can stay on one speaker.
-        for seg in dubbed:
-            if not seg.speaker:
-                seg.speaker = "SPEAKER_00"
 
     _split_mixed_gender_clusters(dubbed, acoustics)
+    _split_same_gender_clusters(dubbed, acoustics)
     _attach_unknowns(dubbed, acoustics)
     _relabel_stable(dubbed)
     return segments
@@ -279,9 +324,9 @@ def gender_pure_segments(
             continue
         if gender in {GENDER_FEMALE, GENDER_CHILD} and 0.0 < f0 <= CLEAR_MALE_MAX_HZ:
             continue
-        if gender == GENDER_FEMALE and f0 >= CHILD_MIN_HZ + 15.0:
+        if gender == GENDER_FEMALE and f0 >= CHILD_MIN_HZ + 20.0:
             continue
-        if gender == GENDER_CHILD and FEMALE_MIN_HZ <= f0 < CHILD_MIN_HZ - 20.0:
+        if gender == GENDER_CHILD and FEMALE_MIN_HZ <= f0 < CHILD_MIN_HZ - 15.0:
             continue
         if median > 0.0 and f0 > 0.0 and abs(f0 - median) > 55.0:
             continue
@@ -370,6 +415,38 @@ def _split_mixed_gender_clusters(
                 seg.speaker = nearest.speaker
 
 
+def _split_same_gender_clusters(
+    dubbed: list[DialogueSegment],
+    acoustics: dict[str, SegmentAcoustics],
+) -> None:
+    """Split a same-gender cluster when it actually contains distinct actors."""
+    by_speaker: dict[str, list[DialogueSegment]] = defaultdict(list)
+    for seg in dubbed:
+        by_speaker[seg.speaker or "SPEAKER_00"].append(seg)
+    used = set(by_speaker)
+    next_idx = _next_speaker_index(used)
+    for speaker, segs in list(by_speaker.items()):
+        known = [s for s in segs if s.id in acoustics]
+        if len(known) < 2:
+            continue
+        genders = {_norm_gender(s.gender) for s in known} - {GENDER_UNKNOWN}
+        if len(genders) > 1:
+            continue
+        clusters = _cluster_within_gender(known, acoustics)
+        if len(clusters) <= 1:
+            continue
+        clusters.sort(key=lambda c: min(s.start for s in c))
+        for i, cluster in enumerate(clusters):
+            if i == 0:
+                target = speaker
+            else:
+                target = f"SPEAKER_{next_idx:02d}"
+                next_idx += 1
+                used.add(target)
+            for seg in cluster:
+                seg.speaker = target
+
+
 def _attach_unknowns(dubbed: list[DialogueSegment], acoustics: dict[str, SegmentAcoustics]) -> None:
     labeled = [s for s in dubbed if _norm_gender(s.gender) != GENDER_UNKNOWN]
     if not labeled:
@@ -397,34 +474,84 @@ def _cluster_within_gender(
 ) -> list[list[DialogueSegment]]:
     if len(members) <= 1:
         return [members]
-    # Agglomerative clustering with average linkage; never crosses gender
-    # because the caller already bucketed by gender.
-    clusters: list[list[DialogueSegment]] = [[m] for m in members]
-    feats = {m.id: acoustics[m.id].feature for m in members}
-
-    def cluster_feat(cluster: list[DialogueSegment]) -> np.ndarray:
-        stacked = np.stack([feats[s.id] for s in cluster], axis=0)
-        vec = np.mean(stacked, axis=0)
-        norm = float(np.linalg.norm(vec)) or 1.0
-        return (vec / norm).astype(np.float32)
-
-    while len(clusters) > 1:
-        best = None
-        best_d = 1e9
-        for i in range(len(clusters)):
-            fi = cluster_feat(clusters[i])
-            for j in range(i + 1, len(clusters)):
-                d = float(np.linalg.norm(fi - cluster_feat(clusters[j])))
-                if d < best_d:
-                    best_d = d
-                    best = (i, j)
-        if best is None or best_d > WITHIN_GENDER_MERGE:
-            break
-        i, j = best
-        clusters[i] = clusters[i] + clusters[j]
-        del clusters[j]
+    feats = np.stack([acoustics[m.id].feature for m in members], axis=0).astype(np.float32)
+    f0s = np.array([float(acoustics[m.id].median_f0_hz or 0.0) for m in members], dtype=np.float32)
+    labels = _average_linkage_labels(feats, f0s, WITHIN_GENDER_MERGE, WITHIN_GENDER_F0_GAP_HZ)
+    grouped: dict[int, list[DialogueSegment]] = defaultdict(list)
+    for member, label in zip(members, labels):
+        grouped[int(label)].append(member)
+    clusters = list(grouped.values())
     clusters.sort(key=lambda c: min(s.start for s in c))
     return clusters
+
+
+def _average_linkage_labels(
+    feats: np.ndarray,
+    f0s: np.ndarray,
+    threshold: float,
+    f0_gap_hz: float,
+) -> np.ndarray:
+    """Vectorized average-linkage clustering. O(n^2) memory, fast for 400–1000 lines."""
+    n = int(feats.shape[0])
+    if n <= 1:
+        return np.zeros(n, dtype=np.int32)
+    dots = feats @ feats.T
+    sq = np.clip(np.diag(dots), 0.0, None)
+    dist = np.sqrt(np.maximum(0.0, sq[:, None] + sq[None, :] - 2.0 * dots)).astype(np.float64)
+    np.fill_diagonal(dist, np.inf)
+    f0 = np.asarray(f0s, dtype=np.float64)
+    active = np.ones(n, dtype=bool)
+    sizes = np.ones(n, dtype=np.float64)
+    median_f0 = f0.copy()
+    parent = np.arange(n, dtype=np.int32)
+    members: list[list[int]] = [[i] for i in range(n)]
+
+    while True:
+        idx = np.flatnonzero(active)
+        if idx.size <= 1:
+            break
+        sub = dist[np.ix_(idx, idx)].copy()
+        med = median_f0[idx]
+        gap = np.abs(med[:, None] - med[None, :])
+        blocked = (gap > float(f0_gap_hz)) & (med[:, None] > 0.0) & (med[None, :] > 0.0)
+        sub[blocked] = np.inf
+        np.fill_diagonal(sub, np.inf)
+        flat = int(np.argmin(sub))
+        i_sub, j_sub = divmod(flat, int(idx.size))
+        best_d = float(sub[i_sub, j_sub])
+        if not np.isfinite(best_d) or best_d > float(threshold):
+            break
+        i = int(idx[min(i_sub, j_sub)])
+        j = int(idx[max(i_sub, j_sub)])
+        ni, nj = float(sizes[i]), float(sizes[j])
+        dist[i, :] = (ni * dist[i, :] + nj * dist[j, :]) / (ni + nj)
+        dist[:, i] = dist[i, :]
+        dist[i, i] = np.inf
+        dist[j, :] = np.inf
+        dist[:, j] = np.inf
+        sizes[i] = ni + nj
+        members[i] = members[i] + members[j]
+        members[j] = []
+        active[j] = False
+        voiced = f0[members[i]]
+        voiced = voiced[voiced > 0.0]
+        median_f0[i] = float(np.median(voiced)) if voiced.size else 0.0
+        for child in members[i]:
+            parent[child] = i
+
+    labels = np.zeros(n, dtype=np.int32)
+    remap: dict[int, int] = {}
+    next_id = 0
+    for i in range(n):
+        root = int(parent[i])
+        while int(parent[root]) != root:
+            root = int(parent[root])
+        parent[i] = root
+        if root not in remap:
+            remap[root] = next_id
+            next_id += 1
+        labels[i] = remap[root]
+    return labels
 
 
 def _distinct_pitch_bands(dubbed: list[DialogueSegment]) -> bool:
@@ -452,7 +579,7 @@ def _split_bucket(seg: DialogueSegment) -> str:
     f0 = float(seg.median_f0_hz or 0.0)
     if gender == GENDER_MALE or (0.0 < f0 <= CLEAR_MALE_MAX_HZ):
         return GENDER_MALE
-    if gender == GENDER_CHILD or f0 >= CHILD_MIN_HZ:
+    if gender == GENDER_CHILD:
         return GENDER_CHILD
     if gender == GENDER_FEMALE or f0 >= CLEAR_FEMALE_MIN_HZ:
         return GENDER_FEMALE
@@ -671,6 +798,16 @@ def _spectral_centroid(mono: np.ndarray, sr: int) -> float:
     freqs = np.fft.rfftfreq(window.size, d=1.0 / sr)
     denom = float(np.sum(spec)) or 1.0
     return float(np.sum(freqs * spec) / denom)
+
+
+def _highband_ratio(mono: np.ndarray, sr: int, cut_hz: float = CHILD_HIGHBAND_HZ) -> float:
+    if mono.size < 32 or sr <= 0:
+        return 0.0
+    window = mono[: min(mono.size, sr * 2)].astype(np.float32)
+    spec = np.abs(np.fft.rfft(window * np.hanning(window.size).astype(np.float32)))
+    freqs = np.fft.rfftfreq(window.size, d=1.0 / sr)
+    denom = float(np.sum(spec)) or 1.0
+    return float(np.sum(spec[freqs >= float(cut_hz)]) / denom)
 
 
 def _feature_vector(

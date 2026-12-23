@@ -17,12 +17,15 @@ _LATIN_WORD_RE = re.compile(r"[A-Za-zÀ-ÿ']+")
 _SPOKEN_RE = re.compile(r"[A-Za-zÀ-ÿ\uac00-\ud7af\u3040-\u30ff\u4e00-\u9fff]")
 _FENCE_RE = re.compile(r"```.*?```", re.S)
 _META_RE = re.compile(
-    r"(here is the translation|here's the translation|sure[,!]|"
+    r"(here is the translation|here's the translation|"
     r"^\s*note\s*:|^\s*translation\s*:|as an ai|as a language model|"
-    r"i cannot|i can't translate|translated from|"
+    r"i cannot translate|i can't translate|i cannot fulfill|translated from|"
     r"\(translator|\[translator|translator'?s note)",
     re.I,
 )
+_SURE_PREFIX_RE = re.compile(r"^\s*sure[,!]\s+", re.I)
+_SURE_DIALOGUE_RE = re.compile(r"^\s*sure[,!]\s+(i|we|i'll|i will|we'll|we will)\b", re.I)
+_SURE_ASSISTANT_RE = re.compile(r"\b(i can help|translate|translation)\b", re.I)
 _BULLET_RE = re.compile(r"^\s*([-*•]|\d+[.)])\s+")
 _LATIN_TARGETS = {"en", "es", "fr", "de", "pt", "id", "vi"}
 
@@ -94,7 +97,7 @@ def verify_translation_line(
         return VerificationResult(False, reason="empty", raw=raw)
     if not _SPOKEN_RE.search(text):
         return VerificationResult(False, text=text, reason="no_spoken_words", raw=raw)
-    if _META_RE.search(text) or _BULLET_RE.search(text) or "```" in (raw or ""):
+    if _META_RE.search(text) or _is_sure_meta(text) or _BULLET_RE.search(text) or "```" in (raw or ""):
         return VerificationResult(False, text=text, reason="meta_chatter", raw=raw)
     if "(" in text and ")" in text and re.search(r"\((note|translation|literally|from korean)[^)]*\)", text, re.I):
         return VerificationResult(False, text=text, reason="meta_chatter", raw=raw)
@@ -111,7 +114,10 @@ def verify_translation_line(
     if detected and src and detected == src and detected != tgt:
         return VerificationResult(False, text=text, reason="source_language", raw=raw)
     if tgt and not cue_matches_language(text, tgt) and detected and detected not in {tgt, "latin"}:
-        return VerificationResult(False, text=text, reason="target_language", raw=raw)
+        # Short English interjections such as "No, no, no, no!" can vote as
+        # Spanish because "no" is a shared stop-word. Keep those lines.
+        if not (tgt == "en" and _looks_like_english_interjection(text)):
+            return VerificationResult(False, text=text, reason="target_language", raw=raw)
 
     words = _spoken_words(text, tgt)
     if not words:
@@ -149,6 +155,22 @@ def verify_llm_response(
     )
 
 
+def _looks_like_english_interjection(text: str) -> bool:
+    words = [w.lower() for w in re.findall(r"[A-Za-z']+", text or "")]
+    if not words:
+        return False
+    allowed = {"no", "yes", "oh", "ah", "hey", "hi", "ok", "okay", "please", "stop", "wait"}
+    return set(words) <= allowed
+
+
+def _is_sure_meta(text: str) -> bool:
+    if not _SURE_PREFIX_RE.search(text or ""):
+        return False
+    if _SURE_ASSISTANT_RE.search(text or ""):
+        return True
+    return not bool(_SURE_DIALOGUE_RE.search(text or ""))
+
+
 def _spoken_words(text: str, target_lang: str) -> list[str]:
     if (target_lang or "en").lower()[:2] in _LATIN_TARGETS:
         return _LATIN_WORD_RE.findall(text)
@@ -157,19 +179,36 @@ def _spoken_words(text: str, target_lang: str) -> list[str]:
 
 def _is_repetition_loop(text: str) -> bool:
     words = [w.lower() for w in re.findall(r"[A-Za-zÀ-ÿ\uac00-\ud7af']+", text)]
-    if len(words) >= 4 and len(set(words)) == 1:
+    if not words:
+        return False
+    # Dramatic repeats such as "No, no, no, no!" or "I did it" x3 are valid.
+    if len(words) >= 6 and len(set(words)) == 1:
         return True
-    if len(words) >= 6:
+    if len(words) >= 10:
         unique_ratio = len(set(words)) / len(words)
-        if unique_ratio < 0.35:
+        if unique_ratio < 0.28:
             return True
-    if len(words) >= 6:
+    if len(words) >= 8:
         bigrams = list(zip(words, words[1:]))
         if bigrams:
             most = max(bigrams.count(bg) for bg in set(bigrams))
-            if most >= 3:
+            if most >= 5:
                 return True
     compact = re.sub(r"\s+", "", text.lower())
-    if len(compact) >= 8 and len(set(compact)) <= 2:
+    if len(compact) >= 16 and len(set(compact)) <= 2:
         return True
+    # Long duplicated clause loops: "please stay" x4.
+    if len(words) >= 8:
+        for width in (2, 3, 4):
+            if len(words) < width * 4:
+                continue
+            unit = tuple(words[:width])
+            repeats = 0
+            for i in range(0, len(words) - width + 1, width):
+                if tuple(words[i : i + width]) == unit:
+                    repeats += 1
+                else:
+                    break
+            if repeats >= 4:
+                return True
     return False
