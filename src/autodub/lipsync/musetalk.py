@@ -30,7 +30,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from autodub.lipsync.base import LipSyncBackend
+from autodub.lipsync.base import LipSyncBackend, LipSyncJob
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +43,28 @@ INSTALL_HINT = (
 
 REPO_CANDIDATES = ("/opt/musetalk", "/workspace/MuseTalk")
 PYTHON_CANDIDATES = ("/opt/musetalk-venv/bin/python", "/workspace/venvs/musetalk/bin/python")
+
+
+def resolve_models_dir(explicit: Path | str | None = None) -> Path:
+    """Weights root: explicit > $AUTODUB_MODELS_DIR > ./models."""
+    if explicit:
+        return Path(explicit)
+    env = os.environ.get("AUTODUB_MODELS_DIR")
+    if env:
+        return Path(env)
+    return Path("./models")
+
+
+def resolve_musetalk_weights(explicit: Path | str | None = None) -> Path:
+    """MuseTalk checkpoint dir: explicit > $AUTODUB_MUSETALK_DIR > $AUTODUB_MODELS_DIR/musetalk."""
+    if explicit:
+        path = Path(explicit)
+        if path.is_absolute() or path.exists():
+            return path
+    env = os.environ.get("AUTODUB_MUSETALK_DIR")
+    if env:
+        return Path(env)
+    return resolve_models_dir() / "musetalk"
 
 
 def resolve_musetalk_dir(explicit: Path | str | None = None) -> Path:
@@ -105,8 +127,9 @@ class MuseTalkBackend(LipSyncBackend):
     name = "musetalk"
 
     def __init__(self, model_dir: Path, repo_dir: Path | None = None) -> None:
-        self.model_dir = Path(model_dir)
+        self.model_dir = resolve_musetalk_weights(model_dir)
         self.repo_dir = resolve_musetalk_dir(repo_dir)
+        self._models_root = resolve_models_dir()
 
     def _ready(self) -> bool:
         markers = [
@@ -171,51 +194,97 @@ class MuseTalkBackend(LipSyncBackend):
         repo_dir = self.repo_dir
         if not (repo_dir / "scripts" / "inference.py").exists():
             raise RuntimeError("MuseTalk repo not found at " + str(repo_dir) + " (set MUSETALK_DIR). " + INSTALL_HINT)
-        output_path = Path(output_path)
-        output_path.parent.mkdir(parents=True, exist_ok=True)
+        job = LipSyncJob(
+            video_path=Path(video_path),
+            audio_path=Path(audio_path),
+            output_path=Path(output_path),
+            start=start,
+            end=end,
+            fps=fps,
+            face_box=face_box,
+            half=half,
+            batch_size=batch_size,
+        )
+        result = self.sync_windows([job])[0]
+        if isinstance(result, Exception):
+            raise result
+        return result
+
+    def sync_windows(self, jobs: list[LipSyncJob]) -> list[Path | Exception]:
+        """Load MuseTalk once and run every gated window in a single YAML batch."""
+        if not jobs:
+            return []
+        if not self._ready():
+            raise RuntimeError(INSTALL_HINT)
+        repo_dir = self.repo_dir
+        if not (repo_dir / "scripts" / "inference.py").exists():
+            raise RuntimeError("MuseTalk repo not found at " + str(repo_dir) + " (set MUSETALK_DIR). " + INSTALL_HINT)
         _link_models(repo_dir, self.model_dir)
         version = _pick_version(self.model_dir, repo_dir)
-
-        work = Path(tempfile.mkdtemp(prefix=output_path.stem + "_mt_", dir=str(output_path.parent)))
+        parent = Path(jobs[0].output_path).parent
+        parent.mkdir(parents=True, exist_ok=True)
+        work = Path(tempfile.mkdtemp(prefix="musetalk_batch_", dir=str(parent)))
         result_dir = work / "results"
         result_dir.mkdir(parents=True, exist_ok=True)
-        # Upstream shells out to ffmpeg with unquoted paths; use safe names without spaces.
-        safe_video = work / ("in_video" + (Path(video_path).suffix or ".mp4"))
-        safe_audio = work / ("in_audio" + (Path(audio_path).suffix or ".wav"))
-        _place(Path(video_path), safe_video)
-        _place(Path(audio_path), safe_audio)
-        result_name = "autodub_out.mp4"
+        yaml_lines: list[str] = []
+        prepared: list[tuple[LipSyncJob, str]] = []
+        half = jobs[0].half
+        batch_size = jobs[0].batch_size
+        for i, job in enumerate(jobs):
+            Path(job.output_path).parent.mkdir(parents=True, exist_ok=True)
+            safe_video = work / f"in_video_{i:04d}{(Path(job.video_path).suffix or '.mp4')}"
+            safe_audio = work / f"in_audio_{i:04d}{(Path(job.audio_path).suffix or '.wav')}"
+            _place(Path(job.video_path), safe_video)
+            _place(Path(job.audio_path), safe_audio)
+            result_name = f"autodub_out_{i:04d}.mp4"
+            yaml_lines.append(f"task_{i}:")
+            yaml_lines.append("  video_path: " + json.dumps(str(safe_video.resolve())))
+            yaml_lines.append("  audio_path: " + json.dumps(str(safe_audio.resolve())))
+            yaml_lines.append("  result_name: " + json.dumps(result_name))
+            prepared.append((job, result_name))
         config_path = work / "inference.yaml"
-        config_path.write_text(
-            "task_0:\n"
-            + "  video_path: " + json.dumps(str(safe_video.resolve())) + "\n"
-            + "  audio_path: " + json.dumps(str(safe_audio.resolve())) + "\n"
-            + "  result_name: " + json.dumps(result_name) + "\n",
-            encoding="utf-8",
-        )
+        config_path.write_text("\n".join(yaml_lines) + "\n", encoding="utf-8")
         cmd = self.build_command(config_path, result_dir, version=version, half=half, batch_size=batch_size)
         env = os.environ.copy()
         env["MUSETALK_MODEL_DIR"] = str(self.model_dir)
+        env["AUTODUB_MODELS_DIR"] = str(self._models_root)
+        env["AUTODUB_MUSETALK_DIR"] = str(self.model_dir)
         env["PYTHONPATH"] = str(repo_dir) + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
         logger.info(
-            "MuseTalk window %.3f-%.3f fps=%.4f half=%s batch=%s version=%s python=%s cwd=%s",
-            start, end, fps, half, batch_size, version, cmd[0], repo_dir,
+            "MuseTalk batch windows=%s half=%s batch=%s version=%s python=%s cwd=%s models=%s",
+            len(jobs), half, batch_size, version, cmd[0], repo_dir, self.model_dir,
         )
+        results: list[Path | Exception] = []
         try:
-            result = subprocess.run(cmd, capture_output=True, text=True, env=env, cwd=str(repo_dir))
-            produced = _find_output(result_dir, version, result_name)
-            if produced is None:
-                tail = ((result.stderr or "") + "\n" + (result.stdout or "")).strip()[-3000:]
-                raise RuntimeError(
-                    "MuseTalk produced no output video (exit " + str(result.returncode) + "). " + (tail or INSTALL_HINT)
-                )
-            if output_path.exists():
-                output_path.unlink()
-            shutil.move(str(produced), str(output_path))
+            proc = subprocess.run(cmd, capture_output=True, text=True, env=env, cwd=str(repo_dir))
+            tail = ((proc.stderr or "") + "\n" + (proc.stdout or "")).strip()[-3000:]
+            for job, result_name in prepared:
+                produced = _find_output(result_dir, version, result_name)
+                if produced is None:
+                    results.append(
+                        RuntimeError(
+                            "MuseTalk produced no output video (exit "
+                            + str(proc.returncode)
+                            + "). "
+                            + (tail or INSTALL_HINT)
+                        )
+                    )
+                    continue
+                output_path = Path(job.output_path)
+                if output_path.exists():
+                    output_path.unlink()
+                shutil.move(str(produced), str(output_path))
+                results.append(output_path)
+        except Exception as exc:  # noqa: BLE001
+            if not results:
+                results = [exc for _ in jobs]
         finally:
             if os.environ.get("MUSETALK_KEEP_WORK", "") != "1":
                 shutil.rmtree(work, ignore_errors=True)
-        return output_path
+        if len(results) < len(jobs):
+            missing = RuntimeError("MuseTalk batch ended before every window was collected")
+            results.extend(missing for _ in range(len(jobs) - len(results)))
+        return results
 
 
 def _place(src: Path, dst: Path) -> None:

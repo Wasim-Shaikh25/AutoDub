@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import logging
 
+from pathlib import Path
+
 from autodub.config import Settings
 from autodub.lipsync.base import LipSyncBackend
 from autodub.lipsync.stub import StubLipSync
@@ -15,7 +17,9 @@ def build_lipsync(settings: Settings) -> LipSyncBackend | None:
         return None
     if settings.backend == "stub" or name == "stub":
         return StubLipSync()
-    model_root = settings.models_dir
+    import os
+
+    model_root = Path(os.environ.get("AUTODUB_MODELS_DIR") or settings.models_dir)
     if name == "latentsync":
         from autodub.lipsync.latentsync import LatentSyncBackend
 
@@ -23,9 +27,9 @@ def build_lipsync(settings: Settings) -> LipSyncBackend | None:
         if not model_dir.is_absolute():
             model_dir = model_root / "latentsync"
         return LatentSyncBackend(model_dir)
-    from autodub.lipsync.musetalk import MuseTalkBackend
+    from autodub.lipsync.musetalk import MuseTalkBackend, resolve_musetalk_weights
 
-    model_dir = settings.musetalk_dir
+    model_dir = resolve_musetalk_weights(settings.musetalk_dir)
     if not model_dir.is_absolute():
         model_dir = model_root / "musetalk"
     return MuseTalkBackend(model_dir)

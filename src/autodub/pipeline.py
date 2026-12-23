@@ -40,12 +40,28 @@ class DubPipeline:
         resume: bool = True,
         voice_bank_dir: Path | None = None,
         stop_after: int | None = None,
+        pick_dense_window: float | None = None,
     ) -> dict[str, str]:
         video = Path(video).resolve()
         if not video.exists():
             raise FileNotFoundError(video)
         output_dir = Path(output_dir)
         output_dir.mkdir(parents=True, exist_ok=True)
+        if pick_dense_window:
+            from autodub.dense import cut_window, find_dense_window, write_dense_report
+
+            dense = find_dense_window(
+                video,
+                seconds=float(pick_dense_window),
+                source_lang=self.settings.source_lang,
+                target_lang=self.settings.target_lang,
+                subtitle=self.settings.subtitle_path,
+                work_dir=output_dir / "_dense",
+            )
+            write_dense_report(dense, output_dir / f"{video.stem}.dense_window.json")
+            sliced = output_dir / f"{video.stem}.dense{video.suffix or '.mp4'}"
+            cut_window(video, sliced, float(dense["start"]), float(dense["end"]))
+            video = sliced
         work_dir = Path(work_dir) if work_dir else output_dir / f".work_{video.stem}"
         work_dir.mkdir(parents=True, exist_ok=True)
         ckpt = CheckpointStore(work_dir)

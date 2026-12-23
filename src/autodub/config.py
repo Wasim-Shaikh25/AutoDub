@@ -67,10 +67,20 @@ class Settings(BaseSettings):
     bg_speech_snr_db: float = 3.0
     asr_min_logprob: float = -1.0
     asr_max_no_speech: float = 0.45
+    asr_max_compression: float = 2.4
+    subtitle_first: bool = True
+    cinema_blend: bool = True
+    cinema_fade_ms: int = 40
+    chunk_seconds: float = 300.0
+    chunk_workers: int = 1
     vocal_duck_db: float = 22.0
     vocal_fade_ms: int = 80
 
     duck_db: float = 8.0
+    fg_intelligibility_floor_db: float = -22.0
+    bg_intelligibility_floor_db: float = -30.0
+    fg_smr_db: float = 6.0
+    bg_smr_db: float = 1.5
     loudness_mode: LoudnessMode = "match"
     loudness_lufs: float = -23.0
     sample_rate: int = 44100
@@ -78,7 +88,7 @@ class Settings(BaseSettings):
     chatterbox_exaggeration: float = 0.5
     chatterbox_cfg: float = 0.5
     edge_voice: str = "en-US-JennyNeural"
-    use_line_emotion_ref: bool = False
+    use_line_emotion_ref: bool = True
     indextts_model_dir: Path = Path("./models/indextts2")
     indextts_cfg_path: str = ""
     indextts_fp16: bool = True

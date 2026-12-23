@@ -8,6 +8,16 @@ from pathlib import Path
 import numpy as np
 
 from autodub.audio.io import load_wav, rms, save_wav, to_mono
+from autodub.models import LAYER_BACKGROUND_SPEECH, LAYER_FOREGROUND
+
+# Dialogue must stay intelligible even when Demucs stems or padded windows
+# report a quiet original_db. Cinema beds often sit near -25 dB RMS.
+FG_FLOOR_DB = -22.0
+BG_FLOOR_DB = -30.0
+FG_SMR_DB = 6.0
+BG_SMR_DB = 1.5
+BG_BELOW_FG_DB = 5.0
+MAX_DIALOGUE_DB = -12.0
 
 
 def rms_to_db(value: float) -> float:
@@ -22,6 +32,69 @@ def measure_rms_db(path: Path | str) -> tuple[float, float]:
     audio, _sr = load_wav(path)
     energy = rms(audio)
     return energy, rms_to_db(energy)
+
+
+def active_speech_rms(
+    mono: np.ndarray,
+    sr: int,
+    *,
+    frame_ms: float = 20.0,
+    active_ratio: float = 0.18,
+) -> float:
+    """RMS of frames that actually contain speech, ignoring silence padding."""
+    clip = to_mono(np.asarray(mono, dtype=np.float32))
+    if clip.size == 0:
+        return 0.0
+    hop = max(1, int(sr * frame_ms / 1000.0))
+    energies: list[float] = []
+    for i in range(0, len(clip), hop):
+        frame = clip[i : i + hop]
+        if frame.size:
+            energies.append(float(np.sqrt(np.mean(np.square(frame)))))
+    if not energies:
+        return 0.0
+    peak = max(energies)
+    if peak <= 1e-8:
+        return 0.0
+    floor = max(peak * active_ratio, float(np.percentile(energies, 35)))
+    active = [e for e in energies if e >= floor]
+    if not active:
+        active = energies
+    # Median active-frame RMS is stable when a window is mostly silence.
+    return float(np.median(np.asarray(active, dtype=np.float32)))
+
+
+def active_speech_db(mono: np.ndarray, sr: int) -> float:
+    return rms_to_db(active_speech_rms(mono, sr))
+
+
+def dialogue_target_db(
+    layer: str,
+    original_db: float,
+    *,
+    bed_db: float | None = None,
+    fg_ref_db: float | None = None,
+    fg_floor_db: float = FG_FLOOR_DB,
+    bg_floor_db: float = BG_FLOOR_DB,
+    fg_smr_db: float = FG_SMR_DB,
+    bg_smr_db: float = BG_SMR_DB,
+) -> float:
+    """Keep original colour when it is already loud enough; otherwise lift to a floor."""
+    original = float(original_db)
+    if (layer or LAYER_FOREGROUND) == LAYER_BACKGROUND_SPEECH:
+        target = max(original, bg_floor_db)
+        if bed_db is not None:
+            target = max(target, float(bed_db) + bg_smr_db)
+        if fg_ref_db is not None:
+            target = min(target, float(fg_ref_db) - BG_BELOW_FG_DB)
+        # Depth: background stays below the foreground floor when possible.
+        target = min(target, fg_floor_db - 3.0)
+        # Never attenuate a line that was already louder than the safety ceiling.
+        return float(min(max(MAX_DIALOGUE_DB, original), target))
+    target = max(original, fg_floor_db)
+    if bed_db is not None:
+        target = max(target, float(bed_db) + fg_smr_db)
+    return float(min(max(MAX_DIALOGUE_DB, original), target))
 
 
 def match_intensity(
@@ -60,3 +133,7 @@ def slice_rms(mono: np.ndarray, sr: int, start: float, end: float) -> float:
     if clip.size == 0:
         return 0.0
     return float(np.sqrt(np.mean(np.square(to_mono(clip)))))
+
+
+def slice_db(mono: np.ndarray, sr: int, start: float, end: float) -> float:
+    return rms_to_db(slice_rms(mono, sr, start, end))

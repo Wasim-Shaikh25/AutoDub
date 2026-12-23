@@ -8,12 +8,13 @@ from pathlib import Path
 
 import numpy as np
 
+from autodub.asr.hallucination import drop_hallucinated_segments, is_hallucinated_segment
 from autodub.audio.gating import classify_vocal_layers
 from autodub.audio.io import load_wav, to_mono
 from autodub.config import Settings
 from autodub.device import compute_type_for, resolve_device
 from autodub.languages import whisper_code
-from autodub.models import DialogueSegment
+from autodub.models import LAYER_AMBIENT_BED, DialogueSegment
 from autodub.subtitles.align import snap_cues_to_vocals
 from autodub.subtitles.discover import discover_subtitles
 from autodub.subtitles.meta import save_subtitle_meta
@@ -39,6 +40,12 @@ def run_transcribe(
         segments = _whisper_transcribe(vocals, settings, source_lang)
 
     segments = split_on_internal_pauses(segments, pause_s=settings.pause_split_s)
+    segments = drop_hallucinated_segments(
+        segments,
+        max_no_speech=settings.asr_max_no_speech,
+        min_logprob=settings.asr_min_logprob,
+        max_compression=settings.asr_max_compression,
+    )
     segments = classify_vocal_layers(
         segments,
         vocals,
@@ -61,7 +68,12 @@ def run_transcribe(
         )
         discovery_meta = discovery.to_dict()
         if discovery.usable:
-            segments = snap_cues_to_vocals(discovery, segments)
+            subtitle_first = bool(settings.subtitle_first and discovery.is_target)
+            segments = snap_cues_to_vocals(
+                discovery,
+                segments,
+                subtitle_first=subtitle_first,
+            )
             segments = classify_vocal_layers(
                 segments,
                 vocals,
@@ -71,16 +83,29 @@ def run_transcribe(
                 asr_max_no_speech=settings.asr_max_no_speech,
             )
             # Target-language cues already carry the human translation.
+            # Unmatched ASR lines keep translated="" so Stage 4 actually translates them.
             if discovery.is_target:
                 for seg in segments:
-                    if seg.is_dubbed and not seg.translated:
-                        seg.translated = seg.text
+                    if not seg.is_dubbed:
+                        continue
+                    if is_hallucinated_segment(
+                        seg,
+                        max_no_speech=settings.asr_max_no_speech,
+                        min_logprob=settings.asr_min_logprob,
+                        max_compression=settings.asr_max_compression,
+                    ):
+                        seg.layer = LAYER_AMBIENT_BED
+                        seg.role = LAYER_AMBIENT_BED
+                        seg.translated = ""
             discovery_meta["cue_count"] = len(discovery.cues)
+            discovery_meta["subtitle_first"] = subtitle_first
+            discovery_meta["language_check"] = dict(discovery.language_check or {})
             logger.info(
-                "Using %s subtitles (%s cues) from %s",
+                "Using %s subtitles (%s cues) from %s; language check: %s",
                 discovery.mode,
                 discovery_meta["cue_count"],
                 discovery.path,
+                (discovery.language_check or {}).get("reason") or "n/a",
             )
     save_subtitle_meta(work_dir, discovery_meta)
 
@@ -233,6 +258,7 @@ def _faster_whisper_transcribe(
                 words=words,
                 avg_logprob=float(getattr(seg, "avg_logprob", 0.0) or 0.0),
                 no_speech_prob=float(getattr(seg, "no_speech_prob", 0.0) or 0.0),
+                compression_ratio=float(getattr(seg, "compression_ratio", 0.0) or 0.0),
             )
         )
     unload(model)
@@ -253,6 +279,7 @@ def _segments_from_whisper(raw: list[dict]) -> list[DialogueSegment]:
                 words=list(seg.get("words") or []),
                 avg_logprob=float(seg.get("avg_logprob") or 0.0),
                 no_speech_prob=float(seg.get("no_speech_prob") or 0.0),
+                compression_ratio=float(seg.get("compression_ratio") or 0.0),
             )
         )
     return segments

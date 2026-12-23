@@ -6,6 +6,7 @@ import json
 import logging
 from pathlib import Path
 
+from autodub.asr.hallucination import looks_like_source_language
 from autodub.config import Settings
 from autodub.models import DialogueSegment
 from autodub.emotion import infer_emotion_offline
@@ -26,7 +27,12 @@ def run_translate(
     meta = load_subtitle_meta(work_dir)
     target_subs = str(meta.get("subtitle_mode") or "none") in {"external_target", "embedded_target"}
     needs_translator = any(
-        seg.is_dubbed and not (target_subs and (seg.translated or "").strip())
+        seg.is_dubbed
+        and not (
+            target_subs
+            and (seg.translated or "").strip()
+            and not looks_like_source_language(seg.translated, settings.source_lang, settings.target_lang)
+        )
         for seg in segments
     )
     if needs_translator:
@@ -45,15 +51,20 @@ def run_translate(
                 translated.append(updated)
                 logger.info("Skipping ambient bed %s (layer=%s)", seg.id, seg.layer)
                 continue
-            if target_subs and (seg.translated or "").strip():
+            existing = (seg.translated or "").strip()
+            if existing and looks_like_source_language(existing, settings.source_lang, settings.target_lang):
+                existing = ""
+            if target_subs and existing:
                 updated = DialogueSegment.from_dict(seg.to_dict())
-                updated.translated = seg.translated
+                updated.translated = existing
                 tag = infer_emotion_offline(updated.translated)
                 updated.emotion = tag.emotion
                 updated.emotion_intensity = tag.intensity
                 translated.append(updated)
                 logger.info("Using target subtitle for %s: %s", seg.id, updated.translated)
                 continue
+            if translator is None:
+                translator = build_translator(settings)
             result = translator.translate_line(
                 seg.text,
                 source_lang=settings.source_lang,
@@ -62,7 +73,10 @@ def run_translate(
                 speaker=seg.speaker,
             ).normalized()
             updated = DialogueSegment.from_dict(seg.to_dict())
-            updated.translated = result.text or seg.text
+            candidate = (result.text or "").strip()
+            if looks_like_source_language(candidate, settings.source_lang, settings.target_lang):
+                candidate = ""
+            updated.translated = candidate
             updated.emotion = result.emotion
             updated.emotion_intensity = result.emotion_intensity
             translated.append(updated)

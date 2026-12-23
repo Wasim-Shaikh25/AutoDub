@@ -58,13 +58,10 @@ def parse_subtitle_file(path: Path | str) -> list[SubtitleCue]:
 
 
 def detect_text_language(text: str) -> str:
-    hangul = len(re.findall(r"[\uac00-\ud7af]", text))
-    kana = len(re.findall(r"[\u3040-\u30ff]", text))
-    han = len(re.findall(r"[\u4e00-\u9fff]", text))
-    latin = len(re.findall(r"[A-Za-z]", text))
-    scores = {"ko": hangul, "ja": kana, "zh": han, "en": latin}
-    lang, score = max(scores.items(), key=lambda item: item[1])
-    return lang if score > 0 else ""
+    from autodub.subtitles.language import detect_text_language as detect
+
+    detected = detect(text)
+    return "" if detected == "latin" else detected
 
 
 def _parse_srt(raw: str) -> list[SubtitleCue]:

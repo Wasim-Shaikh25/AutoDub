@@ -1,4 +1,4 @@
-"""CLI: autodub dub | batch | serve."""
+"""CLI: autodub dub | batch | serve | find-dense-window | prepare-voice-bank | merge-chunks."""
 
 from __future__ import annotations
 
@@ -11,8 +11,10 @@ from rich.console import Console
 from rich.progress import BarColumn, Progress, SpinnerColumn, TextColumn, TimeElapsedColumn
 
 from autodub.batch import run_batch
+from autodub.chunks import merge_chunks, prepare_shared_voice_bank, run_chunked_episode
 from autodub.config import get_settings
 from autodub.cost import format_batch_cost_report
+from autodub.dense import find_dense_window, write_dense_report
 from autodub.pipeline import TOTAL_STAGES, DubPipeline
 
 app = typer.Typer(help="AutoDub — autonomous GPU video dubbing", no_args_is_help=True)
@@ -47,7 +49,7 @@ def dub(
     llm_base_url: Optional[str] = typer.Option(None, "--llm-base-url"),
     llm_model: Optional[str] = typer.Option(None, "--llm-model"),
     llm_api_key: Optional[str] = typer.Option(None, "--llm-api-key"),
-    emotion_ref: bool = typer.Option(False, "--emotion-ref/--no-emotion-ref", help="Use each line's original vocal as emotion reference"),
+    emotion_ref: bool = typer.Option(True, "--emotion-ref/--no-emotion-ref", help="Use each line's original vocal as emotion reference"),
     max_stretch_pct: float = typer.Option(8.0, "--max-stretch-pct", help="Tight polish band after rewriting (percent)"),
     max_rewrite_attempts: int = typer.Option(3, "--max-rewrite-attempts"),
     words_per_second: float = typer.Option(2.5, "--words-per-second"),
@@ -61,6 +63,13 @@ def dub(
     min_face_px: int = typer.Option(80, "--min-face-px"),
     subtitle: Optional[Path] = typer.Option(None, "--subtitle", exists=True, readable=True, help="Optional .srt/.ass/.vtt sidecar"),
     subtitles: bool = typer.Option(True, "--subtitles/--no-subtitles", help="Auto-detect sidecar or embedded soft subtitles"),
+    subtitle_first: bool = typer.Option(True, "--subtitle-first/--no-subtitle-first", help="Anchor dialogue to embedded/sidecar target subtitles"),
+    cinema_blend: bool = typer.Option(True, "--cinema-blend/--no-cinema-blend", help="Match dubbed voices to the original scene acoustics"),
+    pick_dense_window: Optional[float] = typer.Option(None, "--pick-dense-window", help="Dub only the densest N-second dialogue window"),
+    chunks: bool = typer.Option(False, "--chunks/--no-chunks", help="Split the episode into silence-snapped chunks"),
+    chunk_seconds: float = typer.Option(300.0, "--chunk-seconds"),
+    workers: int = typer.Option(1, "--workers", help="Local parallel chunk workers (stub/CPU)"),
+    chunk: Optional[str] = typer.Option(None, "--chunk", help="Process only chunk i/N after a shared voice bank is prepared"),
     verbose: bool = typer.Option(False, "--verbose", "-v"),
 ) -> None:
     """Dub a single episode."""
@@ -91,8 +100,25 @@ def dub(
         min_face_px=min_face_px,
         subtitle_path=subtitle,
         use_subtitles=subtitles,
+        subtitle_first=subtitle_first,
+        cinema_blend=cinema_blend,
+        chunk_seconds=chunk_seconds,
+        chunk_workers=workers,
     )
     output.mkdir(parents=True, exist_ok=True)
+    if chunks or chunk:
+        summary = run_chunked_episode(
+            video,
+            output,
+            settings,
+            chunk_seconds=chunk_seconds,
+            workers=workers,
+            resume=resume,
+            chunk_spec=chunk,
+        )
+        console.print("[green]Chunked dub complete.[/green]")
+        console.print(summary.get("merged") or summary)
+        return
     with Progress(
         SpinnerColumn(),
         TextColumn("[progress.description]{task.description}"),
@@ -106,7 +132,13 @@ def dub(
             progress.update(task, completed=stage, description=message)
 
         pipeline = DubPipeline(settings, progress=on_progress)
-        outputs = pipeline.run(video, output, resume=resume, voice_bank_dir=voice_bank)
+        outputs = pipeline.run(
+            video,
+            output,
+            resume=resume,
+            voice_bank_dir=voice_bank,
+            pick_dense_window=pick_dense_window,
+        )
     console.print("[green]Done.[/green]")
     for key, value in outputs.items():
         console.print(f"  {key}: {value}")
@@ -128,7 +160,7 @@ def batch(
     llm_base_url: Optional[str] = typer.Option(None, "--llm-base-url"),
     llm_model: Optional[str] = typer.Option(None, "--llm-model"),
     llm_api_key: Optional[str] = typer.Option(None, "--llm-api-key"),
-    emotion_ref: bool = typer.Option(False, "--emotion-ref/--no-emotion-ref"),
+    emotion_ref: bool = typer.Option(True, "--emotion-ref/--no-emotion-ref"),
     max_stretch_pct: float = typer.Option(8.0, "--max-stretch-pct"),
     max_rewrite_attempts: int = typer.Option(3, "--max-rewrite-attempts"),
     preserve_bg_vocals: bool = typer.Option(True, "--preserve-bg-vocals/--no-preserve-bg-vocals"),
@@ -171,6 +203,56 @@ def batch(
     console.print(f"[green]Season complete:[/green] {summary['episodes']} episodes")
     console.print(format_batch_cost_report(summary))
     console.print(f"Summary: {out / 'batch_summary.json'}")
+
+
+@app.command("find-dense-window")
+def find_dense_window_cmd(
+    video: Path = typer.Argument(..., exists=True, readable=True),
+    seconds: float = typer.Option(600.0, "--seconds", help="Window length in seconds"),
+    source_lang: str = typer.Option("ko", "--source-lang"),
+    target_lang: str = typer.Option("en", "--target-lang"),
+    subtitle: Optional[Path] = typer.Option(None, "--subtitle", exists=True, readable=True),
+    output: Optional[Path] = typer.Option(None, "--output", "-o"),
+) -> None:
+    """Find the most dialogue-heavy N-second window for a quick verification test."""
+    report = find_dense_window(
+        video,
+        seconds=seconds,
+        source_lang=source_lang,
+        target_lang=target_lang,
+        subtitle=subtitle,
+    )
+    if output:
+        write_dense_report(report, output)
+    console.print(report)
+
+
+@app.command("prepare-voice-bank")
+def prepare_voice_bank_cmd(
+    video: Path = typer.Argument(..., exists=True, readable=True),
+    output: Path = typer.Option(Path("./outputs/prepare"), "--output", "-o"),
+    source_lang: str = typer.Option("ko", "--source-lang"),
+    target_lang: str = typer.Option("en", "--target-lang"),
+    backend: str = typer.Option("auto", "--backend"),
+    device: str = typer.Option("auto", "--device"),
+    verbose: bool = typer.Option(False, "--verbose", "-v"),
+) -> None:
+    """Extract a shared speaker voice bank once before parallel chunk workers run."""
+    _setup_logging(verbose)
+    settings = get_settings(source_lang=source_lang, target_lang=target_lang, backend=backend, device=device)
+    payload = prepare_shared_voice_bank(video, output, settings, voice_bank_dir=output / "voice_bank")
+    console.print(payload)
+
+
+@app.command("merge-chunks")
+def merge_chunks_cmd(
+    input_dir: Path = typer.Argument(..., exists=True, file_okay=False),
+    stem: str = typer.Option("episode", "--stem"),
+    duration: Optional[float] = typer.Option(None, "--duration"),
+) -> None:
+    """Stitch chunk videos, audio, and subtitles into one episode."""
+    outputs = merge_chunks(input_dir, stem, duration=duration)
+    console.print(outputs)
 
 
 @app.command()

@@ -25,15 +25,12 @@ class StubLipSync(LipSyncBackend):
         batch_size: int = 16,
     ) -> Path:
         output_path.parent.mkdir(parents=True, exist_ok=True)
-        duration = max(0.04, end - start)
+        # Stage 7 already cuts the window, so the stub re-encodes the whole clip.
+        # Seeking to the original episode timestamp would skip past a zero-based cut.
         run_ffmpeg(
             [
-                "-ss",
-                f"{start:.6f}",
                 "-i",
                 str(video_path),
-                "-t",
-                f"{duration:.6f}",
                 "-r",
                 f"{fps:.6f}",
                 "-c:v",

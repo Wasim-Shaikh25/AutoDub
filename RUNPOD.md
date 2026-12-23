@@ -13,8 +13,9 @@ That budget is realistic only when:
 - Weights live on a **network volume** at `/workspace/models` (download once)
 - ASR uses **Whisper large-v3-turbo**
 - The season runs **stage-major** (`autodub batch`) so each model loads once
-- MuseTalk runs **FP16**, `lipsync_batch_size=16`, and **only** on Layer 1 windows with a clear near-frontal face (`min_face_px=80`)
-- Untouched non-dialogue ranges are stream-copied when possible; lip-synced ranges use `h264_nvenc` with `libx264` fallback
+- MuseTalk loads **once per episode** and batches every gated window in a single inference YAML (`lipsync_batch_size=16`, FP16)
+- Untouched gaps are stream-copied on keyframe boundaries; only lip-synced windows use `h264_nvenc` with `libx264` fallback
+- Long episodes can be split into silence-snapped chunks that share one voice bank (`--chunks` / `--chunk i/N`)
 - `--auto-stop-pod` stops the pod when the batch finishes so idle GPU time is not billed
 
 A first boot that downloads Demucs + Whisper + Chatterbox/IndexTTS2 + MuseTalk can burn a large fraction of $2 by itself. Cache first, then dub.
@@ -75,7 +76,7 @@ Or start the UI (default container command) on port **7860**. MuseTalk is select
 | Translation | ~10–25 min |
 | Chatterbox or IndexTTS2 per line | ~70–120 min |
 | Mix + mux | ~10–20 min |
-| MuseTalk on gated speaking faces only | ~40–80 min |
+| MuseTalk on gated speaking faces only (batched, stream-copy stitch) | ~8–20 min |
 
 Total often lands around **3.5–5 hours**. At ~$0.39/hour that is about **$1.40–$2.00**. To stay under $2:
 
@@ -119,6 +120,9 @@ Volumes:
 - Keep 20+ GB free on `/data` for WAV stems.
 - `--lipsync none` is available for CPU, stub, and fast audio-only debug runs.
 - Lip-sync is driven by `dubbed_fg_vocals.wav` so BGM and crowd noise cannot trigger mouth motion in pauses.
+- A failed MuseTalk window is skipped (`lipsync_failed`) and the original frames are kept; Stage 7 continues.
+- `AUTODUB_MODELS_DIR` is passed through to MuseTalk loaders. The MuseTalk venv pins `setuptools<81` and installs `chumpy==0.70` / `mmpose==1.1.0` without build isolation.
+- Use `autodub find-dense-window episode.mp4 --seconds 600` before a 10-minute smoke test so you do not bench a quiet opening.
 - Multi-person shots pick the face with the highest mouth-motion variance and leave silent listeners untouched.
 - Source FPS is preserved, including 23.976 and 29.97, with short mask blending at window edges.
 - The Web UI has no multi-user auth unless you set `AUTODUB_API_TOKEN`.

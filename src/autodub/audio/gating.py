@@ -7,8 +7,8 @@ from pathlib import Path
 
 import numpy as np
 
-from autodub.audio.intensity import rms_to_db
-from autodub.audio.io import load_wav, rms, to_mono
+from autodub.audio.intensity import active_speech_rms, dialogue_target_db, rms_to_db
+from autodub.audio.io import load_wav, to_mono
 from autodub.models import (
     LAYER_AMBIENT_BED,
     LAYER_BACKGROUND_SPEECH,
@@ -35,7 +35,9 @@ def classify_vocal_layers(
     measured: list[tuple[DialogueSegment, float, float, float]] = []
     for seg in segments:
         clip = _slice(mono, sr, seg.start, seg.end)
-        energy = rms(clip)
+        # Active-speech RMS ignores silence padding that diluted the live-run
+        # original_db values down to -35..-51 dB and buried every dubbed line.
+        energy = active_speech_rms(clip, sr)
         snr = 20.0 * math.log10((energy + 1e-8) / (noise + 1e-8))
         measured.append((seg, energy, rms_to_db(energy), snr))
 
@@ -70,6 +72,10 @@ def classify_vocal_layers(
             layer = LAYER_BACKGROUND_SPEECH if intelligible else LAYER_AMBIENT_BED
         updated.layer = layer
         updated.role = layer
+        if updated.is_dubbed:
+            # Floor quiet/sparse windows so Stage 5 cannot crush TTS to silence.
+            updated.target_db = dialogue_target_db(layer, energy_db)
+            updated.rms = max(float(energy), 10 ** (updated.target_db / 20.0))
         classified.append(updated)
     return classified
 

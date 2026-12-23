@@ -9,7 +9,8 @@ from pathlib import Path
 
 from autodub.audio.ffmpeg import run_ffmpeg
 from autodub.config import Settings
-from autodub.lipsync.encode import concat_segments, cut_copy, mux_audio, video_encoder
+from autodub.lipsync.base import LipSyncJob
+from autodub.lipsync.encode import encode_video, mux_audio, stitch_windows, video_encoder
 from autodub.lipsync.faces import analyze_window_faces, av_sync_correlation, vocal_envelope_for_window
 from autodub.lipsync.factory import build_lipsync
 from autodub.lipsync.timing import probe_video_timing, window_frame_range
@@ -62,28 +63,24 @@ def run_lipsync(
     windows = _foreground_windows(report_sync)
     encoder = video_encoder()
     processed: list[dict] = []
-    parts: list[Path] = []
-    cursor = 0.0
     stub_mode = settings.backend == "stub" or backend.name == "stub"
-    # Original (source-language) vocal stem from stage 1, used for the AV-sync guard.
     original_vocals = work_dir / "stage1" / "vocals.wav"
     vocals_for_gate: Path | None = original_vocals if original_vocals.exists() else None
     if vocals_for_gate is None and not stub_mode:
         logger.warning("Original vocals %s not found; AV-sync lip-sync guard disabled", original_vocals)
 
+    gated: list[dict] = []
+    jobs: list[LipSyncJob] = []
     try:
         for i, window in enumerate(windows):
             start = float(window["placed_start"])
             end = float(window["placed_end"])
-            if start > cursor + 0.02:
-                gap = stage_dir / f"gap_{i:04d}.mp4"
-                cut_copy(source_video, gap, cursor, start)
-                parts.append(gap)
             start_f, end_f = window_frame_range(start, end, fps, total_frames or None)
             locked_start = start_f / fps
             locked_end = end_f / fps
             face_box = None
             skip_reason = ""
+            gate = ""
             if stub_mode:
                 face_box = (0, 0, 160, 160)
             else:
@@ -117,74 +114,120 @@ def run_lipsync(
             clip_video = stage_dir / f"win_{i:04d}_src.mp4"
             clip_audio = stage_dir / f"win_{i:04d}_fg.wav"
             synced = stage_dir / f"win_{i:04d}_synced.mp4"
-            cut_copy(source_video, clip_video, locked_start, locked_end)
+            _cut_window(source_video, clip_video, locked_start, locked_end, fps)
             _slice_clean_stem(fg_stem, clip_audio, locked_start, locked_end)
+            item = {
+                **window,
+                "index": i,
+                "start_frame": start_f,
+                "end_frame": end_f,
+                "locked_start": locked_start,
+                "locked_end": locked_end,
+                "fps": fps,
+                "face_box": list(face_box) if face_box else None,
+                "clip_video": clip_video,
+                "clip_audio": clip_audio,
+                "synced_path": synced,
+                "skip_reason": skip_reason,
+            }
+            gated.append(item)
+            if not skip_reason:
+                jobs.append(
+                    LipSyncJob(
+                        video_path=clip_video,
+                        audio_path=clip_audio,
+                        output_path=synced,
+                        start=locked_start,
+                        end=locked_end,
+                        fps=fps,
+                        face_box=face_box,
+                        half=settings.lipsync_half,
+                        batch_size=settings.lipsync_batch_size,
+                    )
+                )
 
+        job_results: list[Path | Exception] = []
+        if jobs:
+            try:
+                job_results = backend.sync_windows(jobs)
+            except Exception as exc:  # noqa: BLE001 — never crash Stage 7 on a backend failure
+                logger.warning("Batched lip-sync failed (%s); marking gated windows as skipped", exc)
+                job_results = [exc for _ in jobs]
+
+        job_iter = iter(job_results)
+        stitch_plan: list[tuple[float, float, Path | None]] = []
+        for item in gated:
+            locked_start = float(item["locked_start"])
+            locked_end = float(item["locked_end"])
+            skip_reason = item.get("skip_reason") or ""
             if skip_reason:
-                parts.append(clip_video)
                 processed.append(
                     {
-                        **window,
-                        "start_frame": start_f,
-                        "end_frame": end_f,
-                        "fps": fps,
+                        **_public_window(item),
                         "status": "skipped",
                         "reason": skip_reason,
                         "audio_stem": str(fg_stem),
                     }
                 )
-            else:
-                backend.sync_window(
-                    clip_video,
-                    clip_audio,
-                    synced,
-                    start=locked_start,
-                    end=locked_end,
-                    fps=fps,
-                    face_box=face_box,
-                    half=settings.lipsync_half,
-                    batch_size=settings.lipsync_batch_size,
-                )
-                blended = stage_dir / f"win_{i:04d}_blend.mp4"
-                locked = stage_dir / f"win_{i:04d}_locked.mp4"
-                _lock_fps(synced if synced.exists() else clip_video, locked, fps)
-                _blend_window_edges(
-                    clip_video,
-                    locked,
-                    blended,
-                    fps=fps,
-                    blend_frames=settings.lipsync_blend_frames,
-                    face_box=face_box,
-                )
-                parts.append(blended)
+                stitch_plan.append((locked_start, locked_end, None))
+                continue
+            result = next(job_iter, RuntimeError("missing lip-sync result"))
+            if isinstance(result, Exception) or not Path(item["synced_path"]).exists():
+                reason = f"lipsync_failed: {result}"
+                logger.warning("Lip-sync window %s failed: %s", item.get("segment_id"), reason)
                 processed.append(
                     {
-                        **window,
-                        "start_frame": start_f,
-                        "end_frame": end_f,
-                        "locked_start": locked_start,
-                        "locked_end": locked_end,
-                        "fps": fps,
-                        "face_box": list(face_box) if face_box else None,
-                        "status": "synced",
-                        "audio_stem": str(clip_audio),
-                        "drive": "dubbed_fg_vocals",
-                        "half": settings.lipsync_half,
-                        "batch_size": settings.lipsync_batch_size,
-                        "blend_frames": settings.lipsync_blend_frames,
+                        **_public_window(item),
+                        "status": "skipped",
+                        "gate": "lipsync_failed",
+                        "reason": reason,
+                        "audio_stem": str(fg_stem),
                     }
                 )
-            cursor = locked_end
-
-        if duration and cursor < duration - 0.02:
-            tail = stage_dir / "gap_tail.mp4"
-            cut_copy(source_video, tail, cursor, duration)
-            parts.append(tail)
+                stitch_plan.append((locked_start, locked_end, None))
+                continue
+            blended = stage_dir / f"win_{int(item['index']):04d}_blend.mp4"
+            locked = stage_dir / f"win_{int(item['index']):04d}_locked.mp4"
+            try:
+                _lock_fps(Path(item["synced_path"]), locked, fps)
+            except Exception as exc:  # noqa: BLE001
+                reason = f"lipsync_failed: {exc}"
+                processed.append(
+                    {
+                        **_public_window(item),
+                        "status": "skipped",
+                        "gate": "lipsync_failed",
+                        "reason": reason,
+                        "audio_stem": str(fg_stem),
+                    }
+                )
+                stitch_plan.append((locked_start, locked_end, None))
+                continue
+            _blend_window_edges(
+                Path(item["clip_video"]),
+                locked,
+                blended,
+                fps=fps,
+                blend_frames=settings.lipsync_blend_frames,
+                face_box=tuple(item["face_box"]) if item.get("face_box") else None,
+            )
+            processed.append(
+                {
+                    **_public_window(item),
+                    "status": "synced",
+                    "audio_stem": str(item["clip_audio"]),
+                    "drive": "dubbed_fg_vocals",
+                    "half": settings.lipsync_half,
+                    "batch_size": settings.lipsync_batch_size,
+                    "blend_frames": settings.lipsync_blend_frames,
+                }
+            )
+            stitch_plan.append((locked_start, locked_end, blended if blended.exists() else Path(item["synced_path"])))
 
         lipsynced = output_dir / f"{video.stem}.dubbed{source_video.suffix or '.mp4'}"
-        if parts:
-            concat_tmp = stage_dir / "concat_video.mp4"
-            concat_segments(parts, concat_tmp, audio=None, fps=fps)
+        concat_tmp = stage_dir / "concat_video.mp4"
+        if stitch_plan:
+            stitch_windows(source_video, stitch_plan, concat_tmp, duration=duration, fps=fps)
             mux_audio(concat_tmp, mixed_wav, lipsynced)
         else:
             shutil.copy2(source_video, lipsynced)
@@ -201,6 +244,7 @@ def run_lipsync(
         "min_face_px": settings.min_face_px,
         "min_av_sync": settings.min_av_sync,
         "av_sync_vocals": str(vocals_for_gate) if vocals_for_gate else None,
+        "batched": True,
         "summary": {
             "windows": len(processed),
             "synced": sum(1 for w in processed if w.get("status") == "synced"),
@@ -208,6 +252,7 @@ def run_lipsync(
             "skipped_av_sync": sum(1 for w in processed if w.get("gate") == "av_sync"),
             "skipped_silent_face": sum(1 for w in processed if w.get("gate") == "silent_face"),
             "skipped_no_clear_face": sum(1 for w in processed if w.get("gate") == "no_clear_face"),
+            "skipped_lipsync_failed": sum(1 for w in processed if w.get("gate") == "lipsync_failed"),
         },
         "drive_stem": str(fg_stem),
         "windows": processed,
@@ -222,6 +267,11 @@ def run_lipsync(
     return outputs
 
 
+def _public_window(item: dict) -> dict:
+    skip = {"clip_video", "clip_audio", "synced_path", "skip_reason", "index"}
+    return {k: v for k, v in item.items() if k not in skip}
+
+
 def _foreground_windows(report: dict) -> list[dict]:
     windows = []
     for item in report.get("segments") or []:
@@ -231,6 +281,30 @@ def _foreground_windows(report: dict) -> list[dict]:
         windows.append(item)
     windows.sort(key=lambda w: float(w.get("placed_start") or 0.0))
     return windows
+
+
+def _cut_window(src: Path, dst: Path, start: float, end: float, fps: float) -> Path:
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    duration = max(0.04, end - start)
+    run_ffmpeg(
+        [
+            "-ss",
+            f"{start:.6f}",
+            "-i",
+            str(src),
+            "-t",
+            f"{duration:.6f}",
+            "-r",
+            f"{fps:.6f}",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-an",
+            str(dst),
+        ]
+    )
+    return dst
 
 
 def _slice_clean_stem(stem: Path, dst: Path, start: float, end: float) -> Path:
@@ -261,7 +335,6 @@ def _blend_window_edges(
     face_box: tuple[int, int, int, int] | None,
 ) -> Path:
     """Ease lip-synced frames in and out so segment boundaries do not pop."""
-    import json
     import subprocess
 
     import numpy as np
@@ -337,51 +410,40 @@ def _blend_window_edges(
                 (frame_s.astype(np.float32) * weight + frame_o.astype(np.float32) * (1.0 - weight)).astype(np.uint8)
             )
     raw_out = b"".join(frame.tobytes() for frame in blended_frames)
-    encode = subprocess.run(
-        [
-            "ffmpeg",
-            "-hide_banner",
-            "-y",
-            "-f",
-            "rawvideo",
-            "-pix_fmt",
-            "rgb24",
-            "-s",
-            f"{width}x{height}",
-            "-r",
-            f"{fps:.6f}",
-            "-i",
-            "-",
-            "-c:v",
-            "libx264",
-            "-pix_fmt",
-            "yuv420p",
-            "-an",
-            str(dst),
-        ],
-        input=raw_out,
-        capture_output=True,
-    )
+    encoder = video_encoder()
+    encode_args = [
+        "ffmpeg",
+        "-hide_banner",
+        "-y",
+        "-f",
+        "rawvideo",
+        "-pix_fmt",
+        "rgb24",
+        "-s",
+        f"{width}x{height}",
+        "-r",
+        f"{fps:.6f}",
+        "-i",
+        "-",
+        "-c:v",
+        encoder,
+        "-pix_fmt",
+        "yuv420p",
+        "-an",
+        str(dst),
+    ]
+    encode = subprocess.run(encode_args, input=raw_out, capture_output=True)
     if encode.returncode != 0 or not dst.exists() or dst.stat().st_size == 0:
-        shutil.copy2(synced, dst)
+        if encoder != "libx264":
+            encode_args[encode_args.index(encoder)] = "libx264"
+            encode = subprocess.run(encode_args, input=raw_out, capture_output=True)
+        if encode.returncode != 0 or not dst.exists() or dst.stat().st_size == 0:
+            shutil.copy2(synced, dst)
     return dst
 
 
 def _lock_fps(src: Path, dst: Path, fps: float) -> Path:
-    run_ffmpeg(
-        [
-            "-i",
-            str(src),
-            "-r",
-            f"{fps:.6f}",
-            "-c:v",
-            "libx264",
-            "-pix_fmt",
-            "yuv420p",
-            "-an",
-            str(dst),
-        ]
-    )
+    encode_video(src, dst, fps=fps)
     return dst
 
 

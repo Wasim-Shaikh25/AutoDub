@@ -99,6 +99,12 @@ async function startJob(event) {
   if (subtitle && subtitle.files && subtitle.files[0]) data.set("subtitle", subtitle.files[0]);
   const useSubtitles = document.querySelector('input[name="use_subtitles"]');
   data.set("use_subtitles", useSubtitles && useSubtitles.checked ? "true" : "false");
+  const subtitleFirst = document.querySelector('input[name="subtitle_first"]');
+  data.set("subtitle_first", subtitleFirst && subtitleFirst.checked ? "true" : "false");
+  const cinemaBlend = document.querySelector('input[name="cinema_blend"]');
+  data.set("cinema_blend", cinemaBlend && cinemaBlend.checked ? "true" : "false");
+  const emotionRef = document.querySelector('input[name="use_line_emotion_ref"]');
+  data.set("use_line_emotion_ref", emotionRef && emotionRef.checked ? "true" : "false");
   const job = await api("/api/jobs", { method: "POST", body: data });
   state.activeJob = job.id;
   await refreshJobs();

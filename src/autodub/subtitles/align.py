@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import defaultdict
 
 from autodub.models import DialogueSegment
+from autodub.subtitles.language import cue_matches_language
 from autodub.subtitles.models import SubtitleCue, SubtitleDiscovery
 
 
@@ -13,6 +14,7 @@ def snap_cues_to_vocals(
     vocals: list[DialogueSegment],
     *,
     max_gap_s: float = 1.25,
+    subtitle_first: bool = False,
 ) -> list[DialogueSegment]:
     """Bind cleaned cues to nearest dubbed vocal windows, speakers, and dB layers."""
     dubbed = [v for v in vocals if v.is_dubbed]
@@ -22,7 +24,10 @@ def snap_cues_to_vocals(
 
     grouped: dict[str, list[tuple[SubtitleCue, DialogueSegment]]] = defaultdict(list)
     unmatched: list[SubtitleCue] = []
+    target_lang = discovery.language if discovery.is_target else ""
     for cue in discovery.cues:
+        if discovery.is_target and target_lang and not cue_matches_language(cue.text, target_lang):
+            continue
         match = _best_vocal(cue, dubbed, max_gap_s=max_gap_s)
         if match is None:
             unmatched.append(cue)
@@ -34,9 +39,14 @@ def snap_cues_to_vocals(
     for vocal in dubbed:
         pairs = grouped.get(vocal.id) or []
         if not pairs:
-            # Keep ASR dialogue that the subtitle file did not cover.
+            # Subtitle-first: do not keep unmatched ASR over music/silence.
+            # Otherwise keep ASR dialogue the subtitle file did not cover, but
+            # never copy source-language text into `translated`.
+            if subtitle_first:
+                continue
             kept = DialogueSegment.from_dict(vocal.to_dict())
             kept.id = f"seg_{next_idx:04d}"
+            kept.translated = ""
             snapped.append(kept)
             next_idx += 1
             continue
@@ -58,6 +68,23 @@ def snap_cues_to_vocals(
             snapped.append(seg)
             next_idx += 1
 
+    # Subtitle-first: keep cues that never overlapped a Whisper window so clean
+    # embedded dialogue is not dropped just because ASR missed a line.
+    if subtitle_first:
+        for cue in unmatched:
+            seg = DialogueSegment(
+                id=f"seg_{next_idx:04d}",
+                start=cue.start,
+                end=max(cue.start + 0.04, cue.end),
+                text=cue.text,
+                speaker=_nearest_speaker(cue, dubbed),
+            )
+            if discovery.is_target:
+                seg.translated = cue.text
+                seg.original_translated = cue.text
+            snapped.append(seg)
+            next_idx += 1
+
     # Keep ambient ASR events so Layer 3 classification stays intact.
     for amb in ambient:
         amb.id = f"seg_{next_idx:04d}"
@@ -68,6 +95,14 @@ def snap_cues_to_vocals(
     for i, seg in enumerate(snapped):
         seg.id = f"seg_{i:04d}"
     return snapped or list(vocals)
+
+
+def _nearest_speaker(cue: SubtitleCue, vocals: list[DialogueSegment]) -> str:
+    if not vocals:
+        return "SPEAKER_00"
+    mid = (cue.start + cue.end) / 2.0
+    nearest = min(vocals, key=lambda v: min(abs(mid - v.start), abs(mid - v.end), abs(mid - (v.start + v.end) / 2.0)))
+    return nearest.speaker or "SPEAKER_00"
 
 
 def _best_vocal(cue: SubtitleCue, vocals: list[DialogueSegment], *, max_gap_s: float) -> DialogueSegment | None:

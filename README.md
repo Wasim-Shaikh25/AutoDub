@@ -2,6 +2,8 @@
 
 Autonomous GPU-accelerated video dubbing for multilingual long-form video. The pipeline keeps the original picture, preserves Demucs-separated BGM/SFX, clones each speaker, fits every dubbed line to the dialogue timeline by rewriting first, and can run selective MuseTalk lip-sync on speaking faces.
 
+v4 focuses on four production bottlenecks from the first live RunPod test: Stage 7 model reloads and full-video re-encodes, minute/chunk parallelism with a shared voice bank, cinema-blended expressive audio, and subtitle-first transcripts that do not leak source-language text.
+
 This is a **local / RunPod GPU** tool. It is meant to run on a machine with FFmpeg and, for production quality, an NVIDIA GPU (RTX 4090, RTX 3090, A40, or similar 24 GB card). CPU fallbacks exist for testing.
 
 ## What it does
@@ -9,12 +11,12 @@ This is a **local / RunPod GPU** tool. It is meant to run on a machine with FFmp
 Seven checkpointed stages:
 
 1. **Extract & separate** — FFmpeg audio extract, Demucs `htdemucs` vocal / BGM split
-2. **Transcribe & diarize** — WhisperX `large-v3-turbo` + wav2vec2 alignment; pyannote speakers when `HF_TOKEN` is set; otherwise faster-whisper. Word timestamps split ASR segments on internal pauses longer than 1.0 s. Each segment is classified as `foreground`, `background_speech`, or `ambient_bed`. Soft subtitles (explicit `--subtitle`, sidecar, or embedded text tracks) are cleaned and snapped onto those vocal windows. Target-language cues skip the translator; source-language cues replace ASR text.
+2. **Transcribe & diarize** — WhisperX `large-v3-turbo` + wav2vec2 alignment; pyannote speakers when `HF_TOKEN` is set; otherwise faster-whisper. Word timestamps split ASR segments on internal pauses longer than 1.0 s. Whisper hallucinations (`no_speech_prob`, `compression_ratio`, Korean/YouTube credit lines) are dropped. Each remaining segment is classified as `foreground`, `background_speech`, or `ambient_bed`. Soft subtitles (explicit `--subtitle`, sidecar, or embedded text tracks) are cleaned and snapped onto those vocal windows. **Subtitle-first** is the default when a target-language track exists: dialogue windows follow the clean cues, unmatched ASR is not copied into English, and leftover source-language lines are translated instead of pasted through.
 3. **Speaker references** — 6–12 s clean vocal clips per speaker, plus an optional season voice bank and a secondary reference for Layer 2 voices
 4. **Translate** — timing-aware OpenAI-compatible LLM, or offline NLLB-200. Lines are budgeted at ~2.3–2.7 English words/sec. The LLM also tags `emotion` and `emotion_intensity`.
 5. **Synthesize & sync** — per-line IndexTTS2 or Chatterbox cloning. If TTS is outside the ±8% polish band, the line is rewritten shorter or fuller (default 3 attempts) and the candidate closest to natural duration is kept. Rubber Band / FFmpeg stretch is only a final polish, hard-capped at `0.92x–1.08x`.
-6. **Assemble** — 3-layer mix: `no_vocals` BGM + Layer 3 ambient vocal bed + Layer 2 English at original quiet intensity + Layer 1 English at original foreground intensity. Integrated loudness is matched to the source clip.
-7. **Lip-sync** — MuseTalk by default on GPU. Only Layer 1 windows with a clear near-frontal speaking face (`min_face_px=80`) are processed. Drive audio is the clean `dubbed_fg_vocals.wav` stem. FPS and line timestamps stay locked to the source, including 23.976 / 29.97.
+6. **Assemble** — 3-layer mix: `no_vocals` BGM + Layer 3 ambient vocal bed + Layer 2 English at original quiet intensity + Layer 1 English at original foreground intensity. Dialogue intensity uses **active-speech RMS** (silence padding is ignored). Foreground lines are floored and lifted above the local accompaniment with sidechain ducking so they cannot be crushed under the music; background speech stays softer but audible. A cinema blend pass matches spectral brightness to the original dialogue stem, adds light scene reverb, and fades segment edges so voices sit in the room instead of sounding like a dry studio paste. Integrated loudness is matched to the source clip.
+7. **Lip-sync** — MuseTalk by default on GPU. Models load **once** and every gated window is processed in a single batched inference YAML. Only Layer 1 windows with a clear near-frontal speaking face (`min_face_px=80`) are processed. Per-window MuseTalk failures fall back to the original frames (`gate: lipsync_failed`) without aborting the stage. Untouched gaps are stream-copied on keyframe boundaries; only lip-synced windows are re-encoded (`h264_nvenc` when available). Drive audio is the clean `dubbed_fg_vocals.wav` stem. FPS and line timestamps stay locked to the source, including 23.976 / 29.97.
 
 Outputs per episode: dubbed `.mp4`/`.mkv`, original + dubbed `.srt`, `sync_report.json`, `dubbed_fg_vocals.wav`, and `lipsync_report.json`.
 
@@ -74,6 +76,16 @@ autodub dub episode.mp4 --lipsync none --backend stub --tts stub --translator st
 # 12-episode season
 autodub batch ./season --out ./season_dubbed --sync-mode natural --translator nllb --lipsync musetalk --auto-stop-pod
 
+# Fast verification: densest 10-minute dialogue window
+autodub find-dense-window episode.mp4 --seconds 600
+autodub dub episode.mp4 --pick-dense-window 600 --lipsync none --translator nllb
+
+# Parallel chunks (shared voice bank, silence-snapped splits)
+autodub prepare-voice-bank episode.mp4 --output ./ep01_prepare
+autodub dub episode.mp4 --chunks --chunk-seconds 300 --workers 2 --output ./ep01_chunks
+autodub dub episode.mp4 --chunk 2/6 --output ./ep01_chunks   # one RunPod worker
+autodub merge-chunks ./ep01_chunks --stem episode
+
 # Web UI
 autodub serve --host 0.0.0.0 --port 7860
 ```
@@ -121,8 +133,9 @@ Tests cover rewrite-first sync, 3-layer gating and mix, loudness matching, stubb
 
 Each translated line carries `emotion` and `emotion_intensity`. Those fields, rewrite attempts, original vs rewritten text, raw duration, layer, and dB levels are written to `sync_report.json` and shown in the Web UI audit table.
 
-- **Chatterbox** maps `(emotion, intensity)` to per-line `exaggeration` and `cfg_weight`.
-- **IndexTTS2** (`--tts indextts2`) clones from the speaker reference and can take a target duration.
+- **Chatterbox** maps `(emotion, intensity)` to per-line `exaggeration` and `cfg_weight`. Excited, urgent, angry, and crying lines raise exaggeration and lower CFG so the read is not flat.
+- **IndexTTS2** (`--tts indextts2`) clones from the speaker reference, uses the line's original vocal as `emo_audio_prompt` by default, and can take a target duration.
+- Speaker references prefer expressive 6–12 s turns (dynamics + spectral flux), not the flattest loud clip.
 - **Edge-TTS** remains the CPU fallback.
 
 ## Notes on ASR vs conversational voice models

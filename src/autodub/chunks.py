@@ -1,0 +1,446 @@
+"""Chunked parallel dubbing: shared voice bank, silence-snapped splits, merge."""
+
+from __future__ import annotations
+
+import json
+import logging
+import shutil
+from concurrent.futures import ProcessPoolExecutor, as_completed
+from pathlib import Path
+
+import numpy as np
+
+from autodub.audio.ffmpeg import extract_audio, probe_duration, run_ffmpeg
+from autodub.audio.io import load_wav, save_wav, to_mono
+from autodub.config import Settings
+from autodub.pipeline import DubPipeline
+from autodub.stages.extract import run_extract
+from autodub.stages.speakers import run_speaker_refs
+from autodub.stages.transcribe import load_segments, run_transcribe
+
+logger = logging.getLogger(__name__)
+
+
+def plan_chunks(
+    duration: float,
+    *,
+    chunk_seconds: float = 300.0,
+    speech_spans: list[tuple[float, float]] | None = None,
+    min_silence_s: float = 0.35,
+) -> list[dict]:
+    """Split a timeline into chunks whose boundaries sit in non-speech gaps."""
+    duration = max(0.2, float(duration))
+    target = max(15.0, float(chunk_seconds))
+    if duration <= target * 1.15:
+        return [{"index": 0, "start": 0.0, "end": duration, "count": 1}]
+
+    gaps = _silence_gaps(duration, speech_spans or [], min_silence_s=min_silence_s)
+    cuts = [0.0]
+    cursor = target
+    while cursor < duration - target * 0.4:
+        snap = _nearest_gap_mid(cursor, gaps, search=min(45.0, target * 0.25))
+        if snap <= cuts[-1] + 8.0:
+            snap = cursor
+        cuts.append(snap)
+        cursor = snap + target
+    cuts.append(duration)
+    # Deduplicate near-identical cuts.
+    cleaned = [cuts[0]]
+    for cut in cuts[1:]:
+        if cut - cleaned[-1] >= 8.0 or cut >= duration - 1e-3:
+            cleaned.append(cut)
+    if cleaned[-1] < duration:
+        cleaned.append(duration)
+    chunks = []
+    count = len(cleaned) - 1
+    for i in range(count):
+        chunks.append({"index": i, "start": cleaned[i], "end": cleaned[i + 1], "count": count})
+    return chunks
+
+
+def prepare_shared_voice_bank(
+    video: Path,
+    work_dir: Path,
+    settings: Settings,
+    *,
+    voice_bank_dir: Path | None = None,
+) -> dict:
+    """Run extract + transcribe + speaker refs once so every chunk clones the same voices."""
+    video = Path(video).resolve()
+    work_dir = Path(work_dir)
+    work_dir.mkdir(parents=True, exist_ok=True)
+    bank = Path(voice_bank_dir) if voice_bank_dir else work_dir / "voice_bank"
+    bank.mkdir(parents=True, exist_ok=True)
+    extract = run_extract(video, work_dir, settings)
+    segments = run_transcribe(work_dir, settings, settings.source_lang, video=video)
+    refs = run_speaker_refs(work_dir, settings, bank)
+    payload = {
+        "video": str(video),
+        "duration": float(extract.get("duration") or probe_duration(video)),
+        "voice_bank": str(bank),
+        "refs": refs,
+        "speakers": sorted({s.speaker for s in segments if s.is_dubbed}),
+        "segment_count": len(segments),
+        "work_dir": str(work_dir),
+    }
+    (work_dir / "voice_bank.json").write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    return payload
+
+
+def slice_media(video: Path, dst: Path, start: float, end: float) -> Path:
+    dst = Path(dst)
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    run_ffmpeg(
+        [
+            "-ss",
+            f"{start:.3f}",
+            "-i",
+            str(video),
+            "-t",
+            f"{max(0.2, end - start):.3f}",
+            "-c",
+            "copy",
+            "-avoid_negative_ts",
+            "make_zero",
+            str(dst),
+        ]
+    )
+    return dst
+
+
+def run_chunk(
+    video: Path,
+    output_dir: Path,
+    settings: Settings,
+    *,
+    start: float,
+    end: float,
+    index: int,
+    count: int,
+    voice_bank_dir: Path | None = None,
+    resume: bool = True,
+) -> dict:
+    output_dir = Path(output_dir)
+    chunk_dir = output_dir / f"chunk_{index:03d}"
+    chunk_dir.mkdir(parents=True, exist_ok=True)
+    sliced = chunk_dir / f"chunk_{index:03d}{Path(video).suffix or '.mp4'}"
+    if not sliced.exists():
+        slice_media(video, sliced, start, end)
+    pipeline = DubPipeline(settings)
+    outputs = pipeline.run(
+        sliced,
+        chunk_dir,
+        resume=resume,
+        voice_bank_dir=voice_bank_dir,
+    )
+    meta = {
+        "index": index,
+        "count": count,
+        "start": start,
+        "end": end,
+        "video": str(sliced),
+        "outputs": outputs,
+        "output_dir": str(chunk_dir),
+    }
+    (chunk_dir / "chunk_meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    return meta
+
+
+def run_chunked_episode(
+    video: Path,
+    output_dir: Path,
+    settings: Settings,
+    *,
+    chunk_seconds: float = 300.0,
+    workers: int = 1,
+    resume: bool = True,
+    chunk_spec: str | None = None,
+) -> dict:
+    """Prepare a shared voice bank, dub chunks, then merge unless a single chunk was requested."""
+    video = Path(video).resolve()
+    output_dir = Path(output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    prep_dir = output_dir / "_prepare"
+    bank = output_dir / "voice_bank"
+    prepared = prepare_shared_voice_bank(video, prep_dir, settings, voice_bank_dir=bank)
+    duration = float(prepared["duration"])
+    spans = _speech_spans_from_prepare(prep_dir)
+    chunks = plan_chunks(duration, chunk_seconds=chunk_seconds, speech_spans=spans)
+    (output_dir / "chunks.json").write_text(json.dumps(chunks, indent=2), encoding="utf-8")
+
+    selected = chunks
+    if chunk_spec:
+        index, count = parse_chunk_spec(chunk_spec)
+        if count != len(chunks):
+            logger.warning("Chunk spec count %s != planned %s; using planned layout", count, len(chunks))
+        selected = [c for c in chunks if c["index"] == index]
+        if not selected:
+            raise ValueError(f"chunk index {index} is outside 0..{len(chunks) - 1}")
+
+    results = []
+    if workers > 1 and len(selected) > 1 and settings.backend == "stub":
+        with ProcessPoolExecutor(max_workers=workers) as pool:
+            futs = [
+                pool.submit(
+                    _chunk_worker,
+                    str(video),
+                    str(output_dir),
+                    settings.model_dump(),
+                    chunk,
+                    str(bank),
+                    resume,
+                )
+                for chunk in selected
+            ]
+            for fut in as_completed(futs):
+                results.append(fut.result())
+        results.sort(key=lambda item: item["index"])
+    else:
+        for chunk in selected:
+            results.append(
+                run_chunk(
+                    video,
+                    output_dir,
+                    settings,
+                    start=chunk["start"],
+                    end=chunk["end"],
+                    index=chunk["index"],
+                    count=chunk["count"],
+                    voice_bank_dir=bank,
+                    resume=resume,
+                )
+            )
+
+    summary = {"prepared": prepared, "chunks": results, "planned": chunks}
+    if chunk_spec:
+        summary["partial"] = True
+        (output_dir / "chunk_summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+        return summary
+    merged = merge_chunks(output_dir, video.stem, duration=duration)
+    summary["merged"] = merged
+    (output_dir / "chunk_summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+    return summary
+
+
+def merge_chunks(chunk_root: Path, stem: str, *, duration: float | None = None) -> dict[str, str]:
+    """Concatenate chunk videos, wavs, and SRTs with short audio crossfades."""
+    chunk_root = Path(chunk_root)
+    metas = []
+    for meta_path in sorted(chunk_root.glob("chunk_*/chunk_meta.json")):
+        metas.append(json.loads(meta_path.read_text(encoding="utf-8")))
+    if not metas:
+        raise FileNotFoundError(f"No chunk_meta.json files under {chunk_root}")
+    metas.sort(key=lambda m: int(m["index"]))
+
+    videos = []
+    wavs = []
+    srt_parts = []
+    for meta in metas:
+        out = meta.get("outputs") or {}
+        video = Path(out.get("video") or "")
+        wav = Path(out.get("mixed_wav") or "")
+        srt = Path(out.get("dubbed_srt") or "")
+        if video.is_file():
+            videos.append(video)
+        if wav.is_file():
+            wavs.append((float(meta["start"]), wav))
+        if srt.is_file():
+            srt_parts.append((float(meta["start"]), srt))
+
+    merged_video = chunk_root / f"{stem}.dubbed.mp4"
+    merged_wav = chunk_root / f"{stem}.dubbed.wav"
+    merged_srt = chunk_root / f"{stem}.dubbed.srt"
+    if videos:
+        listing = chunk_root / "merge_concat.txt"
+        listing.write_text("".join(f"file '{p.resolve()}'\n" for p in videos), encoding="utf-8")
+        try:
+            run_ffmpeg(["-f", "concat", "-safe", "0", "-i", str(listing), "-c", "copy", str(merged_video)])
+        except Exception:
+            run_ffmpeg(
+                [
+                    "-f",
+                    "concat",
+                    "-safe",
+                    "0",
+                    "-i",
+                    str(listing),
+                    "-c:v",
+                    "libx264",
+                    "-preset",
+                    "veryfast",
+                    "-c:a",
+                    "aac",
+                    str(merged_video),
+                ]
+            )
+    if wavs:
+        _merge_wavs_crossfade(wavs, merged_wav, duration=duration)
+    if srt_parts:
+        _merge_srts(srt_parts, merged_srt)
+    outputs = {
+        "video": str(merged_video) if merged_video.exists() else "",
+        "mixed_wav": str(merged_wav) if merged_wav.exists() else "",
+        "dubbed_srt": str(merged_srt) if merged_srt.exists() else "",
+    }
+    (chunk_root / "merge.json").write_text(json.dumps(outputs, indent=2), encoding="utf-8")
+    return outputs
+
+
+def parse_chunk_spec(spec: str) -> tuple[int, int]:
+    text = (spec or "").strip()
+    if "/" not in text:
+        raise ValueError("chunk spec must look like i/N, e.g. 2/6")
+    left, right = text.split("/", 1)
+    index = int(left)
+    count = int(right)
+    # Accept both 0-based and 1-based; CLI documents 1-based i/N.
+    if index >= 1:
+        index -= 1
+    if index < 0 or count <= 0 or index >= count:
+        raise ValueError(f"invalid chunk spec {spec}")
+    return index, count
+
+
+def _chunk_worker(video: str, output_dir: str, settings_data: dict, chunk: dict, bank: str, resume: bool) -> dict:
+    settings = Settings(**{k: v for k, v in settings_data.items() if k in Settings.model_fields})
+    return run_chunk(
+        Path(video),
+        Path(output_dir),
+        settings,
+        start=float(chunk["start"]),
+        end=float(chunk["end"]),
+        index=int(chunk["index"]),
+        count=int(chunk["count"]),
+        voice_bank_dir=Path(bank),
+        resume=resume,
+    )
+
+
+def _speech_spans_from_prepare(prep_dir: Path) -> list[tuple[float, float]]:
+    try:
+        segments = load_segments(prep_dir)
+    except Exception:
+        return []
+    return [(s.start, s.end) for s in segments if s.is_dubbed]
+
+
+def _silence_gaps(
+    duration: float,
+    spans: list[tuple[float, float]],
+    *,
+    min_silence_s: float,
+) -> list[tuple[float, float]]:
+    if not spans:
+        return [(0.0, duration)]
+    ordered = sorted((max(0.0, a), min(duration, b)) for a, b in spans if b > a)
+    gaps: list[tuple[float, float]] = []
+    cursor = 0.0
+    for start, end in ordered:
+        if start - cursor >= min_silence_s:
+            gaps.append((cursor, start))
+        cursor = max(cursor, end)
+    if duration - cursor >= min_silence_s:
+        gaps.append((cursor, duration))
+    return gaps
+
+
+def _nearest_gap_mid(target: float, gaps: list[tuple[float, float]], *, search: float) -> float:
+    best = target
+    best_dist = 1e9
+    for a, b in gaps:
+        mid = (a + b) / 2.0
+        if mid < a + 0.05 or mid > b - 0.05:
+            continue
+        dist = abs(mid - target)
+        if dist <= search and dist < best_dist:
+            best = mid
+            best_dist = dist
+    return best
+
+
+def _merge_wavs_crossfade(
+    parts: list[tuple[float, Path]],
+    dst: Path,
+    *,
+    duration: float | None,
+    fade_ms: int = 25,
+) -> Path:
+    loaded = []
+    sr = 44100
+    total = 1
+    for start, path in parts:
+        audio, sr = load_wav(path)
+        offset = max(0, int(round(start * sr)))
+        loaded.append((offset, audio))
+        total = max(total, offset + audio.shape[0])
+    if duration:
+        total = max(total, int(round(duration * sr)))
+    mix = np.zeros((total, 2), dtype=np.float32)
+    fade = max(1, int(sr * fade_ms / 1000.0))
+    for offset, audio in loaded:
+        if audio.ndim == 1:
+            audio = np.stack([audio, audio], axis=1)
+        end = min(total, offset + audio.shape[0])
+        sl = audio[: end - offset].copy()
+        n = sl.shape[0]
+        ramp = min(fade, n // 4 or 1)
+        env = np.ones(n, dtype=np.float32)
+        env[:ramp] = np.linspace(0.0, 1.0, ramp, dtype=np.float32)
+        env[-ramp:] = np.linspace(1.0, 0.0, ramp, dtype=np.float32)
+        mix[offset:end] += sl * env[:, None]
+    peak = float(np.max(np.abs(mix))) if mix.size else 0.0
+    if peak > 0.99:
+        mix *= 0.99 / peak
+    save_wav(dst, mix, sr)
+    return dst
+
+
+def _merge_srts(parts: list[tuple[float, Path]], dst: Path) -> Path:
+    cues: list[tuple[float, float, str]] = []
+    for offset, path in parts:
+        cues.extend(_read_srt(path, offset=offset))
+    cues.sort(key=lambda c: c[0])
+    lines: list[str] = []
+    for i, (start, end, text) in enumerate(cues, start=1):
+        lines.append(str(i))
+        lines.append(f"{_ts(start)} --> {_ts(end)}")
+        lines.append(text)
+        lines.append("")
+    dst.write_text("\n".join(lines), encoding="utf-8")
+    return dst
+
+
+def _read_srt(path: Path, *, offset: float) -> list[tuple[float, float, str]]:
+    raw = path.read_text(encoding="utf-8", errors="replace").replace("\r\n", "\n")
+    blocks = [b for b in raw.split("\n\n") if b.strip()]
+    cues = []
+    for block in blocks:
+        lines = [ln for ln in block.split("\n") if ln.strip() != ""]
+        if len(lines) < 2:
+            continue
+        if "-->" not in lines[0] and len(lines) >= 2 and "-->" in lines[1]:
+            lines = lines[1:]
+        if "-->" not in lines[0]:
+            continue
+        start_s, end_s = [p.strip() for p in lines[0].split("-->")]
+        text = " ".join(lines[1:]).strip()
+        cues.append((_parse_ts(start_s) + offset, _parse_ts(end_s) + offset, text))
+    return cues
+
+
+def _parse_ts(value: str) -> float:
+    text = value.strip().replace(",", ".")
+    parts = text.split(":")
+    if len(parts) == 3:
+        return int(parts[0]) * 3600 + int(parts[1]) * 60 + float(parts[2])
+    if len(parts) == 2:
+        return int(parts[0]) * 60 + float(parts[1])
+    return float(text)
+
+
+def _ts(seconds: float) -> str:
+    ms = int(round(max(0.0, seconds) * 1000))
+    h, rem = divmod(ms, 3_600_000)
+    m, rem = divmod(rem, 60_000)
+    s, milli = divmod(rem, 1000)
+    return f"{h:02d}:{m:02d}:{s:02d},{milli:03d}"

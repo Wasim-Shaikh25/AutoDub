@@ -122,6 +122,8 @@ class JobStore:
                     "loudness_mode",
                     "use_subtitles",
                     "subtitle_path",
+                    "subtitle_first",
+                    "cinema_blend",
                 )
                 if k in cfg and cfg[k] is not None
             }
@@ -132,10 +134,12 @@ class JobStore:
 
         try:
             pipeline = DubPipeline(settings, progress=on_progress)
+            dense = float(cfg.get("pick_dense_window") or 0.0)
             outputs = pipeline.run(
                 Path(job.video_path),
                 Path(job.output_dir),
                 resume=bool(cfg.get("resume", True)),
+                pick_dense_window=dense if dense > 0 else None,
             )
             self._update(
                 job_id,

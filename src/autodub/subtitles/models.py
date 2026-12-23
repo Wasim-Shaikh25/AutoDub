@@ -51,6 +51,7 @@ class SubtitleDiscovery:
     source: str = "none"
     stream_index: int | None = None
     cues: list[SubtitleCue] = field(default_factory=list)
+    language_check: dict[str, Any] = field(default_factory=dict)
 
     @property
     def usable(self) -> bool:
@@ -72,4 +73,5 @@ class SubtitleDiscovery:
             "source": self.source,
             "stream_index": self.stream_index,
             "cue_count": len(self.cues),
+            "language_check": dict(self.language_check or {}),
         }

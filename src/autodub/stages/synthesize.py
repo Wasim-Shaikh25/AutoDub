@@ -7,11 +7,13 @@ import logging
 import shutil
 from pathlib import Path
 
+from autodub.asr.hallucination import looks_like_source_language
 from autodub.audio.ffmpeg import probe_duration
-from autodub.audio.intensity import match_intensity
-from autodub.audio.io import duration_seconds, load_wav
+from autodub.audio.intensity import dialogue_target_db, match_intensity
+from autodub.audio.io import duration_seconds, load_wav, to_mono
 from autodub.audio.stretch import time_stretch_to_duration
 from autodub.config import Settings
+from autodub.emotion import blend_emotion_intensity, intensity_from_waveform
 from autodub.models import DialogueSegment
 from autodub.stages.speakers import line_emotion_ref, load_refs
 from autodub.stages.translate import load_translated
@@ -76,8 +78,14 @@ def run_synthesize(
     raw_durations: dict[str, float] = {}
     try:
         for seg in segments:
-            text = seg.translated or seg.text
+            text = (seg.translated or "").strip()
+            if not text or looks_like_source_language(text, settings.source_lang, settings.target_lang):
+                text = (seg.translated or seg.text or "").strip()
+                if looks_like_source_language(text, settings.source_lang, settings.target_lang):
+                    logger.warning("Skipping untranslated source-language line %s: %s", seg.id, text)
+                    continue
             originals[seg.id] = text
+            _boost_emotion_from_line(work_dir, seg)
             if not seg.original_translated:
                 seg.original_translated = text
             budget = target_word_budget(seg.duration, settings.words_per_second)
@@ -186,11 +194,18 @@ def run_synthesize(
         stretched = fit_dir / f"{decision.segment_id}_stretch.wav"
         fit_path = fit_dir / f"{decision.segment_id}.wav"
         time_stretch_to_duration(raw_path, stretched, decision.target_duration)
+        target_db = dialogue_target_db(
+            seg.layer,
+            seg.original_db if seg.original_db else (seg.target_db or -22.0),
+            fg_floor_db=settings.fg_intelligibility_floor_db,
+            bg_floor_db=settings.bg_intelligibility_floor_db,
+            fg_smr_db=settings.fg_smr_db,
+            bg_smr_db=settings.bg_smr_db,
+        )
         _rms, matched_db = match_intensity(
             stretched,
             fit_path,
-            target_rms=seg.rms if seg.rms > 0 else None,
-            target_db=seg.target_db if seg.rms <= 0 else None,
+            target_db=target_db,
         )
         decision.target_db = matched_db
         fitted.append(
@@ -274,7 +289,8 @@ def _speak(
     target_duration: float,
 ) -> None:
     ref = _speaker_ref(work_dir, refs, seg)
-    emotion_ref = line_emotion_ref(work_dir, seg.id) if settings.use_line_emotion_ref else None
+    use_emo_ref = settings.use_line_emotion_ref or settings.tts == "indextts2"
+    emotion_ref = line_emotion_ref(work_dir, seg.id) if use_emo_ref else None
     tts.synthesize(
         text,
         raw_path,
@@ -287,6 +303,18 @@ def _speak(
         emotion_ref=emotion_ref,
         target_duration=target_duration,
     )
+
+
+def _boost_emotion_from_line(work_dir: Path, seg: DialogueSegment) -> None:
+    ref = line_emotion_ref(work_dir, seg.id)
+    if not ref:
+        return
+    try:
+        audio, sr = load_wav(ref)
+        audio_intensity = intensity_from_waveform(to_mono(audio), sr)
+        seg.emotion_intensity = blend_emotion_intensity(seg.emotion_intensity, audio_intensity)
+    except Exception:
+        return
 
 
 def _speaker_ref(work_dir: Path, refs: dict[str, str], seg: DialogueSegment) -> Path | None:

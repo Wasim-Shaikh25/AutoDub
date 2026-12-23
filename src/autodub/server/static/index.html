@@ -142,8 +142,19 @@
           Auto-detect sidecar or embedded soft subtitles
         </label>
         <label class="check">
-          <input name="use_line_emotion_ref" type="checkbox" value="true" />
+          <input name="use_line_emotion_ref" type="checkbox" value="true" checked />
           Use each line's original vocal as emotion / prosody reference
+        </label>
+        <label class="check">
+          <input name="subtitle_first" type="checkbox" value="true" checked />
+          Subtitle-first: anchor dialogue to clean embedded/sidecar target subtitles
+        </label>
+        <label class="check">
+          <input name="cinema_blend" type="checkbox" value="true" checked />
+          Cinema blend: match dubbed voices to the original scene acoustics
+        </label>
+        <label>Quick test window (seconds, 0 = full episode)
+          <input name="pick_dense_window" type="number" value="0" min="0" max="3600" />
         </label>
         <button class="primary" type="submit">Start dubbing</button>
       </form>
