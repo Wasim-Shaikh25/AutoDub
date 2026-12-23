@@ -13,6 +13,12 @@ import os
 from dataclasses import dataclass, field
 from typing import Iterable, Sequence
 
+from autodub.vram import (
+    CHATTERBOX_TURBO_HEADROOM_GB,
+    CHATTERBOX_TURBO_MAX_WORKERS,
+    CHATTERBOX_TURBO_VRAM_PER_WORKER_GB,
+)
+
 logger = logging.getLogger(__name__)
 
 # Live A40 telemetry: Chatterbox workers used 3,734–3,854 MiB (~3.8 GiB).
@@ -172,8 +178,15 @@ def workers_for_vram(
 
 
 def tts_budget_for_backend(backend: str) -> tuple[float, float, int]:
-    if backend == "indextts2":
+    name = (backend or "chatterbox").strip().lower().replace("_", "-")
+    if name == "indextts2":
         return INDEXTTS_VRAM_PER_WORKER_GB, INDEXTTS_HEADROOM_GB, INDEXTTS_MAX_WORKERS
+    if name in {"chatterbox-turbo", "chatterboxturbo", "turbo"}:
+        return (
+            CHATTERBOX_TURBO_VRAM_PER_WORKER_GB,
+            CHATTERBOX_TURBO_HEADROOM_GB,
+            CHATTERBOX_TURBO_MAX_WORKERS,
+        )
     return TTS_VRAM_PER_WORKER_GB, TTS_HEADROOM_GB, TTS_MAX_WORKERS
 
 

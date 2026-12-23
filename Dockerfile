@@ -29,22 +29,37 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
-COPY pyproject.toml README.md ./
+COPY pyproject.toml README.md constraints-docker.txt ./
 COPY src ./src
 COPY scripts ./scripts
 
 # ---- main auto-dub environment (keeps the base image's CUDA torch) ----------
+# chatterbox-tts>=0.1.6 ships ChatterboxTurboTTS, but its published pins would
+# replace torch/numpy/transformers. Install the GPU extra under constraints,
+# then add Turbo and its runtime extras without touching the CUDA wheels.
 RUN python -m pip install --upgrade pip "setuptools<81" wheel \
     && python -m pip install "av<17" \
-    && python -m pip install ".[gpu]" \
-    && python -m pip install "bitsandbytes>=0.43" "accelerate>=0.30" \
+    && python -m pip install . -c constraints-docker.txt \
+    && python -m pip install \
+        "torchaudio>=2.4,<2.5" \
+        "demucs>=4.0" \
+        "faster-whisper>=1.0,<1.3" \
+        "transformers>=4.41,<5" \
+        "sentencepiece>=0.2" \
+        "accelerate>=0.30" \
+        "bitsandbytes>=0.43" \
+        "opencv-python-headless>=4.8" \
+        -c constraints-docker.txt \
+    && python -m pip install "chatterbox-tts>=0.1.6" --no-deps \
+    && python -m pip install "librosa==0.11.0" s3tokenizer "resemble-perth>=1.0.0" "conformer==0.3.2" "safetensors>=0.5.3" pyloudnorm omegaconf \
     && python -m pip install "av<17" pyrubberband pyloudnorm gradio gdown huggingface_hub soundfile \
-    && (python -m pip install ".[whisperx]" || echo "whisperx optional install skipped") \
+    && (python -m pip install ".[whisperx]" -c constraints-docker.txt || echo "whisperx optional install skipped") \
     && python -m pip install "av<17" \
+    && python -m pip install "numpy>=1.26,<2.1" "transformers>=4.41,<5" -c constraints-docker.txt \
     && (python -c "import pkg_resources" || python -m pip install "setuptools<81") \
     && chmod +x /app/scripts/*.sh
 
-RUN python3 -c "import autodub, faster_whisper, demucs, chatterbox, av; print('MAIN OK')"
+RUN python3 -c "import autodub, faster_whisper, demucs, chatterbox, av, torch, numpy, transformers; from chatterbox.tts_turbo import ChatterboxTurboTTS; print('MAIN OK', torch.__version__, numpy.__version__, transformers.__version__)"
 
 # ---- MuseTalk (isolated py3.10 venv, prebuilt OpenMMLab wheels) --------------
 RUN python -m pip install uv \

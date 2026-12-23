@@ -1,0 +1,6 @@
+# Keep the RunPod base image CUDA stack. chatterbox-tts metadata pins torch==2.6
+# and a narrow transformers/numpy range that would otherwise replace those wheels.
+torch>=2.4.0,<2.5.0
+torchaudio>=2.4.0,<2.5.0
+numpy>=1.26.0,<2.1.0
+transformers>=4.41.0,<5.0.0

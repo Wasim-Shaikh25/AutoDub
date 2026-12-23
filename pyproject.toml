@@ -36,7 +36,7 @@ gpu = [
   "sentencepiece>=0.2",
   "accelerate>=0.30",
   "bitsandbytes>=0.43",
-  "chatterbox-tts>=0.1",
+  "chatterbox-tts>=0.1.6",
   "opencv-python-headless>=4.8",
 ]
 whisperx = [

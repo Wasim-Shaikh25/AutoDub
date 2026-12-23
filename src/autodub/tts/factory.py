@@ -29,6 +29,22 @@ def build_tts(settings: Settings) -> TTSBackend:
             sample_rate=settings.sample_rate,
             use_fp16=settings.indextts_fp16,
         )
+    if settings.tts == "chatterbox-turbo":
+        try:
+            from autodub.tts.chatterbox_turbo import ChatterboxTurboTTSBackend
+
+            backend = ChatterboxTurboTTSBackend(
+                device=resolve_device(settings.device),
+                sample_rate=settings.sample_rate,
+                exaggeration=settings.chatterbox_exaggeration,
+                cfg_weight=settings.chatterbox_cfg,
+            )
+            return backend
+        except Exception as exc:
+            logger.warning(
+                "Chatterbox-Turbo unavailable (%s); falling back to standard ChatterboxTTS",
+                exc,
+            )
     try:
         from autodub.tts.chatterbox import ChatterboxTTSBackend
 
