@@ -1,8 +1,87 @@
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+
+_DOCKERFILE_INSTRUCTIONS = {
+    "FROM",
+    "RUN",
+    "CMD",
+    "LABEL",
+    "MAINTAINER",
+    "EXPOSE",
+    "ENV",
+    "ADD",
+    "COPY",
+    "ENTRYPOINT",
+    "VOLUME",
+    "USER",
+    "WORKDIR",
+    "ARG",
+    "ONBUILD",
+    "STOPSIGNAL",
+    "HEALTHCHECK",
+    "SHELL",
+}
+_HEREDOC_START = re.compile(r"<<-?\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1")
+_SHELL_AFTER_HEREDOC = re.compile(r"^(&&|\|\||\||;)")
+
+
+def dockerfile_heredoc_parse_errors(text: str) -> list[str]:
+    """Return Dockerfile parse bugs caused by content after a heredoc terminator."""
+    lines = text.splitlines()
+    errors: list[str] = []
+    index = 0
+    while index < len(lines):
+        raw = lines[index]
+        stripped = raw.strip()
+        if not stripped or stripped.startswith("#"):
+            index += 1
+            continue
+        match = _HEREDOC_START.search(raw)
+        if match is None:
+            index += 1
+            continue
+        delimiter = match.group(2)
+        opener = stripped.split(None, 1)[0].upper()
+        if opener != "RUN":
+            errors.append(
+                f"line {index + 1}: heredoc {delimiter} must start in its own RUN instruction"
+            )
+        elif "&&" in raw.split("<<", 1)[0] or raw.rstrip().endswith("\\"):
+            errors.append(
+                f"line {index + 1}: heredoc {delimiter} must be the only command in its RUN"
+            )
+        index += 1
+        terminated = False
+        while index < len(lines):
+            if lines[index] == delimiter or lines[index].strip() == delimiter:
+                terminated = True
+                index += 1
+                next_index = index
+                while next_index < len(lines) and (
+                    not lines[next_index].strip() or lines[next_index].lstrip().startswith("#")
+                ):
+                    next_index += 1
+                if next_index < len(lines):
+                    nxt = lines[next_index].lstrip()
+                    if _SHELL_AFTER_HEREDOC.match(nxt):
+                        errors.append(
+                            f"line {next_index + 1}: {nxt.split(None, 1)[0]} follows heredoc terminator {delimiter}"
+                        )
+                    else:
+                        instruction = nxt.split(None, 1)[0].upper()
+                        if instruction not in _DOCKERFILE_INSTRUCTIONS:
+                            errors.append(
+                                f"line {next_index + 1}: expected a Dockerfile instruction after heredoc {delimiter}, got {nxt!r}"
+                            )
+                break
+            index += 1
+        if not terminated:
+            errors.append(f"unterminated heredoc {delimiter}")
+    return errors
 
 
 def test_dockerfile_installs_deps_before_copying_source():
@@ -54,15 +133,45 @@ def test_pyproject_pins_compatible_gpu_stack():
     assert "ctranslate2==4.4.0" not in text
 
 
+def test_dockerfile_heredocs_parse_as_separate_run_instructions():
+    text = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+    errors = dockerfile_heredoc_parse_errors(text)
+    assert errors == []
+    assert "python - <<'PY'" in text
+    assert "\nPY\n    &&" not in text
+    assert "\nPY\n&&" not in text
+
+
+def test_dockerfile_heredoc_parser_rejects_continuation_after_terminator():
+    broken = "\n".join(
+        [
+            "FROM scratch",
+            "RUN python - <<'PY'",
+            "print('one')",
+            "PY",
+            "    && python - <<'PY'",
+            "print('two')",
+            "PY",
+        ]
+    )
+    errors = dockerfile_heredoc_parse_errors(broken)
+    assert errors
+    assert any("&& follows heredoc terminator PY" in error for error in errors)
+
+
 def test_ci_runs_pytest_before_publish_and_on_pull_request():
     text = (ROOT / ".github/workflows/docker-publish.yml").read_text(encoding="utf-8")
     assert "pull_request:" in text
     assert "pytest" in text
     assert "tests/test_asr_cuda_runtime.py" in text
     assert "needs: test" in text
+    assert "Validate Dockerfile syntax" in text
+    assert "docker buildx build --check" in text
+    assert "test_dockerfile_heredocs_parse_as_separate_run_instructions" in text
     test_pos = text.index("pytest")
+    check_pos = text.index("Validate Dockerfile syntax")
     push_pos = text.index("Build and push")
-    assert test_pos < push_pos
+    assert test_pos < check_pos < push_pos
 
 
 def test_runpod_defaults_lipsync_off_and_requires_successful_cache():
