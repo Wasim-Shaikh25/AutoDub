@@ -542,7 +542,31 @@ def _resynthesize_failed_qa_segments(
                 )
                 if tmp.exists() and tmp.stat().st_size > 0:
                     tmp.replace(dest)
-                    _splice_repaired_clip(fg, mixed, dest, float(fitted_item.get("start") or 0.0), sr)
+                    processed = _prepare_repaired_take(
+                        dest,
+                        work_dir,
+                        settings,
+                        fitted_item,
+                        original,
+                        sr,
+                    )
+                    next_start = _next_line_start(fitted_by_id, seg_id, float(fitted_item.get("start") or 0.0))
+                    splice_info = _splice_repaired_clip(
+                        fg,
+                        mixed,
+                        processed,
+                        float(fitted_item.get("start") or 0.0),
+                        sr,
+                        original_end=float(
+                            fitted_item.get("start") or 0.0
+                        )
+                        + float(fitted_item.get("duration") or ((original.duration if original else 0.4) or 0.4)),
+                        next_start=next_start,
+                    )
+                    if splice_info.get("rejected_overlap"):
+                        row["repair"] = "rejected_overlap"
+                        logger.warning("QA repair for %s rejected: would overlap the next line", seg_id)
+                        continue
                     row["repaired"] = True
                     row["repair"] = "resynth"
                     repairs.append(
@@ -573,27 +597,106 @@ def _resynthesize_failed_qa_segments(
     return repairs
 
 
+def _next_line_start(fitted_by_id: dict, seg_id: str, start: float) -> float | None:
+    later = []
+    for other_id, item in fitted_by_id.items():
+        if str(other_id) == str(seg_id):
+            continue
+        other_start = float(item.get("start") or 0.0)
+        if other_start > start + 1e-4:
+            later.append(other_start)
+    return min(later) if later else None
+
+
+def _prepare_repaired_take(
+    dest: Path,
+    work_dir: Path,
+    settings: Settings,
+    fitted_item: dict,
+    original,
+    sr: int,
+) -> Path:
+    """Run a repaired take through trim, level-match, pitch, and cinema blend."""
+    from autodub.audio.cinema import blend_clip_for_cinema
+    from autodub.audio.intensity import match_intensity
+    from autodub.audio.pitch import apply_dialogue_pitch
+    from autodub.audio.trim import trim_tts_wav
+
+    work = dest.parent / "_qa_repair_proc"
+    work.mkdir(parents=True, exist_ok=True)
+    trimmed = work / f"{dest.stem}_trim.wav"
+    leveled = work / f"{dest.stem}_level.wav"
+    pitched = work / f"{dest.stem}_pitch.wav"
+    blended = work / f"{dest.stem}_cinema.wav"
+    try:
+        trim_tts_wav(dest, trimmed, fade_ms=settings.tts_silence_fade_ms)
+    except Exception:
+        trimmed = dest
+    target_db = float(fitted_item.get("target_db") or fitted_item.get("original_db") or -22.0)
+    try:
+        match_intensity(trimmed, leveled, target_db=target_db)
+    except Exception:
+        leveled = trimmed
+    try:
+        apply_dialogue_pitch(
+            leveled,
+            pitched,
+            global_semitones=float(getattr(settings, "dialogue_pitch_semitones", 0.8) or 0.0),
+            original_f0_hz=float(getattr(original, "median_f0_hz", 0.0) or 0.0) if original is not None else 0.0,
+            gender=str(getattr(original, "gender", "") or fitted_item.get("gender") or ""),
+        )
+    except Exception:
+        pitched = leveled
+    if settings.cinema_blend:
+        vocals = work_dir / "stage1" / "vocals.wav"
+        try:
+            blend_clip_for_cinema(
+                pitched,
+                blended,
+                reference_wav=vocals if vocals.exists() else None,
+                start=float(fitted_item.get("start") or 0.0),
+                layer=str(fitted_item.get("layer") or "foreground"),
+                sample_rate=sr,
+                fade_ms=settings.cinema_fade_ms,
+            )
+            return blended
+        except Exception:
+            return pitched
+    return pitched
+
+
 def _splice_repaired_clip(
     fg: np.ndarray,
     mixed: np.ndarray,
     clip_path: Path,
     start: float,
     sr: int,
-) -> None:
+    *,
+    original_end: float | None = None,
+    next_start: float | None = None,
+) -> dict:
+    from autodub.audio.splice import splice_repaired_clip
+
     clip, clip_sr = load_wav(clip_path)
     clip = to_stereo(clip)
     if clip_sr != sr and clip_sr > 0:
-        # Keep repair local; Stage 6 stems are already at the mix sample rate.
-        pass
-    offset = max(0, int(round(float(start) * sr)))
-    end = min(fg.shape[0], offset + clip.shape[0], mixed.shape[0])
-    if end <= offset:
-        return
-    piece = clip[: end - offset]
-    # Replace the dubbed vocal region and nudge the mix by the same delta.
-    previous = fg[offset:end].copy()
-    fg[offset:end] = piece
-    mixed[offset:end] = mixed[offset:end] - previous + piece
+        duration = clip.shape[0] / float(clip_sr)
+        target_n = max(1, int(round(duration * sr)))
+        idx = np.linspace(0.0, clip.shape[0] - 1, target_n)
+        left = np.interp(idx, np.arange(clip.shape[0]), clip[:, 0])
+        right = np.interp(idx, np.arange(clip.shape[0]), clip[:, 1])
+        clip = np.stack([left, right], axis=1).astype(np.float32)
+    old_end = float(original_end) if original_end is not None else float(start) + (clip.shape[0] / float(sr))
+    return splice_repaired_clip(
+        fg,
+        mixed,
+        clip,
+        start=start,
+        original_end=old_end,
+        sr=sr,
+        next_start=next_start,
+        room_source=mixed,
+    )
 
 
 def repair_translations_before_tts(

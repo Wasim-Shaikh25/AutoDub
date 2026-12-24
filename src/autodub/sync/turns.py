@@ -13,8 +13,8 @@ from dataclasses import dataclass, field
 from autodub.models import DialogueSegment
 
 TERMINAL_PUNCT_RE = re.compile(r"""[.!?…]["')\]]*$""")
-MAX_TURN_GAP_S = 0.72
-SAME_SPEAKER_TURN_GAP_S = 0.58
+MAX_TURN_GAP_S = 1.00
+SAME_SPEAKER_TURN_GAP_S = 1.00
 DRAMATIC_SILENCE_S = 1.20
 MAX_TURN_DURATION_S = 14.0
 MAX_TURN_WORDS = 42
@@ -113,21 +113,21 @@ def is_continuation_cue(
     if not prev_text or not curr_text:
         return False
     same_speaker = (previous.speaker or "") == (current.speaker or "")
+    # Different speaker IDs never share a turn, even when diarization shattered
+    # a sentence. Cross-speaker merges (v8 seg_0009) mixed two voices into one TTS job.
+    if not same_speaker:
+        return False
     # Long dramatic silences stay split even for the same speaker.
     if gap > DRAMATIC_SILENCE_S:
         return False
-    if same_speaker and gap <= SAME_SPEAKER_TURN_GAP_S:
-        # Consecutive same-speaker cues with a short natural pause form one turn,
-        # including finished sentences that belong to the same spoken beat.
+    if gap <= SAME_SPEAKER_TURN_GAP_S:
+        # Consecutive same-speaker cues with a natural pause up to ~1.0 s form
+        # one river-like turn when the delivery is semantically continuous.
         return True
     if gap > float(max_gap_s):
         return False
     if not has_terminal_punctuation(prev_text):
-        # Mid-sentence splits keep going across shattered speaker IDs when the
-        # next cue is clearly a continuation.
-        if starts_as_continuation(curr_text):
-            return True
-        return False
+        return True
     # Short leftover fragments of a finished sentence still belong with the
     # same speaker when the pause is tiny ("in this country.").
     if (

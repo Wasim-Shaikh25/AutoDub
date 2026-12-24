@@ -122,7 +122,7 @@ This log records every major production issue found while dubbing Korean drama c
 - **Root cause:** A `RUN python - <<'PY'` heredoc was followed by more shell on the same instruction (`ldconfig`).
 - **Solution:** Split the heredoc and `ldconfig` into separate `RUN` lines. CI now parses Dockerfile heredocs and runs `docker buildx build --check` when available. See PR [#18](https://github.com/Wasim-Shaikh25/AutoDub/pull/18).
 
-## v8 — frame sync, emotion, Stage 6 QA, speed (this change)
+## v8 — frame sync, emotion, Stage 6 QA, speed
 
 ### 1.88 s global video/audio frame sync offset
 
@@ -156,6 +156,50 @@ This log records every major production issue found while dubbing Korean drama c
 - **Symptom:** Stage 6 QA raced 7 threads that each loaded `tiny.en`. tiny.en was unloaded after Stage 5 and loaded again after QA repair. A 61 s stall sat between Stage 5 end and Stage 6 blend. Stage 5 took 8 m 34 s; Stage 6 blend/loudness took 86 s.
 - **Root cause:** No lock around the whisper singleton. Pipeline `unload()` after Stage 5 dropped a model Stage 6 immediately needed. Cinema blend re-decoded every clip just to read duration. Loudness match ran ebur128 on the full video instead of `stage1/audio.wav`.
 - **Solution:** `threading.Lock()` around tiny.en load and transcribe. Keep tiny.en across Stage 5 and Stage 6; unload only after QA. Cinema blend uses fitted durations. Loudness matches the extracted WAV. Target: a 10-minute clip finishes in under 10 minutes on one RTX 4000 Ada or RTX 3090.
+
+## v8 deep triage and PR #20 solutions
+
+Forensic pass on the v8 RunPod preview of `The.K2.S01E01`, dense window `39:00–49:00`. PR [#20](https://github.com/Wasim-Shaikh25/AutoDub/pull/20) lands the six fixes below. Stretch stays inside the ±8% Rubber Band polish band. Timing misses are rewritten, never hard-stretched.
+
+### 1. QA repair splice left old tails, and pause insertion wrote digital-zero holes
+
+- **Symptom:** 12/18 repaired turns in v8 were shorter than the take they replaced. The old tail kept playing after a gap. Longer repairs overlapped the next line. Separately, 46/103 raw clips contained literal digital-zero (−240 dB) silences. 37/119 segment windows stretched across long silences or into neighbouring lines. `seg_0087` had a 14.6 s zero hole inside a 17.26 s window; `seg_0070` had a 4.58 s hole. Same-speaker turns still split at 0.58 s, while a few different speaker IDs were merged into one turn (`seg_0009`).
+- **Root cause:** `stages/qa.py::_splice_repaired_clip` wrote `fg[offset:end] = piece` without clearing the full original span, and spliced raw TTS with no trim, level-match, pitch, or cinema blend. `tts/beats.py::synthesize_with_pauses` inserted `np.zeros` for every detected pause, including multi-second non-speech gaps that `detect_internal_pauses` treated as dramatic beats. Turn merge allowed shattered speaker IDs to share a clip.
+- **Solution:** Clear the full original clip span, fill with room tone, and crossfade the repaired take. Run repairs through trim, level-match, formant-preserving pitch, and cinema blend. Reject a repair that would overlap the next line’s original start minus gap. Bound windows to acoustic speech, split internal non-speech gaps longer than 0.8–1.0 s, re-insert only genuine internal pauses capped at ~0.6 s, and fill those pauses with room tone. Same-speaker turns may merge across ~1.0 s when continuous. Different speaker IDs never share a turn.
+
+### 2. Between-line Korean leaks, music pumping, and crushed SFX
+
+- **Symptom:** Mix added raw `vocals.wav` back at about unity outside the 89 bleed windows, leaking **12.8 s of loud raw Korean** across 22 gaps. `suppress_vocal_bleed` carved **−23 to −30.5 dB out of 150–4000 Hz** across 66% of the runtime with 18 ms edges, so music pumped muffled → bright at every dialogue edge. Demucs already kept Korean bleed in the music stem near −38 dB. **97 of 101** sharp SFX hits that landed in the vocal stem fell inside bleed windows and were crushed by the 48 dB duck (median **−29.7 dB**).
+- **Root cause:** The three-layer mix treated the original vocal stem as an ambience bed and ducked it as speech. Bleed suppression used a deep mid-band hole instead of a vocal-aware gate.
+- **Solution:** One Demucs pass now writes `drums.wav`, `bass.wav`, `other.wav`, and `music.wav` (`bass + other`). The mix is four buses: Music (`bass + other`), Percussive/SFX (`drums` + non-speech vocal-stem transients), Dialogue (dubbed English), and room-tone ambience. Raw `vocals.wav` is never added back. Non-speech laughs, breaths, and sharp hits stay at unity on the SFX/ambience bus. Leftover Korean speech in gaps is gated. Silent holes get room tone from the quietest background. Bleed suppression is a gentle spectral gate, only inside speech windows and only on bins where the vocal stem dominates, with a floor near −12 dB. Music ducking is 3–6 dB RMS sidechain, 80–120 ms attack, 300–500 ms release, plus hold. Master bus uses equal-power clip fades, light glue compression, a −1 dBTP ceiling, and source loudness match with the −23 LUFS floor.
+
+### 3. Cascading timing drift from the foreground gap loop
+
+- **Symptom:** One long line pushed every later line. `seg_0073–0075` pushed `seg_0076` by **+1.87 s**. Background-speech lines went through the same placement loop and could shove foreground neighbours. PR #19 capped borrow at 250 ms before / 350 ms after, but left `min_start = decisions[i-1].placed_end + gap`.
+- **Root cause:** `_enforce_gaps_and_overlap` repaired gaps by shifting the current line later, so lateness accumulated.
+- **Solution:** Every foreground line stays on its own original acoustic onset, with at most the PR #19 borrow into genuine silence. Each foreground end is hard-capped at `next_foreground.original_start - min_gap`. Overruns are rewritten (section 4), never absorbed by pushing the next line. Background speech, music, and SFX stay locked to the original timeline and are excluded from the foreground neighbour list.
+
+### 4. Equal-length subtitle splits and single-shot duration fitting
+
+- **Symptom:** `_split_window` chopped multi-cue speech windows into equal parts and ignored cue timestamps. That affected **43 segments across 19 groups**, shifted English lines such as `seg_0002` and `seg_0110`, and left **20 English cues uncovered**, so their Korean leaked.
+- **Root cause:** Cue-to-vocal mapping grouped by best overlap, then sliced the vocal window into `len(cues)` equal pieces. Stage 5 rewrite produced one alternate take, then polish stretch.
+- **Solution:** Match English cues one-to-one in monotonic time order using cue timestamps and acoustic speech. When one speech window holds several cues, split at cue boundaries snapped to local energy minima. Cover every speech-backed cue. A lightweight source-vs-target timing guard catches shifted lines before TTS. When a take misses its acoustic window plus up to ~0.3 s trailing silence, generate **tight / standard / expanded** variants that keep meaning, tone, and names, without stock tails such as `"right now"` / `"over here"`. Local LLM (`--one-shot-llm` / `--llm-verify`) returns all three in one JSON prompt; otherwise a rule-based generator handles contractions, compression, and discourse markers. Variants are pre-ranked by speaker syllable rate; at most the top 2 are synthesized in the same TTS batch. Scoring penalizes overruns, then meaning and naturalness. Rubber Band polish stays within ±8%. CLI and Web UI expose `--dialogue-variants` / `--max-variant-synths`.
+
+### 5. Dialogue pitch sat slightly dark, and the child voice was far too deep
+
+- **Symptom:** Overall dubbed F0 was close to Korean (202.4 Hz vs 197.5 Hz). Male voices sat about 0.9 semitones low. The child voice was **−6.8 semitones** too deep (178.8 Hz vs 266.6 Hz).
+- **Root cause:** Stage 5 matched intensity and envelope, but never applied a global dialogue lift or per-speaker F0 correction.
+- **Solution:** `--dialogue-pitch-semitones` defaults to `+0.8` (`0.0` disables) on CLI and Web UI. The shift is formant-preserving Rubber Band (`rubberband -F -p`, or `pyrubberband`) on the Dialogue bus only. Per-speaker F0 matching toward the original median voiced F0 is clamped to ±2.0 semitones for adults, and up to +6/+7 semitones for detected child voices. Global offset and F0 correction share one Rubber Band pass.
+
+### 6. How to verify PR #20
+
+```bash
+pip install -e ".[dev]"
+pytest -q
+pytest -q tests/test_pr20_v8_fixes.py tests/test_packaging.py::test_dockerfile_heredocs_parse_as_separate_run_instructions
+```
+
+On a GPU pod, follow [RUNPOD_GUIDE.md](RUNPOD_GUIDE.md). After a 10-minute window, confirm `qa_report.json` repairs do not leave old tails, mix gaps contain no raw Korean, SFX hits remain audible, `sync_report.json` shows foreground starts on the original onsets, and child lines are no longer ~7 semitones flat.
 
 ## How to verify
 

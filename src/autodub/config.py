@@ -64,11 +64,14 @@ class Settings(BaseSettings):
     smooth_stretch_max: float = 1.08
     cautious_stretch_max: float = 1.08
     max_rewrite_attempts: int = 1
+    dialogue_pitch_semitones: float = 0.8
+    dialogue_variants: bool = True
+    max_variant_synths: int = 2
     max_borrow_ms: int = 1200
     max_borrow_before_ms: int = 250
     max_borrow_after_ms: int = 350
     words_per_second: float = 2.5
-    pause_split_s: float = 1.0
+    pause_split_s: float = 0.9
     vad_pad_s: float = 0.35
     vad_search_s: float = 0.70
     internal_pause_s: float = 0.25
@@ -93,13 +96,14 @@ class Settings(BaseSettings):
     vocal_duck_db: float = 22.0
     vocal_fade_ms: int = 80
 
-    duck_db: float = 8.0
+    duck_db: float = 4.5
     fg_intelligibility_floor_db: float = -22.0
     bg_intelligibility_floor_db: float = -30.0
     fg_smr_db: float = 10.5
     bg_smr_db: float = 4.0
     duck_attack_ms: float = 100.0
-    duck_release_ms: float = 280.0
+    duck_release_ms: float = 400.0
+    duck_hold_ms: float = 90.0
     bg_below_fg_db: float = 8.5
     tts_guard_retries: int = 2
     tts_silence_fade_ms: float = 20.0

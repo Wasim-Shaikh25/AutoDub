@@ -95,6 +95,30 @@ def _gap_after(prev_speaker: str, next_speaker: str, config: SyncConfig) -> floa
     return config.same_speaker_gap_s
 
 
+def _is_foreground(clip: TimedClip | SyncDecision) -> bool:
+    layer = str(getattr(clip, "layer", "") or "foreground")
+    return layer in {"", "foreground"}
+
+
+def _neighbour_indices(clips: Sequence[TimedClip], index: int) -> tuple[int | None, int | None]:
+    """Foreground lines only see other foreground neighbours. Background stays locked."""
+    prev_i = None
+    next_i = None
+    if _is_foreground(clips[index]):
+        for j in range(index - 1, -1, -1):
+            if _is_foreground(clips[j]):
+                prev_i = j
+                break
+        for j in range(index + 1, len(clips)):
+            if _is_foreground(clips[j]):
+                next_i = j
+                break
+        return prev_i, next_i
+    prev_i = index - 1 if index else None
+    next_i = index + 1 if index + 1 < len(clips) else None
+    return prev_i, next_i
+
+
 def compute_slacks(
     clips: Sequence[TimedClip],
     media_duration: float,
@@ -104,17 +128,21 @@ def compute_slacks(
     slacks: list[tuple[float, float]] = []
     n = len(clips)
     for i, clip in enumerate(clips):
-        prev_end = clips[i - 1].end if i else 0.0
-        next_start = clips[i + 1].start if i + 1 < n else max(media_duration, clip.end)
-        if i and clip.start < prev_end:
+        if not _is_foreground(clip):
+            slacks.append((0.0, 0.0))
+            continue
+        prev_i, next_i = _neighbour_indices(clips, i)
+        prev_end = clips[prev_i].end if prev_i is not None else 0.0
+        next_start = clips[next_i].start if next_i is not None else max(media_duration, clip.end)
+        if prev_i is not None and clip.start < prev_end:
             slack_before = 0.0
         else:
-            reserved_before = _gap_after(clips[i - 1].speaker, clip.speaker, config) if i else 0.0
+            reserved_before = _gap_after(clips[prev_i].speaker, clip.speaker, config) if prev_i is not None else 0.0
             slack_before = max(0.0, clip.start - prev_end - reserved_before)
-        if i + 1 < n and next_start < clip.end:
+        if next_i is not None and next_start < clip.end:
             slack_after = 0.0
         else:
-            reserved_after = _gap_after(clip.speaker, clips[i + 1].speaker, config) if i + 1 < n else 0.0
+            reserved_after = _gap_after(clip.speaker, clips[next_i].speaker, config) if next_i is not None else 0.0
             slack_after = max(0.0, next_start - clip.end - reserved_after)
         slacks.append(
             (
@@ -122,6 +150,7 @@ def compute_slacks(
                 min(slack_after, config.max_borrow_after_s),
             )
         )
+    _ = n
     return slacks
 
 
@@ -196,7 +225,7 @@ def plan_placements(
         placed_start = clip.start
         window = original_duration
 
-        if config.mode == "natural" and tts > original_duration:
+        if config.mode == "natural" and tts > original_duration and _is_foreground(clip):
             need = tts - original_duration
             borrowed_after = min(slack_after, need)
             need -= borrowed_after
@@ -287,42 +316,47 @@ def _enforce_gaps_and_overlap(
     media_duration: float,
     config: SyncConfig,
 ) -> None:
-    """Keep reserved gaps, allow genuine original overlap between distinct speakers."""
+    """Anchor foreground lines to their own acoustic onset. Never cascade a late push."""
     for i, decision in enumerate(decisions):
         clip = clips[i]
+        if not _is_foreground(clip):
+            # Background speech stays locked to the original timeline.
+            decision.placed_start = clip.start
+            decision.placed_end = clip.start + max(0.04, decision.target_duration)
+            continue
+        prev_i, next_i = _neighbour_indices(clips, i)
         overlapped_prev = bool(
-            i
+            prev_i is not None
             and config.allow_overlap
-            and clip.speaker != clips[i - 1].speaker
-            and _original_overlap(clips[i - 1], clip)
+            and clip.speaker != clips[prev_i].speaker
+            and _original_overlap(clips[prev_i], clip)
         )
         overlapped_next = bool(
-            i + 1 < len(clips)
+            next_i is not None
             and config.allow_overlap
-            and clip.speaker != clips[i + 1].speaker
-            and _original_overlap(clip, clips[i + 1])
+            and clip.speaker != clips[next_i].speaker
+            and _original_overlap(clip, clips[next_i])
         )
 
+        # Always keep the line on its own original onset, plus at most the
+        # PR #19 borrow into genuine silence. A previous long line never
+        # pushes this one later.
+        decision.placed_start = clip.start - min(max(0.0, decision.borrowed_before), config.max_borrow_before_s)
+        if decision.placed_start < 0.0:
+            decision.placed_start = 0.0
+
         if config.mode == "exact":
-            decision.placed_start = max(decision.placed_start, clip.start)
+            decision.placed_start = clip.start
             max_end = clip.end if not overlapped_next else max(clip.end, decision.placed_end)
         else:
-            max_end = media_duration if i + 1 >= len(decisions) else clips[i + 1].start
-            if i + 1 < len(clips) and not overlapped_next:
-                max_end -= _gap_after(clip.speaker, clips[i + 1].speaker, config)
+            if next_i is None:
+                max_end = media_duration
             elif overlapped_next:
                 max_end = max(media_duration, clip.end, decision.placed_end)
-            if i and not overlapped_prev:
-                min_start = decisions[i - 1].placed_end + _gap_after(
-                    clips[i - 1].speaker, clip.speaker, config
-                )
             else:
-                min_start = 0.0 if not i else clip.start
-            if not overlapped_prev and decision.placed_start < min_start:
-                shift = min_start - decision.placed_start
-                decision.placed_start = min_start
-                decision.placed_end += shift
-                decision.warnings.append("shifted to preserve inter-speaker gap")
+                max_end = clips[next_i].start - _gap_after(clip.speaker, clips[next_i].speaker, config)
+            # Genuine original overlap may start slightly early; still never
+            # inherit a cascade from the previous placed_end.
 
         if decision.placed_end > max_end + 1e-6 and not overlapped_next:
             allowed = max(0.04, max_end - decision.placed_start)
@@ -336,7 +370,7 @@ def _enforce_gaps_and_overlap(
             decision.stretch_ratio = decision.speed_factor
             if needed > config.max_speed + 1e-6:
                 decision.status = "capped"
-                decision.warnings.append("speed hard-capped to prevent overlap")
+                decision.warnings.append("overrun held for variant rewrite; next line stays on its original onset")
         else:
             decision.placed_end = decision.placed_start + decision.target_duration
 
@@ -348,6 +382,16 @@ def _enforce_gaps_and_overlap(
                 decision.placed_end = decision.placed_start + decision.target_duration
                 decision.stretch_ratio = decision.speed_factor
                 decision.status = "capped"
+        if (
+            config.mode != "exact"
+            and next_i is not None
+            and not overlapped_next
+            and decision.placed_end > max_end + 1e-6
+        ):
+            # Hard-cap the foreground end. Later lines stay on their own onsets.
+            decision.placed_end = max(decision.placed_start + 0.04, max_end)
+            decision.target_duration = decision.placed_end - decision.placed_start
+            decision.status = "capped"
 
 
 def rewrite_budget_seconds(clip: TimedClip, slack_before: float, slack_after: float, config: SyncConfig) -> float:

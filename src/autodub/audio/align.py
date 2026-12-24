@@ -9,7 +9,9 @@ from autodub.audio.io import load_wav, to_mono
 from autodub.audio.vad import (
     SpeechRegion,
     detect_speech_regions,
+    frame_rms_envelope,
     onset_offset_in_window,
+    speech_threshold,
     uncovered_speech_regions,
 )
 from autodub.models import DialogueSegment
@@ -17,6 +19,7 @@ from autodub.models import DialogueSegment
 
 DEFAULT_PAD_S = 0.35
 DEFAULT_MIN_GAP_S = 0.04
+INTERNAL_GAP_SPLIT_S = 0.90
 
 
 def align_segments_to_vocals(
@@ -52,6 +55,7 @@ def align_segments_to_vocals(
             updated.end = min(duration, max(updated.start + 0.08, acoustic_end))
         aligned.append(updated)
 
+    aligned = split_segments_on_internal_gaps(aligned, mono, sr, gap_s=INTERNAL_GAP_SPLIT_S)
     aligned = _separate_overlaps(aligned, min_gap_s=min_gap_s, duration=duration)
     dubbed_windows = [(s.start, s.end) for s in aligned if s.is_dubbed]
     unsubtitled = uncovered_speech_regions(regions, dubbed_windows)
@@ -121,6 +125,89 @@ def load_bleed_windows(work_dir: Path) -> list[tuple[float, float]]:
     for item in data.get("bleed_windows") or []:
         windows.append((float(item["start"]), float(item["end"])))
     return windows
+
+
+def split_segments_on_internal_gaps(
+    segments: list[DialogueSegment],
+    mono,
+    sr: int,
+    *,
+    gap_s: float = INTERNAL_GAP_SPLIT_S,
+) -> list[DialogueSegment]:
+    """Split dubbed windows that contain a non-speech hole longer than ``gap_s``."""
+    import numpy as np
+
+    clip = np.asarray(mono, dtype=np.float32)
+    if clip.size == 0 or sr <= 0:
+        return segments
+    env, hop_s = frame_rms_envelope(clip, sr, frame_ms=20.0)
+    thresh = max(0.008, speech_threshold(env) * 0.50) if env.size else 0.02
+    out: list[DialogueSegment] = []
+    next_idx = 0
+    for seg in segments:
+        if not seg.is_dubbed:
+            cloned = DialogueSegment.from_dict(seg.to_dict())
+            out.append(cloned)
+            next_idx += 1
+            continue
+        pieces = _speech_pieces_in_window(env, hop_s, thresh, float(seg.start), float(seg.end), gap_s)
+        if len(pieces) <= 1:
+            cloned = DialogueSegment.from_dict(seg.to_dict())
+            if pieces:
+                cloned.start, cloned.end = pieces[0]
+            out.append(cloned)
+            next_idx += 1
+            continue
+        words = [w for w in (seg.words or []) if w.get("start") is not None]
+        for i, (start, end) in enumerate(pieces):
+            piece = DialogueSegment.from_dict(seg.to_dict())
+            piece.id = f"seg_{next_idx:04d}"
+            piece.start = start
+            piece.end = end
+            if words:
+                owned = [
+                    w
+                    for w in words
+                    if start - 0.04 <= float(w.get("start") or 0.0) <= end + 0.04
+                ]
+                if owned:
+                    piece.words = owned
+                    piece.text = " ".join(str(w.get("word") or "").strip() for w in owned).strip() or seg.text
+            out.append(piece)
+            next_idx += 1
+    return out
+
+
+def _speech_pieces_in_window(env, hop_s: float, thresh: float, start: float, end: float, gap_s: float):
+    import numpy as np
+
+    a = max(0, int(round(start / max(hop_s, 1e-4))))
+    b = min(len(env), int(round(end / max(hop_s, 1e-4))))
+    if b <= a:
+        return [(start, end)]
+    voiced = env[a:b] >= thresh
+    min_gap = max(1, int(round(gap_s / max(hop_s, 1e-4))))
+    pieces: list[tuple[float, float]] = []
+    run_start: int | None = None
+    silent_run = 0
+    for i, flag in enumerate(list(voiced) + [False]):
+        if flag:
+            if run_start is None:
+                run_start = i
+            silent_run = 0
+            continue
+        if run_start is None:
+            continue
+        silent_run += 1
+        if silent_run >= min_gap or i == len(voiced):
+            piece_end = i - silent_run + 1
+            abs_start = start + run_start * hop_s if a == 0 else (a + run_start) * hop_s
+            abs_end = (a + piece_end) * hop_s
+            if abs_end - abs_start >= 0.08:
+                pieces.append((max(start, abs_start), min(end, max(abs_start + 0.08, abs_end))))
+            run_start = None
+            silent_run = 0
+    return pieces or [(start, end)]
 
 
 def _separate_overlaps(

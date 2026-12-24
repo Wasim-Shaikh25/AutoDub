@@ -135,6 +135,8 @@ async function startJob(event) {
   data.set("subtitle_first", subtitleFirst && subtitleFirst.checked ? "true" : "false");
   const cinemaBlend = document.querySelector('input[name="cinema_blend"]');
   data.set("cinema_blend", cinemaBlend && cinemaBlend.checked ? "true" : "false");
+  const dialogueVariants = document.querySelector('input[name="dialogue_variants"]');
+  data.set("dialogue_variants", dialogueVariants && dialogueVariants.checked ? "true" : "false");
   const oneShot = document.querySelector('input[name="one_shot_llm"]');
   data.set("one_shot_llm", oneShot && oneShot.checked ? "true" : "false");
   const llmVerify = document.querySelector('[name="llm_verify"]');

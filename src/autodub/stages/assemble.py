@@ -152,8 +152,12 @@ def run_assemble(
         speech_vocal_duck_db=max(48.0, float(settings.vocal_duck_db)),
         duck_attack_ms=settings.duck_attack_ms,
         duck_release_ms=settings.duck_release_ms,
+        duck_hold_ms=getattr(settings, "duck_hold_ms", 90.0),
         bg_below_fg_db=settings.bg_below_fg_db,
         compress_foreground=True,
+        drums_path=work_dir / "stage1" / "drums.wav",
+        bass_path=work_dir / "stage1" / "bass.wav",
+        other_path=work_dir / "stage1" / "other.wav",
     )
 
     fg_stem = stage_dir / "dubbed_fg_vocals.wav"

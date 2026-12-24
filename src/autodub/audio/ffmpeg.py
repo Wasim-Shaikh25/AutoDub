@@ -333,7 +333,7 @@ def apply_loudnorm(src: Path, dst: Path, lufs: float = -23.0) -> Path:
             "-i",
             str(src),
             "-af",
-            f"loudnorm=I={lufs}:TP=-1.5:LRA=11",
+            f"loudnorm=I={lufs}:TP=-1.0:LRA=11",
             "-ar",
             "44100",
             str(dst),

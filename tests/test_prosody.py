@@ -106,11 +106,16 @@ def test_pause_insert_preserves_duration_order(tmp_path: Path):
     audio, sr = load_wav(out)
     original, _ = load_wav(src)
     assert audio.shape[0] > original.shape[0]
-    # Inserted silence should appear somewhere inside the take.
+    # Inserted pause is room tone, never a digital-zero hole.
     mono = to_mono(audio)
     hop = int(0.02 * sr)
-    silent = 0
+    quiet = 0
+    digital_zero = 0
     for i in range(0, len(mono) - hop, hop):
-        if float(np.sqrt(np.mean(np.square(mono[i : i + hop])))) < 1e-4:
-            silent += 1
-    assert silent >= 5
+        rms = float(np.sqrt(np.mean(np.square(mono[i : i + hop]))))
+        if rms < 0.02:
+            quiet += 1
+        if rms < 1e-7:
+            digital_zero += 1
+    assert quiet >= 5
+    assert digital_zero == 0
