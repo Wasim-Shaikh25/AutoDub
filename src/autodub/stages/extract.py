@@ -86,6 +86,11 @@ def _stub_separate(audio_path: Path, vocals_path: Path, bgm_path: Path) -> None:
     save_wav(vocals_path, stereo, sr)
     # Keep a quiet bed so mix tests still have a BGM track.
     save_wav(bgm_path, stereo * 0.12, sr)
+    stage_dir = vocals_path.parent
+    save_wav(stage_dir / "drums.wav", stereo * 0.03, sr)
+    save_wav(stage_dir / "bass.wav", stereo * 0.05, sr)
+    save_wav(stage_dir / "other.wav", stereo * 0.04, sr)
+    save_wav(stage_dir / "music.wav", stereo * 0.09, sr)
 
 
 def _demucs_separate(audio_path: Path, vocals_path: Path, bgm_path: Path, settings: Settings) -> None:
@@ -116,12 +121,27 @@ def _demucs_separate(audio_path: Path, vocals_path: Path, bgm_path: Path, settin
     source_names = list(model.sources)
     vocals_idx = source_names.index("vocals")
     vocals = sources[vocals_idx].detach().cpu().numpy().T
+    stems = {}
     bgm = np.zeros_like(vocals)
     for i, name in enumerate(source_names):
+        stem = sources[i].detach().cpu().numpy().T
+        stems[name] = stem
         if name != "vocals":
-            bgm += sources[i].detach().cpu().numpy().T
+            bgm += stem
     save_wav(vocals_path, vocals, sr)
     save_wav(bgm_path, bgm, sr)
+    stage_dir = vocals_path.parent
+    for name in ("drums", "bass", "other"):
+        if name in stems:
+            save_wav(stage_dir / f"{name}.wav", stems[name], sr)
+    # Music bus is bass + other; keep a dedicated file for the DAW mix.
+    music = np.zeros_like(vocals)
+    if "bass" in stems:
+        music += stems["bass"]
+    if "other" in stems:
+        music += stems["other"]
+    if np.any(np.abs(music) > 0):
+        save_wav(stage_dir / "music.wav", music, sr)
     unload(model, sources, tensor)
     if device == "cuda":
         torch.cuda.empty_cache()

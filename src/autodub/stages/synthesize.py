@@ -356,6 +356,27 @@ def run_synthesize(
             if not line_fits_window(tts_dur, window, config) and config.max_rewrite_attempts > 0:
                 rewrite_items.append(item)
 
+        if rewrite_items and bool(getattr(settings, "dialogue_variants", True)):
+            tts_owned = _synthesize_dialogue_variants(
+                rewrite_items,
+                settings,
+                window_by_id,
+                raw_dir,
+                tts_owned,
+                translator=translator,
+                verified_target=verified_target,
+                workers=workers,
+            )
+            rewrite_items = [
+                item
+                for item in rewrite_items
+                if not line_fits_window(
+                    float((item.get("candidates") or [RewriteCandidate(item["text"], item.get("tts_dur") or 0.25, 0)])[-1].duration),
+                    window_by_id.get(item["seg"].id, item["seg"].duration),
+                    config,
+                )
+            ]
+
         if rewrite_items:
             if not verified_target:
                 translator = translator or build_translator(settings)
@@ -656,6 +677,23 @@ def run_synthesize(
                     matched_db = float(seg.target_db or matched_db)
                 except Exception as exc:  # noqa: BLE001
                     logger.warning("Envelope transfer skipped for %s: %s", decision.segment_id, exc)
+            pitch_st = float(getattr(settings, "dialogue_pitch_semitones", 0.8) or 0.0)
+            if abs(pitch_st) >= 0.04 or float(seg.median_f0_hz or 0.0) > 0.0:
+                try:
+                    from autodub.audio.pitch import apply_dialogue_pitch
+
+                    pitched = fit_dir / f"{decision.segment_id}_pitch.wav"
+                    apply_dialogue_pitch(
+                        fit_path,
+                        pitched,
+                        global_semitones=pitch_st,
+                        original_f0_hz=float(seg.median_f0_hz or 0.0),
+                        gender=str(seg.gender or ""),
+                    )
+                    if pitched.exists():
+                        pitched.replace(fit_path)
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("Dialogue pitch skipped for %s: %s", decision.segment_id, exc)
         except Exception as exc:  # noqa: BLE001 — keep the episode going with the raw take
             logger.warning("Fit/intensity failed for %s (%s); using raw TTS audio", decision.segment_id, exc)
             faults.append({"segment_id": decision.segment_id, "stage": 5, "error": str(exc), "fallback": "raw_tts"})
@@ -1064,6 +1102,116 @@ def _fallback_line_audio(item: dict, settings: Settings, faults: list[dict], *, 
 def _write_silence(path: Path, duration: float, sample_rate: int) -> None:
     n = max(1, int(float(duration) * sample_rate))
     save_wav(path, np.zeros(n, dtype=np.float32), sample_rate)
+
+
+def _synthesize_dialogue_variants(
+    items: list[dict],
+    settings: Settings,
+    window_by_id: dict,
+    raw_dir: Path,
+    tts_owned,
+    *,
+    translator=None,
+    verified_target: bool = False,
+    workers: int = 1,
+):
+    """Generate tight/standard/expanded variants and synthesize at most the top 2."""
+    from autodub.sync.variants import (
+        generate_rule_variants,
+        pick_best_fitted_variant,
+        rank_variants,
+        request_llm_variants,
+        speaker_syllable_rate,
+        top_variants_for_tts,
+    )
+
+    use_llm = (not verified_target) and _translator_uses_local_llm(translator, settings)
+    if use_llm and translator is None:
+        try:
+            translator = build_translator(settings)
+        except Exception:
+            translator = None
+            use_llm = False
+    jobs: list[dict] = []
+    for item in items:
+        window = float(window_by_id.get(item["seg"].id, item["seg"].duration) or item["seg"].duration)
+        text = str(item.get("text") or "")
+        rate = speaker_syllable_rate([(text, float(item.get("tts_dur") or 0.0))])
+        if use_llm and translator is not None:
+            variants = request_llm_variants(
+                translator,
+                text,
+                window_s=window,
+                speaker=str(item["seg"].speaker or ""),
+            )
+            variants = rank_variants(variants, window_s=window, speaker_rate=rate)
+        else:
+            variants = generate_rule_variants(text, window_s=window, speaker_rate=rate)
+        chosen = top_variants_for_tts(variants, limit=int(getattr(settings, "max_variant_synths", 2) or 2))
+        item["variant_rows"] = []
+        for idx, variant in enumerate(chosen):
+            if variant.text.strip() == text.strip() and item["raw_path"].exists():
+                item["variant_rows"].append(
+                    {"kind": variant.kind, "text": variant.text, "duration": float(item.get("tts_dur") or 0.0), "path": str(item["raw_path"])}
+                )
+                continue
+            path = raw_dir / f"{item['seg'].id}_v{idx}.wav"
+            jobs.append(_tts_job(item, variant.text, path, settings, job_id=f"{item['seg'].id}_v{idx}"))
+            item.setdefault("variant_jobs", []).append({"kind": variant.kind, "text": variant.text, "path": path})
+    if jobs:
+        try:
+            rewrite_tts = tts_owned or _cached_stage5_tts(settings)
+            synthesize_jobs_parallel(
+                jobs,
+                settings,
+                workers=1 if rewrite_tts is not None else max(1, workers),
+                tts=rewrite_tts,
+            )
+            tts_owned = rewrite_tts
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Variant TTS failed (%s); keeping original takes", exc)
+            _synthesize_remaining_serial(jobs, settings, tts_owned)
+    for item in items:
+        window = float(window_by_id.get(item["seg"].id, item["seg"].duration) or item["seg"].duration)
+        rows = list(item.get("variant_rows") or [])
+        for job in item.get("variant_jobs") or []:
+            path = Path(job["path"])
+            if not path.exists():
+                continue
+            try:
+                _trim_wav_path(path, item, settings)
+                dur = wav_duration(path)
+            except Exception:
+                continue
+            rows.append({"kind": job["kind"], "text": job["text"], "duration": dur, "path": str(path)})
+            item["candidates"].append(RewriteCandidate(text=job["text"], duration=dur, attempt=1, path=str(path)))
+            item["attempt_rows"].append(
+                {
+                    "attempt": 1,
+                    "direction": job["kind"],
+                    "text": job["text"],
+                    "duration": dur,
+                    "ratio": dur / max(item["seg"].duration, 0.04),
+                }
+            )
+        if not rows:
+            continue
+        best = pick_best_fitted_variant(rows, window=window, original_text=str(item.get("text") or ""))
+        best_path = Path(best["path"])
+        if best_path.exists() and best_path.resolve() != Path(item["raw_path"]).resolve():
+            shutil.copy2(best_path, item["raw_path"])
+        item["text"] = best["text"]
+        item["tts_dur"] = float(best["duration"])
+        item["final_text"] = best["text"]
+        logger.info(
+            "Variant fit %s -> %s (%.2fs / window %.2fs): %s",
+            item["seg"].id,
+            best.get("kind"),
+            float(best["duration"]),
+            window,
+            best["text"],
+        )
+    return tts_owned
 
 
 def _rewrite_line(

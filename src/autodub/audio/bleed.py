@@ -10,6 +10,8 @@ from autodub.audio.io import load_wav, save_wav, to_mono, to_stereo
 
 
 VOCAL_BAND_HZ = (150.0, 4000.0)
+# Gentle floor: about -12 dB, never the v8 -23 to -30.5 dB mid-band hole.
+GATE_FLOOR = 0.25
 
 
 def suppress_vocal_bleed(
@@ -18,16 +20,14 @@ def suppress_vocal_bleed(
     windows: list[tuple[float, float]],
     output_path: Path | None = None,
     *,
-    subtract_gain: float = 1.35,
-    band_duck: float = 0.06,
-    fade_ms: float = 18.0,
+    subtract_gain: float = 0.55,
+    band_duck: float = GATE_FLOOR,
+    fade_ms: float = 48.0,
 ) -> Path:
-    """Aggressively strip Korean vocal residue from ``bgm.wav`` inside speech windows.
+    """Gently gate residual vocal bleed inside speech windows only.
 
-    Uses the separated vocal stem as a bleed reference (spectral / time-domain
-    subtraction) and then deep-ducks the 150–4000 Hz vocal band. Background music
-    may dip slightly in those exact moments; zero audible source-language bleed
-    is the priority.
+    Acts only on frequency bins where the vocal stem dominates the BGM, with a
+    floor near -12 dB and smooth transitions so music stays rich at dialogue edges.
     """
     bgm_path = Path(bgm_path)
     vocals_path = Path(vocals_path)
@@ -91,27 +91,27 @@ def _suppress_channel(
     subtract_gain: float,
     band_duck: float,
 ) -> np.ndarray:
+    gated = _vocal_aware_spectral_gate(bgm, vocals, sr, floor=max(GATE_FLOOR, float(band_duck) * 0.85))
+    # Light time-domain help only where the vocal reference is present.
     voc_band = _bandpass(vocals, sr, *VOCAL_BAND_HZ)
     bgm_band = _bandpass(bgm, sr, *VOCAL_BAND_HZ)
     residual = bgm - bgm_band
-    # Time-domain subtraction of the vocal-band reference, then a deep residual duck.
     subtracted = bgm_band - float(subtract_gain) * voc_band
-    # Keep the subtracted band from flipping polarity into a louder artefact.
-    limit = np.maximum(np.abs(bgm_band) * 0.35, 1e-4)
+    limit = np.maximum(np.abs(bgm_band) * 0.72, 1e-4)
     subtracted = np.clip(subtracted, -limit, limit)
-    ducked = subtracted * float(band_duck)
-    # Spectral subtraction on the speech windows for leftover harmonic bleed.
-    spectral = _spectral_subtract(bgm, vocals, sr)
-    spectral_band = _bandpass(spectral, sr, *VOCAL_BAND_HZ)
-    spectral_residual = spectral - spectral_band
-    spectral_ducked = spectral_band * float(band_duck)
-    treated_band = 0.45 * ducked + 0.55 * spectral_ducked
-    treated = residual * (1.0 - 0.55 * mask) + spectral_residual * (0.55 * mask) + treated_band
-    # Outside speech windows keep the original BGM; inside, take the treated signal.
-    return bgm * (1.0 - mask) + treated * mask
+    treated = residual + subtracted
+    blended = 0.62 * gated + 0.38 * treated
+    return bgm * (1.0 - mask) + blended * mask
 
 
-def _spectral_subtract(bgm: np.ndarray, vocals: np.ndarray, sr: int, n_fft: int = 1024) -> np.ndarray:
+def _vocal_aware_spectral_gate(
+    bgm: np.ndarray,
+    vocals: np.ndarray,
+    sr: int,
+    *,
+    floor: float = GATE_FLOOR,
+    n_fft: int = 1024,
+) -> np.ndarray:
     hop = n_fft // 4
     window = np.hanning(n_fft).astype(np.float32)
     n = len(bgm)
@@ -119,6 +119,7 @@ def _spectral_subtract(bgm: np.ndarray, vocals: np.ndarray, sr: int, n_fft: int 
     norm = np.zeros(n + n_fft, dtype=np.float32)
     freqs = np.fft.rfftfreq(n_fft, d=1.0 / sr)
     band = (freqs >= VOCAL_BAND_HZ[0]) & (freqs <= VOCAL_BAND_HZ[1])
+    floor = float(np.clip(floor, 0.18, 0.55))
     for start in range(0, max(1, n - 1), hop):
         bgm_frame = np.zeros(n_fft, dtype=np.float32)
         voc_frame = np.zeros(n_fft, dtype=np.float32)
@@ -132,7 +133,12 @@ def _spectral_subtract(bgm: np.ndarray, vocals: np.ndarray, sr: int, n_fft: int 
         mag = np.abs(bgm_spec)
         voc_mag = np.abs(voc_spec)
         cleaned_mag = mag.copy()
-        cleaned_mag[band] = np.maximum(mag[band] - 1.45 * voc_mag[band], mag[band] * 0.04)
+        dominate = voc_mag > (mag * 0.85 + 1e-6)
+        gain = np.ones_like(mag)
+        # Only bins where the vocal stem dominates are pulled toward the floor.
+        ratio = np.clip(voc_mag / (mag + voc_mag + 1e-8), 0.0, 1.0)
+        gain[band] = 1.0 - (1.0 - floor) * ratio[band] * dominate[band].astype(np.float32)
+        cleaned_mag *= gain
         phase = np.angle(bgm_spec)
         rebuilt = np.fft.irfft(cleaned_mag * np.exp(1j * phase), n=n_fft).astype(np.float32)
         rebuilt *= window
@@ -150,7 +156,6 @@ def _bandpass(signal: np.ndarray, sr: int, low_hz: float, high_hz: float) -> np.
     spec = np.fft.rfft(src, n=n)
     freqs = np.fft.rfftfreq(n, d=1.0 / sr)
     gain = np.ones_like(freqs, dtype=np.float32)
-    # Soft edges so the notch does not ring.
     low_ramp = np.clip((freqs - (low_hz * 0.7)) / max(1.0, low_hz * 0.3), 0.0, 1.0)
     high_ramp = np.clip(((high_hz * 1.25) - freqs) / max(1.0, high_hz * 0.25), 0.0, 1.0)
     gain *= low_ramp * high_ramp

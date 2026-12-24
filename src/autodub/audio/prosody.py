@@ -152,17 +152,25 @@ def classify_tone(f0_median: float, f0_slope: float, f0_std: float) -> str:
     return "mid"
 
 
+MAX_INTERNAL_PAUSE_S = 0.60
+SPLIT_INTERNAL_GAP_S = 0.90
+
+
 def detect_internal_pauses(
     envelope: np.ndarray,
     hop_s: float,
     *,
     pause_s: float = 0.25,
+    max_pause_s: float = MAX_INTERNAL_PAUSE_S,
+    split_gap_s: float = SPLIT_INTERNAL_GAP_S,
 ) -> list[PauseBeat]:
     if envelope.size == 0:
         return []
     thresh = max(0.008, speech_threshold(envelope) * 0.45)
     silent = envelope < thresh
     min_frames = max(1, int(round(pause_s / max(hop_s, 1e-4))))
+    max_frames = max(min_frames, int(round(max_pause_s / max(hop_s, 1e-4))))
+    split_frames = max(max_frames + 1, int(round(split_gap_s / max(hop_s, 1e-4))))
     pauses: list[PauseBeat] = []
     start_idx: int | None = None
     n = silent.size
@@ -170,9 +178,12 @@ def detect_internal_pauses(
         if flag and start_idx is None:
             start_idx = i
         elif not flag and start_idx is not None:
-            # Ignore leading/trailing silence; only internal dramatic beats.
-            if start_idx > 1 and i < n - 1 and (i - start_idx) >= min_frames:
-                pauses.append(PauseBeat(start_idx * hop_s, i * hop_s))
+            width = i - start_idx
+            # Ignore leading/trailing silence. Long non-speech gaps are segment
+            # splits, not dramatic beats to re-insert as digital silence.
+            if start_idx > 1 and i < n - 1 and min_frames <= width < split_frames:
+                capped = min(width, max_frames)
+                pauses.append(PauseBeat(start_idx * hop_s, (start_idx + capped) * hop_s))
             start_idx = None
     return pauses
 

@@ -8,6 +8,7 @@ import numpy as np
 
 from concurrent.futures import ThreadPoolExecutor
 
+from autodub.audio.buses import load_optional_stem, master_bus, recover_nonspeech_vocals
 from autodub.audio.dynamics import compress_vocals, soft_limit, speech_activity_envelope
 from autodub.audio.ffmpeg import apply_loudnorm, resample_wav
 from autodub.audio.intensity import BG_BELOW_FG_DB, dialogue_target_db, rms_to_db, slice_db
@@ -60,7 +61,7 @@ def mix_timeline(
     output_path: Path | None = None,
     *,
     sample_rate: int = 44100,
-    duck_db: float = 8.0,
+    duck_db: float = 4.5,
     loudness_lufs: float | None = -23.0,
     media_duration: float | None = None,
     vocals_path: Path | None = None,
@@ -68,6 +69,9 @@ def mix_timeline(
     preserve_ambient_bed: bool = True,
     vocal_duck_db: float = 22.0,
     vocal_fade_ms: int = 80,
+    drums_path: Path | None = None,
+    bass_path: Path | None = None,
+    other_path: Path | None = None,
     foreground_clips: list[tuple[float, Path]] | None = None,
     background_clips: list[tuple[float, Path]] | None = None,
     clip_fade_ms: int = 12,
@@ -78,11 +82,12 @@ def mix_timeline(
     speech_windows: list[tuple[float, float]] | None = None,
     speech_vocal_duck_db: float = 48.0,
     duck_attack_ms: float = 100.0,
-    duck_release_ms: float = 280.0,
+    duck_release_ms: float = 400.0,
+    duck_hold_ms: float = 90.0,
     compress_foreground: bool = True,
     bg_below_fg_db: float = BG_BELOW_FG_DB,
 ) -> Path:
-    """Combine no_vocals + ambient vocal bed + Layer 2 English + Layer 1 English."""
+    """DAW multi-bus mix: music, SFX/ambience, background English, foreground English."""
     if output_path is None:
         raise ValueError("output_path is required")
     bgm_path = Path(bgm_path)
@@ -110,7 +115,16 @@ def mix_timeline(
         total_frames = max(total_frames, end_frame)
 
     bed = np.zeros((total_frames, 2), dtype=np.float32)
-    bed[: bgm.shape[0]] = bgm[:total_frames]
+    music = load_optional_stem(bass_path, total_frames, sr)
+    other = load_optional_stem(other_path, total_frames, sr)
+    if music is not None or other is not None:
+        if music is not None:
+            bed += music
+        if other is not None:
+            bed += other
+    else:
+        bed[: bgm.shape[0]] = bgm[:total_frames]
+    drums = load_optional_stem(drums_path, total_frames, sr)
     foreground = np.zeros((total_frames, 2), dtype=np.float32)
     background = np.zeros((total_frames, 2), dtype=np.float32)
     mask = np.zeros(total_frames, dtype=np.float32)
@@ -161,11 +175,13 @@ def mix_timeline(
         foreground,
         fg_mask,
         sr,
-        base_duck_db=duck_db,
+        base_duck_db=min(6.0, max(3.0, float(duck_db))),
         fade_ms=vocal_fade_ms,
         min_smr_db=fg_smr_db,
         attack_ms=duck_attack_ms,
         release_ms=duck_release_ms,
+        hold_ms=duck_hold_ms,
+        max_duck_db=6.0,
     )
     if np.any(bg_mask):
         ducked_bgm = _sidechain_duck(
@@ -173,13 +189,17 @@ def mix_timeline(
             background,
             bg_mask,
             sr,
-            base_duck_db=max(3.0, duck_db * 0.5),
+            base_duck_db=3.0,
             fade_ms=vocal_fade_ms,
             min_smr_db=bg_smr_db,
             attack_ms=duck_attack_ms,
             release_ms=duck_release_ms,
+            hold_ms=duck_hold_ms,
+            max_duck_db=6.0,
         )
     mixed = ducked_bgm.copy()
+    if drums is not None:
+        mixed = mixed + drums
 
     keep_bed = bool(preserve_ambient_bed and preserve_bg_vocals)
     if keep_bed and vocals_path and Path(vocals_path).exists():
@@ -189,28 +209,15 @@ def mix_timeline(
         vocals = to_stereo(vocals)
         vocal_bed = np.zeros((total_frames, 2), dtype=np.float32)
         vocal_bed[: vocals.shape[0]] = vocals[:total_frames]
-        # Layer 3: keep unintelligible crowd/laughs; duck original vocals
-        # across the full acoustic Korean speech windows so cue-lag heads and
-        # tails cannot leak under the English dub.
-        duck_mask = mask.copy()
-        if speech_windows:
-            for start, end in speech_windows:
-                a = max(0, int(round(float(start) * sr)))
-                b = min(total_frames, int(round(float(end) * sr)))
-                if b > a:
-                    duck_mask[a:b] = 1.0
-            mixed = mixed + _duck(
-                vocal_bed,
-                duck_mask,
-                sr,
-                duck_db=max(float(vocal_duck_db), float(speech_vocal_duck_db)),
-                fade_ms=vocal_fade_ms,
-            )
-        else:
-            mixed = mixed + _duck(vocal_bed, mask, sr, duck_db=vocal_duck_db, fade_ms=vocal_fade_ms)
+        # Never add raw vocals.wav back. Recover only non-speech laughs,
+        # breaths, and transients; leftover Korean speech is gated out.
+        windows = list(speech_windows or [])
+        recovered = recover_nonspeech_vocals(vocal_bed, sr, windows, fade_ms=float(vocal_fade_ms))
+        mixed = mixed + recovered
+    _ = (vocal_duck_db, speech_vocal_duck_db)
 
     mixed = mixed + background + foreground
-    mixed = soft_limit(mixed, ceiling=0.97)
+    mixed = master_bus(mixed, sr, ceiling=0.891)
 
     raw_mix = work / "mixed_raw.wav"
     save_wav(raw_mix, mixed, sr)
@@ -242,8 +249,9 @@ def _place_clips(
         fade = max(1, int(sample_rate * max(0, fade_ms) / 1000.0))
         fade = min(fade, max(1, sl.shape[0] // 4))
         ramp = np.linspace(0.0, 1.0, fade, dtype=np.float32)
-        sl[:fade] *= ramp[:, None]
-        sl[-fade:] *= ramp[::-1][:, None]
+        eq = np.sin(0.5 * np.pi * ramp).astype(np.float32)
+        sl[:fade] *= eq[:, None]
+        sl[-fade:] *= eq[::-1][:, None]
         dest[offset:end] += sl
         mask[offset:end] = 1.0
 
@@ -362,13 +370,16 @@ def _sidechain_duck(
     fade_ms: int,
     min_smr_db: float,
     attack_ms: float = 100.0,
-    release_ms: float = 280.0,
+    release_ms: float = 400.0,
+    hold_ms: float = 90.0,
+    max_duck_db: float = 6.0,
 ) -> np.ndarray:
     """Envelope-following duck so BGM sits under speech without pumping."""
     if not np.any(mask) and not np.any(np.abs(speech) > 1e-5):
         return bed
     attack_ms = float(np.clip(attack_ms, 80.0, 120.0))
-    release_ms = float(np.clip(release_ms, 200.0, 350.0))
+    release_ms = float(np.clip(release_ms, 300.0, 500.0))
+    hold_ms = float(np.clip(hold_ms, 40.0, 160.0))
     activity = speech_activity_envelope(speech, sr, attack_ms=attack_ms, release_ms=release_ms)
     if activity.shape[0] < bed.shape[0]:
         pad = np.zeros(bed.shape[0] - activity.shape[0], dtype=np.float32)
@@ -400,8 +411,25 @@ def _sidechain_duck(
         bed_db = 20.0 * np.log10(np.maximum(bed_rms[voiced], 1e-12))
         speech_db = 20.0 * np.log10(np.maximum(speech_rms[voiced], 1e-12))
         needed = (bed_db + float(min_smr_db)) - speech_db
-        duck_frames[voiced] = np.maximum(np.maximum(float(base_duck_db), needed), 0.0)
+        duck_frames[voiced] = np.minimum(
+            float(max_duck_db),
+            np.maximum(np.maximum(float(base_duck_db), needed), 0.0),
+        )
     duck_db = np.repeat(duck_frames, hop)[:n].astype(np.float32)
+    hold_n = max(1, int(round(hold_ms / 1000.0 * sr)))
+    if hold_n > 1 and duck_db.size:
+        held = duck_db.copy()
+        last = 0.0
+        remain = 0
+        for i, value in enumerate(duck_db):
+            if value > 0.05:
+                last = float(value)
+                remain = hold_n
+                held[i] = value
+            elif remain > 0:
+                held[i] = last
+                remain -= 1
+        duck_db = held
     # Smooth the duck amount with the same attack/release so gain never jumps.
     duck_env = speech_activity_envelope(
         duck_db / max(1.0, float(np.max(duck_db) or 1.0)),
