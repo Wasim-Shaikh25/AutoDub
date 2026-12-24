@@ -43,6 +43,7 @@ def run_assemble(
     bgm = work_dir / "stage1" / "bgm.wav"
     vocals = work_dir / "stage1" / "vocals.wav"
     duration = probe_duration(video)
+    logger.info("Stage 6 assemble start for %s (%.2fs)", video.name, duration)
     mixed = stage_dir / "mixed.wav"
     speech_windows = load_bleed_windows(work_dir)
     if not speech_windows:
@@ -75,14 +76,15 @@ def run_assemble(
             ref_slice = None
             if vocals_mono is not None and vocals_sr:
                 a = max(0, int(round(start * vocals_sr)))
-                clip_dur = 0.4
-                try:
-                    from autodub.audio.io import duration_seconds
+                clip_dur = float(item.get("duration") or item.get("target_duration") or 0.0)
+                if clip_dur <= 0.04:
+                    try:
+                        from autodub.audio.io import duration_seconds
 
-                    clip_audio, clip_sr = load_wav(src)
-                    clip_dur = duration_seconds(clip_audio, clip_sr)
-                except Exception:
-                    clip_dur = 0.4
+                        clip_audio, clip_sr = load_wav(src)
+                        clip_dur = duration_seconds(clip_audio, clip_sr)
+                    except Exception:
+                        clip_dur = 0.4
                 b = min(len(vocals_mono), int(round((start + clip_dur + 0.05) * vocals_sr)))
                 ref_slice = vocals_mono[a:b] if b > a else None
             blend_clip_for_cinema(
@@ -119,8 +121,9 @@ def run_assemble(
         if item.get("layer") == LAYER_BACKGROUND_SPEECH
     ]
 
+    loudness_src = work_dir / "stage1" / "audio.wav"
     target_lufs = resolve_target_lufs(
-        video,
+        loudness_src if loudness_src.exists() else video,
         mode=settings.loudness_mode,
         fallback_lufs=settings.loudness_lufs,
         explicit_lufs=settings.loudness_lufs if settings.loudness_mode == "fixed" else None,

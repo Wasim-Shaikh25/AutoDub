@@ -8,7 +8,7 @@ from pathlib import Path
 
 import numpy as np
 
-from autodub.audio.ffmpeg import extract_audio, probe_duration
+from autodub.audio.ffmpeg import extract_audio, probe_av_timing, probe_duration
 from autodub.audio.io import load_wav, save_wav, to_stereo
 from autodub.config import Settings
 from autodub.device import resolve_device
@@ -34,6 +34,17 @@ def run_extract(video: Path, work_dir: Path, settings: Settings) -> dict[str, st
         label="extract audio",
     )
     duration = probe_duration(video)
+    timing = {}
+    try:
+        timing = probe_av_timing(video)
+        logger.info(
+            "Stage 1 A/V timing: video_start=%.3fs audio_start=%.3fs offset=%.3fs",
+            timing.get("video_start", 0.0),
+            timing.get("audio_start", 0.0),
+            timing.get("offset_s", 0.0),
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Stage 1 could not probe A/V start times (%s)", exc)
 
     if settings.backend == "stub":
         _stub_separate(audio_path, vocals_path, bgm_path)
@@ -63,6 +74,9 @@ def run_extract(video: Path, work_dir: Path, settings: Settings) -> dict[str, st
         "vocals": str(vocals_path),
         "bgm": str(bgm_path),
         "duration": str(duration),
+        "video_start": str(timing.get("video_start", 0.0) if timing else 0.0),
+        "audio_start": str(timing.get("audio_start", 0.0) if timing else 0.0),
+        "av_offset_s": str(timing.get("offset_s", 0.0) if timing else 0.0),
     }
 
 

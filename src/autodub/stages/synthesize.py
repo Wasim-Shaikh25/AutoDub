@@ -35,7 +35,13 @@ from autodub.audio.stretch import time_stretch_to_duration
 from autodub.audio.trim import trim_tts_wav
 from autodub.config import Settings
 from autodub.device import resolve_device
-from autodub.emotion import EmotionTag, blend_emotion_intensity, intensity_from_waveform
+from autodub.emotion import (
+    EmotionTag,
+    blend_emotion_intensity,
+    classify_line_emotion,
+    intensity_from_waveform,
+    is_high_emotion,
+)
 from autodub.gpu import (
     clamp_worker_count,
     cpu_prep_workers,
@@ -152,6 +158,8 @@ def sync_config_from_settings(settings: Settings) -> SyncConfig:
         cautious_stretch_max=1.0 + settings.max_stretch_pct / 100.0,
         max_rewrite_attempts=settings.max_rewrite_attempts,
         max_borrow_ms=settings.max_borrow_ms,
+        max_borrow_before_ms=getattr(settings, "max_borrow_before_ms", 250),
+        max_borrow_after_ms=getattr(settings, "max_borrow_after_ms", 350),
     )
 
 
@@ -579,7 +587,7 @@ def run_synthesize(
         release_stage5_models()
         if translator is not None:
             translator.unload()
-        unload_intelligibility_model()
+        # Keep tiny.en cached for Stage 6 QA; only TTS/LLM leave VRAM here.
         release_cuda_memory("after Stage 5 TTS")
 
     decisions = plan_placements(clips, media_duration=media_duration, config=config)
@@ -669,6 +677,7 @@ def run_synthesize(
                 "original_db": seg.original_db,
                 "target_db": matched_db,
                 "speaker": seg.speaker,
+                "duration": float(decision.target_duration),
                 "tts_intelligibility": (prepared_by_id.get(decision.segment_id) or {}).get("tts_intelligibility"),
             }
         )
@@ -750,6 +759,7 @@ def prepare_stage5_lines(
 
     cache = _Stage5PrepCache()
     cache.prewarm(work_dir, refs, segments)
+    speaker_medians = _speaker_median_rms(segments, vocals_mono, vocals_sr)
 
     def _one(seg: DialogueSegment) -> dict | None:
         return _prepare_stage5_line(
@@ -761,6 +771,7 @@ def prepare_stage5_lines(
             vocals_mono=vocals_mono,
             vocals_sr=vocals_sr,
             cache=cache,
+            speaker_median_rms=speaker_medians.get(seg.speaker or "SPEAKER_00"),
         )
 
     prepared: list[dict] = []
@@ -883,6 +894,7 @@ def _prepare_stage5_line(
     vocals_mono=None,
     vocals_sr: int | None = None,
     cache: _Stage5PrepCache | None = None,
+    speaker_median_rms: float | None = None,
 ) -> dict | None:
     text = (seg.translated or "").strip()
     if not text or looks_like_source_language(text, settings.source_lang, settings.target_lang):
@@ -891,8 +903,15 @@ def _prepare_stage5_line(
             logger.warning("Skipping untranslated source-language line %s: %s", seg.id, text)
             return None
     originals_text = text
-    _boost_emotion_from_line(work_dir, seg)
-    prosody = _apply_acoustic_prosody(work_dir, seg, settings, vocals_mono=vocals_mono, vocals_sr=vocals_sr)
+    _boost_emotion_from_line(work_dir, seg, speaker_median_rms=speaker_median_rms)
+    prosody = _apply_acoustic_prosody(
+        work_dir,
+        seg,
+        settings,
+        vocals_mono=vocals_mono,
+        vocals_sr=vocals_sr,
+        speaker_median_rms=speaker_median_rms,
+    )
     if not seg.original_translated:
         seg.original_translated = text
     budget = target_word_budget(seg.duration, settings.words_per_second)
@@ -1105,14 +1124,49 @@ def _rewrite_line(
     )
 
 
-def _boost_emotion_from_line(work_dir: Path, seg: DialogueSegment) -> None:
+def _speaker_median_rms(segments: list[DialogueSegment], vocals_mono, vocals_sr: int | None) -> dict[str, float]:
+    if vocals_mono is None or not vocals_sr:
+        return {}
+    buckets: dict[str, list[float]] = {}
+    for seg in segments:
+        a = max(0, int(round(float(seg.start) * vocals_sr)))
+        b = min(len(vocals_mono), int(round(float(seg.end) * vocals_sr)))
+        if b <= a:
+            continue
+        clip = vocals_mono[a:b]
+        rms = float(np.sqrt(np.mean(np.square(clip)))) if clip.size else 0.0
+        buckets.setdefault(seg.speaker or "SPEAKER_00", []).append(rms)
+    medians: dict[str, float] = {}
+    for speaker, values in buckets.items():
+        if values:
+            medians[speaker] = float(np.median(np.asarray(values, dtype=np.float32)))
+    return medians
+
+
+def _boost_emotion_from_line(
+    work_dir: Path,
+    seg: DialogueSegment,
+    speaker_median_rms: float | None = None,
+) -> None:
     ref = line_emotion_ref(work_dir, seg.id)
     if not ref:
         return
     try:
         audio, sr = load_wav(ref)
-        audio_intensity = intensity_from_waveform(to_mono(audio), sr)
-        seg.emotion_intensity = blend_emotion_intensity(seg.emotion_intensity, audio_intensity)
+        mono = to_mono(audio)
+        audio_intensity = intensity_from_waveform(mono, sr)
+        tag = classify_line_emotion(
+            f"{seg.text or ''} {seg.translated or ''}",
+            intensity_mean=float(np.sqrt(np.mean(np.square(mono)))) if mono.size else 0.0,
+            intensity_peak=float(np.max(np.abs(mono))) if mono.size else 0.0,
+            intensity_std=float(np.std(mono)) if mono.size else 0.0,
+            speaker_median_rms=speaker_median_rms,
+            tagged=EmotionTag(seg.emotion, blend_emotion_intensity(seg.emotion_intensity, audio_intensity)),
+        )
+        if is_high_emotion(tag.emotion, tag.intensity) or tag.intensity > seg.emotion_intensity:
+            seg.emotion = tag.emotion
+        seg.emotion_intensity = max(float(seg.emotion_intensity), float(tag.intensity), float(audio_intensity) * 0.9)
+        seg.emotion_intensity = min(1.0, float(seg.emotion_intensity))
     except Exception:
         return
 
@@ -1202,6 +1256,7 @@ def _apply_acoustic_prosody(
     settings: Settings,
     vocals_mono=None,
     vocals_sr: int | None = None,
+    speaker_median_rms: float | None = None,
 ):
     vocals = work_dir / "stage1" / "vocals.wav"
     try:
@@ -1224,7 +1279,19 @@ def _apply_acoustic_prosody(
         base_exaggeration=settings.chatterbox_exaggeration,
         base_cfg=settings.chatterbox_cfg,
     )
-    tag = EmotionTag(str(mapped["emotion"]), float(mapped["emotion_intensity"])).clamped()
+    tag = classify_line_emotion(
+        f"{seg.text or ''} {seg.translated or ''}",
+        intensity_mean=features.intensity_mean,
+        intensity_peak=features.intensity_peak,
+        intensity_std=features.intensity_std,
+        intensity_class=features.intensity_class,
+        f0_std=features.f0_std,
+        f0_slope=features.f0_slope,
+        cadence=features.cadence,
+        tone=features.tone,
+        speaker_median_rms=speaker_median_rms,
+        tagged=EmotionTag(str(mapped["emotion"]), float(mapped["emotion_intensity"])),
+    )
     seg.emotion = tag.emotion
     seg.emotion_intensity = tag.intensity
     return features
@@ -1307,11 +1374,30 @@ def _select_line_refs(
     emotion_ref = line_ref if use_emo_ref else None
     own_clean = bool(line_ref and _ref_is_clean(line_ref, cache))
     own_dur = 0.0
+    emotional = is_high_emotion(seg.emotion, seg.emotion_intensity) or str(
+        getattr(features, "intensity_class", "") or ""
+    ) in {"loud", "shout"}
+    indextts = settings.tts == "indextts2"
+    if (
+        not indextts
+        and settings.tts == "chatterbox-turbo"
+        and bool(getattr(settings, "hybrid_expressive", True))
+        and emotional
+    ):
+        try:
+            from autodub.tts.hybrid import indextts_checkpoints_available
+
+            indextts = indextts_checkpoints_available(settings)
+        except Exception:
+            indextts = False
     if own_clean and line_ref is not None:
         own_dur = _cached_duration(line_ref, cache)
         emotion_ref = line_ref
-        # A clean slice of this actor is the safest same-gender clone source.
-        if own_dur >= 1.2:
+        # IndexTTS keeps the cluster clip for identity and the line clip for emotion.
+        if indextts:
+            if speaker_ref is None:
+                speaker_ref = line_ref
+        elif emotional or own_dur >= 1.2:
             speaker_ref = line_ref
     else:
         matched = _intensity_matched_line_ref(work_dir, seg, features, line_gender=line_gender, cache=cache)
@@ -1320,6 +1406,8 @@ def _select_line_refs(
             matched_dur = _cached_duration(matched, cache)
             if matched_dur >= 1.2 and not genders_conflict(line_gender, _ref_gender(matched, cache)):
                 if speaker_ref is None or genders_conflict(line_gender, _ref_gender(speaker_ref, cache)):
+                    speaker_ref = matched
+                elif emotional and not indextts:
                     speaker_ref = matched
     if speaker_ref is not None and genders_conflict(line_gender, _ref_gender(speaker_ref, cache)):
         logger.warning(
@@ -1331,8 +1419,16 @@ def _select_line_refs(
         speaker_ref = line_ref if own_clean else _same_gender_cluster_ref(work_dir, refs, seg, line_gender, cache)
         if speaker_ref is not None and genders_conflict(line_gender, _ref_gender(speaker_ref, cache)):
             speaker_ref = line_ref if line_ref and Path(line_ref).exists() else None
-    if settings.tts == "chatterbox-turbo":
+    if settings.tts == "chatterbox-turbo" and not emotional:
         speaker_ref = _turbo_safe_speaker_ref(work_dir, refs, seg, speaker_ref, line_gender, cache)
+    elif settings.tts == "chatterbox-turbo" and emotional and speaker_ref is not None:
+        logger.info(
+            "Stage 5 keeping emotional line ref %s for %s (%s, intensity=%.2f)",
+            Path(speaker_ref).name,
+            seg.id,
+            seg.emotion,
+            float(seg.emotion_intensity or 0.0),
+        )
     return speaker_ref, emotion_ref
 
 
@@ -1344,7 +1440,7 @@ def _turbo_safe_speaker_ref(
     line_gender: str,
     cache: _Stage5PrepCache | None = None,
 ) -> Path | None:
-    """Turbo rejects prompts of 5.0s or less; prefer a longer same-gender cluster clip."""
+    """Turbo rejects prompts of 5.0s or less; pad later, cluster only for calm lines."""
     from autodub.tts.chatterbox_turbo import TURBO_MIN_PROMPT_S
 
     if speaker_ref is not None and Path(speaker_ref).exists():

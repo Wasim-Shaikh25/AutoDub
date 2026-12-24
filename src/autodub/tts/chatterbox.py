@@ -78,9 +78,13 @@ class ChatterboxTTSBackend(TTSBackend):
             "exaggeration": mapped_exag,
             "cfg_weight": mapped_cfg,
         }
-        # Identity comes from the speaker bank clip. A per-line original vocal
-        # can stand in only when no speaker reference exists.
+        # Prefer the actor's own emotional clip when the line is charged;
+        # otherwise clone identity from the speaker bank.
         prompt = speaker_ref if speaker_ref and Path(speaker_ref).exists() else emotion_ref
+        from autodub.emotion import is_high_emotion
+
+        if is_high_emotion(emotion, emotion_intensity) and emotion_ref and Path(emotion_ref).exists():
+            prompt = emotion_ref
         if prompt and Path(prompt).exists():
             kwargs["audio_prompt_path"] = str(prompt)
         if temperature is not None:

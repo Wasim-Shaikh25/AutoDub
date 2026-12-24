@@ -107,7 +107,7 @@ def test_adapter_prefers_line_emotion_audio_when_provided(tmp_path: Path):
     )
     assert kwargs["emo_audio_prompt"] == str(line)
     assert kwargs["emo_alpha"] == 0.7
-    assert "emo_vector" not in kwargs
+    assert kwargs["emo_vector"][2] > 0
     assert kwargs["target_dur"] == 1.1
 
 

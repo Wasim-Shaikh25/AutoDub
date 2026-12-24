@@ -103,7 +103,8 @@ def test_settings_cli_and_factory_register_chatterbox_turbo(tmp_data: Path):
     aliased = get_settings(tts="chatterbox_turbo")
     assert aliased.tts == "chatterbox-turbo"
     backend = build_tts(settings)
-    assert isinstance(backend, ChatterboxTurboTTSBackend)
+    turbo = getattr(backend, "turbo", backend)
+    assert isinstance(turbo, ChatterboxTurboTTSBackend)
     assert backend.name == "chatterbox-turbo"
 
 

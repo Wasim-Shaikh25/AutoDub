@@ -65,6 +65,8 @@ class Settings(BaseSettings):
     cautious_stretch_max: float = 1.08
     max_rewrite_attempts: int = 1
     max_borrow_ms: int = 1200
+    max_borrow_before_ms: int = 250
+    max_borrow_after_ms: int = 350
     words_per_second: float = 2.5
     pause_split_s: float = 1.0
     vad_pad_s: float = 0.35
@@ -111,6 +113,7 @@ class Settings(BaseSettings):
     turbo_paralinguistics: bool = False
     edge_voice: str = "en-US-JennyNeural"
     use_line_emotion_ref: bool = True
+    hybrid_expressive: bool = True
     indextts_model_dir: Path = Path("./models/indextts2")
     indextts_cfg_path: str = ""
     indextts_fp16: bool = True

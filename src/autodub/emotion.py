@@ -54,13 +54,17 @@ _KO_CUES: list[tuple[str, tuple[str, ...]]] = [
 ]
 
 _EN_CUES: list[tuple[str, tuple[str, ...]]] = [
-    ("angry", ("shut up", "damn", "angry", "hate", "idiot")),
-    ("sad", ("sorry", "sad", "cry", "miss you", "hurt")),
+    ("angry", ("shut up", "damn", "angry", "hate", "idiot", "get out", "how dare")),
+    ("sad", ("sorry", "sad", "cry", "miss you", "hurt", "please don't")),
     ("happy", ("love", "happy", "thank", "glad")),
     ("fearful", ("scared", "afraid", "help", "run")),
-    ("urgent", ("hurry", "now", "quickly", "danger")),
+    ("urgent", ("hurry", "now", "quickly", "danger", "call 911", "right now")),
     ("whisper", ("quiet", "whisper", "secret")),
+    ("excited", ("wow", "amazing", "let's go", "yes!")),
 ]
+
+HIGH_EMOTIONS = frozenset({"angry", "excited", "urgent", "fearful", "shouting", "crying"})
+HIGH_INTENSITY = 0.55
 
 
 @dataclass(frozen=True)
@@ -85,6 +89,14 @@ def normalize_emotion(value: str | None) -> str:
         "surprised": "excited",
         "calm": "neutral",
         "soft": "whisper",
+        "shouting": "angry",
+        "shout": "angry",
+        "yell": "angry",
+        "yelling": "angry",
+        "crying": "sad",
+        "cry": "sad",
+        "panic": "urgent",
+        "panicked": "urgent",
     }
     key = aliases.get(key, key)
     return key if key in EMOTIONS else "neutral"
@@ -163,16 +175,118 @@ def intensity_from_waveform(audio, sample_rate: int) -> float:
     if mono.size < 16:
         return 0.35
     hop = max(1, int(0.02 * sample_rate))
-    frames = [mono[i : i + hop] for i in range(0, len(mono), hop) if mono[i : i + hop].size]
-    if not frames:
-        return 0.35
-    rms = np.array([float(np.sqrt(np.mean(np.square(f)))) for f in frames], dtype=np.float32)
+    n_frames = max(1, (len(mono) + hop - 1) // hop)
+    rms = np.empty(n_frames, dtype=np.float32)
+    for i in range(n_frames):
+        frame = mono[i * hop : (i + 1) * hop]
+        rms[i] = float(np.sqrt(np.mean(np.square(frame)))) if frame.size else 0.0
     energy = float(np.median(rms))
     dynamics = float(np.std(rms) / (np.mean(rms) + 1e-6))
     peak = float(np.max(np.abs(mono)))
-    score = 0.25 + min(0.45, energy * 1.8) + min(0.25, dynamics * 0.35) + min(0.15, peak * 0.2)
-    return float(max(0.15, min(1.0, score)))
+    score = 0.18 + min(0.55, energy * 3.4) + min(0.22, dynamics * 0.40) + min(0.18, peak * 0.28)
+    return float(max(0.12, min(1.0, score)))
 
 
 def blend_emotion_intensity(tagged: float, audio_intensity: float) -> float:
-    return clamp_intensity(0.55 * float(tagged) + 0.45 * float(audio_intensity))
+    tagged_v = float(tagged)
+    audio_v = float(audio_intensity)
+    # Keep shouted / tense delivery from being averaged back down to a calm tag.
+    if audio_v >= 0.62:
+        return clamp_intensity(max(tagged_v, 0.45 * tagged_v + 0.55 * audio_v, 0.55))
+    return clamp_intensity(0.40 * tagged_v + 0.60 * audio_v)
+
+
+def is_high_emotion(emotion: str | None, intensity: float | None = 0.4) -> bool:
+    raw = (emotion or "neutral").strip().lower()
+    name = normalize_emotion(raw)
+    level = clamp_intensity(intensity, 0.4)
+    if raw in {"shouting", "shout", "crying", "cry", "panic", "panicked"}:
+        return True
+    if name in HIGH_EMOTIONS and level >= 0.48:
+        return True
+    return level >= 0.72 and name not in {"whisper", "neutral"}
+
+
+def score_vocal_arousal(
+    *,
+    intensity_mean: float,
+    intensity_peak: float,
+    intensity_std: float,
+    f0_std: float = 0.0,
+    f0_slope: float = 0.0,
+    cadence: float = 0.0,
+    speaker_median_rms: float | None = None,
+) -> float:
+    """Map acoustics onto 0–1 arousal using speaker-relative RMS and pitch motion."""
+    rms = max(0.0, float(intensity_mean))
+    peak = max(0.0, float(intensity_peak))
+    median = float(speaker_median_rms) if speaker_median_rms and speaker_median_rms > 1e-5 else max(rms, 0.04)
+    relative = rms / max(median, 1e-4)
+    score = 0.22
+    score += min(0.38, max(0.0, relative - 0.85) * 0.42)
+    score += min(0.18, peak * 0.45)
+    score += min(0.12, float(intensity_std) * 1.4)
+    score += min(0.10, float(f0_std) / 180.0)
+    score += min(0.08, abs(float(f0_slope)) / 80.0)
+    score += min(0.10, max(0.0, float(cadence) - 3.5) * 0.04)
+    return float(max(0.12, min(0.98, score)))
+
+
+def classify_line_emotion(
+    text: str,
+    *,
+    intensity_mean: float = 0.0,
+    intensity_peak: float = 0.0,
+    intensity_std: float = 0.0,
+    intensity_class: str = "normal",
+    f0_std: float = 0.0,
+    f0_slope: float = 0.0,
+    cadence: float = 0.0,
+    tone: str = "mid",
+    speaker_median_rms: float | None = None,
+    tagged: EmotionTag | None = None,
+) -> EmotionTag:
+    """Combine lexical cues with speaker-relative acoustics so anger is not flattened."""
+    lexical = tagged.clamped() if tagged is not None else infer_emotion_offline(text)
+    arousal = score_vocal_arousal(
+        intensity_mean=intensity_mean,
+        intensity_peak=intensity_peak,
+        intensity_std=intensity_std,
+        f0_std=f0_std,
+        f0_slope=f0_slope,
+        cadence=cadence,
+        speaker_median_rms=speaker_median_rms,
+    )
+    emotion = lexical.emotion
+    intensity = max(lexical.intensity, arousal)
+    raw = text or ""
+    shouted = intensity_class in {"loud", "shout"} or intensity_peak >= 0.22 or intensity_mean >= 0.12
+    tense = f0_std >= 28.0 or abs(f0_slope) >= 12.0 or cadence >= 5.8
+    if intensity_class == "whisper":
+        emotion = "whisper"
+        intensity = min(intensity, 0.38)
+    elif shouted and (tense or raw.strip().endswith("!") or emotion in {"angry", "urgent", "neutral", "excited"}):
+        if emotion in {"sad", "whisper"} and intensity < 0.7:
+            pass
+        elif tone == "high" or emotion == "angry" or raw.strip().endswith("!"):
+            emotion = "angry" if (emotion in {"angry", "neutral", "urgent"} or shouted) else emotion
+            if emotion == "neutral":
+                emotion = "angry"
+        elif emotion == "neutral":
+            emotion = "excited"
+        intensity = max(intensity, 0.62 if intensity_class == "loud" else 0.78)
+    elif cadence >= 6.2 and emotion in {"neutral", "urgent"}:
+        emotion = "urgent"
+        intensity = max(intensity, 0.58)
+    elif tone == "high" and f0_slope > 10 and emotion == "neutral":
+        emotion = "excited"
+        intensity = max(intensity, 0.56)
+    if raw.strip().endswith("!"):
+        intensity = max(intensity, 0.64)
+        if emotion == "neutral":
+            emotion = "excited" if not shouted else "angry"
+    intensity = clamp_intensity(intensity)
+    if is_high_emotion(emotion, intensity):
+        intensity = max(intensity, 0.55)
+        intensity = min(0.95, intensity)
+    return EmotionTag(emotion, intensity).clamped()
