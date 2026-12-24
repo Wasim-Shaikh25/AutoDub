@@ -34,11 +34,15 @@ def frame_rms_envelope(
     if clip.size == 0:
         return np.zeros(0, dtype=np.float32), hop / float(sr)
     n_frames = int(np.ceil(clip.size / hop))
-    env = np.zeros(n_frames, dtype=np.float32)
-    for i in range(n_frames):
-        frame = clip[i * hop : min(clip.size, (i + 1) * hop)]
-        if frame.size:
-            env[i] = float(np.sqrt(np.mean(np.square(frame))))
+    padded = np.zeros(n_frames * hop, dtype=np.float32)
+    padded[: clip.size] = clip
+    frames = padded.reshape(n_frames, hop)
+    # Zero-pad the tail so a short last hop is not over-weighted.
+    counts = np.full(n_frames, hop, dtype=np.float32)
+    tail = clip.size - (n_frames - 1) * hop
+    if 0 < tail < hop:
+        counts[-1] = float(tail)
+    env = np.sqrt(np.sum(np.square(frames), axis=1) / np.maximum(counts, 1.0)).astype(np.float32)
     return env, hop / float(sr)
 
 

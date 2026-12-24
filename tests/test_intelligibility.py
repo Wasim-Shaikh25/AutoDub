@@ -14,7 +14,7 @@ from autodub.audio.intelligibility import (
 )
 from autodub.config import get_settings
 from autodub.models import DialogueSegment
-from autodub.stages.synthesize import _guard_unintelligible_takes
+from autodub.stages.synthesize import _guard_unintelligible_takes, release_stage5_models
 from autodub.tts.stub import StubTTS
 from tests.conftest import write_tone
 
@@ -80,6 +80,7 @@ def test_intelligibility_retry_keeps_best_take_and_falls_back_from_turbo(tmp_pat
         StubTTS().synthesize(jobs[0]["text"], Path(jobs[0]["output"]), language="en")
         return [{"id": jobs[0]["id"], "ok": True, "path": jobs[0]["output"]}]
 
+    release_stage5_models()
     monkeypatch.setattr("autodub.stages.synthesize.synthesize_jobs_parallel", fake_parallel)
     item = {
         "seg": DialogueSegment("seg_0000", 0.0, 1.2, "가지 마", translated="Don't go please."),

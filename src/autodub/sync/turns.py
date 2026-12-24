@@ -14,6 +14,8 @@ from autodub.models import DialogueSegment
 
 TERMINAL_PUNCT_RE = re.compile(r"""[.!?…]["')\]]*$""")
 MAX_TURN_GAP_S = 0.72
+SAME_SPEAKER_TURN_GAP_S = 0.58
+DRAMATIC_SILENCE_S = 1.20
 MAX_TURN_DURATION_S = 14.0
 MAX_TURN_WORDS = 42
 SHORT_FRAGMENT_WORDS = 4
@@ -104,26 +106,32 @@ def is_continuation_cue(
     if (previous.layer or "") != (current.layer or ""):
         return False
     gap = float(current.start) - float(previous.end)
-    if gap > float(max_gap_s) or gap < -0.12:
+    if gap < -0.12:
         return False
     prev_text = spoken_text(previous)
     curr_text = spoken_text(current)
     if not prev_text or not curr_text:
         return False
     same_speaker = (previous.speaker or "") == (current.speaker or "")
+    # Long dramatic silences stay split even for the same speaker.
+    if gap > DRAMATIC_SILENCE_S:
+        return False
+    if same_speaker and gap <= SAME_SPEAKER_TURN_GAP_S:
+        # Consecutive same-speaker cues with a short natural pause form one turn,
+        # including finished sentences that belong to the same spoken beat.
+        return True
+    if gap > float(max_gap_s):
+        return False
     if not has_terminal_punctuation(prev_text):
-        # Mid-sentence splits keep going for the same speaker, or across
-        # shattered speaker IDs when the next cue is clearly a continuation.
-        if same_speaker or starts_as_continuation(curr_text):
+        # Mid-sentence splits keep going across shattered speaker IDs when the
+        # next cue is clearly a continuation.
+        if starts_as_continuation(curr_text):
             return True
         return False
-    if same_speaker and gap <= 0.45 and starts_as_continuation(curr_text):
-        return True
     # Short leftover fragments of a finished sentence still belong with the
     # same speaker when the pause is tiny ("in this country.").
     if (
-        same_speaker
-        and gap <= 0.35
+        gap <= 0.35
         and word_count(curr_text) <= SHORT_FRAGMENT_WORDS
         and starts_as_continuation(curr_text)
     ):

@@ -84,10 +84,9 @@ def envelope_follower(
         return x
     hop = max(1, int(round(0.005 * sr)))
     n_frames = int(np.ceil(x.size / hop))
-    frames = np.zeros(n_frames, dtype=np.float32)
-    for i in range(n_frames):
-        sl = x[i * hop : min(x.size, (i + 1) * hop)]
-        frames[i] = float(np.max(sl)) if sl.size else 0.0
+    padded = np.zeros(n_frames * hop, dtype=np.float32)
+    padded[: x.size] = np.abs(x)
+    frames = np.max(padded.reshape(n_frames, hop), axis=1).astype(np.float32)
     hop_s = hop / float(sr)
     smoothed = _hop_envelope(frames, hop_s, attack_ms=attack_ms, release_ms=release_ms)
     return _upsample_gain(smoothed, x.size, sr, hop_s)
@@ -157,12 +156,9 @@ def _upsample_gain(gain: np.ndarray, n_samples: int, sr: int, hop_s: float) -> n
     if n_samples <= 0:
         return np.zeros(0, dtype=np.float32)
     hop = max(1, int(round(hop_s * sr)))
-    sample_gain = np.ones(n_samples, dtype=np.float32)
-    for i, g in enumerate(gain):
-        a = i * hop
-        b = min(n_samples, (i + 1) * hop)
-        if b > a:
-            sample_gain[a:b] = float(g)
-    if gain.size:
-        sample_gain[min(n_samples, gain.size * hop) :] = float(gain[-1])
-    return sample_gain
+    if gain.size == 0:
+        return np.ones(n_samples, dtype=np.float32)
+    sample_gain = np.repeat(np.asarray(gain, dtype=np.float32), hop)[:n_samples]
+    if sample_gain.size < n_samples:
+        sample_gain = np.pad(sample_gain, (0, n_samples - sample_gain.size), constant_values=float(gain[-1]))
+    return sample_gain.astype(np.float32)

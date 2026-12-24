@@ -120,10 +120,14 @@ def measure_clarity(
     sr: int,
     start: float,
     end: float,
+    *,
+    mixed_mono: np.ndarray | None = None,
+    fg_mono: np.ndarray | None = None,
+    bgm_mono: np.ndarray | None = None,
 ) -> dict:
-    mixed_m = to_mono(mixed)
-    fg_m = to_mono(fg)
-    bgm_m = to_mono(bgm)
+    mixed_m = mixed_mono if mixed_mono is not None else to_mono(mixed)
+    fg_m = fg_mono if fg_mono is not None else to_mono(fg)
+    bgm_m = bgm_mono if bgm_mono is not None else to_mono(bgm)
     a = max(0, int(round(start * sr)))
     b = min(len(mixed_m), int(round(end * sr)))
     if b <= a:
@@ -224,6 +228,7 @@ def compare_vocal_layers(
     end_overrun_s: float = 0.0,
     transcribe_fn=None,
     dubbed_wav: Path | None = None,
+    cached_intelligibility: dict | None = None,
 ) -> dict:
     """Compare separated original vocals against the dubbed vocal layer."""
     orig = to_mono(np.asarray(original_clip, dtype=np.float32))
@@ -237,10 +242,21 @@ def compare_vocal_layers(
     gender_mismatch = genders_conflict(orig_gender, dub_gender)
 
     intel = None
-    if dubbed_wav is not None and Path(dubbed_wav).exists():
-        intel = check_intelligibility(dubbed_wav, target_text, transcribe_fn=transcribe_fn)
-    words_ok = True if intel is None else bool(intel.ok)
-    wer = 0.0 if intel is None else float(intel.wer)
+    cached = cached_intelligibility or {}
+    cached_text = str(cached.get("text") or cached.get("target") or "")
+    reuse_cached = bool(cached.get("ok")) and (
+        not cached_text or cached_text.strip() == (target_text or "").strip()
+    )
+    if reuse_cached:
+        words_ok = True
+        wer = float(cached.get("wer") or 0.0)
+        transcript = str(cached.get("transcript") or target_text or "")
+    else:
+        if dubbed_wav is not None and Path(dubbed_wav).exists():
+            intel = check_intelligibility(dubbed_wav, target_text, transcribe_fn=transcribe_fn)
+        words_ok = True if intel is None else bool(intel.ok)
+        wer = 0.0 if intel is None else float(intel.wer)
+        transcript = "" if intel is None else intel.transcript
 
     orig_dur = max(0.04, float(original_duration) or 0.04)
     dub_dur = max(0.04, float(dubbed_duration) or 0.04)
@@ -281,7 +297,7 @@ def compare_vocal_layers(
         "gender_mismatch": gender_mismatch,
         "wer": round(wer, 4),
         "intelligibility_ok": words_ok,
-        "transcript": "" if intel is None else intel.transcript,
+        "transcript": transcript,
         "pace_ratio": round(pace_ratio, 4),
         "rushed": rushed,
         "slow": slow,

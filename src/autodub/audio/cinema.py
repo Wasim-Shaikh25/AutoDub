@@ -6,7 +6,7 @@ from pathlib import Path
 
 import numpy as np
 
-from autodub.audio.io import load_wav, save_wav, to_mono, to_stereo
+from autodub.audio.io import load_wav, load_wav_slice, save_wav, to_mono, to_stereo
 
 
 def blend_clip_for_cinema(
@@ -20,6 +20,8 @@ def blend_clip_for_cinema(
     sample_rate: int = 44100,
     fade_ms: int = 40,
     room: float | None = None,
+    reference_audio: np.ndarray | None = None,
+    reference_sr: int | None = None,
 ) -> Path:
     """Match spectrum to the original stem, add light room, and fade edges."""
     audio, sr = load_wav(clip_path)
@@ -28,12 +30,20 @@ def blend_clip_for_cinema(
         # Caller is expected to pass already-resampled clips; keep native rate otherwise.
         sample_rate = sr
     mono_ref = None
-    if reference_wav and Path(reference_wav).exists():
-        ref, ref_sr = load_wav(reference_wav)
+    if reference_audio is not None:
+        ref_mono = to_mono(np.asarray(reference_audio, dtype=np.float32))
+        ref_sr = int(reference_sr or sample_rate)
+        mono_ref = ref_mono if ref_mono.size else None
+        if mono_ref is not None and ref_sr != sample_rate and mono_ref.size:
+            duration = mono_ref.size / float(ref_sr)
+            target_n = max(1, int(round(duration * sample_rate)))
+            idx = np.clip((np.arange(target_n) * (ref_sr / sample_rate)).astype(int), 0, mono_ref.size - 1)
+            mono_ref = mono_ref[idx]
+    elif reference_wav and Path(reference_wav).exists():
+        slice_end = float(end) if end is not None else float(start) + max(0.04, stereo.shape[0] / float(sample_rate) + 0.05)
+        ref, ref_sr = load_wav_slice(reference_wav, start, slice_end)
         ref_mono = to_mono(ref)
-        a = max(0, int(start * ref_sr))
-        b = len(ref_mono) if end is None else min(len(ref_mono), int(end * ref_sr))
-        mono_ref = ref_mono[a:b] if b > a else None
+        mono_ref = ref_mono if ref_mono.size else None
         if mono_ref is not None and ref_sr != sample_rate and mono_ref.size:
             # Cheap nearest-neighbour resample of the short reference slice.
             duration = mono_ref.size / float(ref_sr)
@@ -44,12 +54,14 @@ def blend_clip_for_cinema(
     wet = 0.08 if (layer or "foreground") == "foreground" else 0.16
     if room is not None:
         wet = float(room)
+    air_amount = 0.18 if layer == "foreground" else 0.28
+    delay_ms = 18 if layer == "foreground" else 28
     blended = np.zeros_like(stereo)
     for ch in range(stereo.shape[1]):
         channel = stereo[:, ch]
         matched = match_spectrum(channel, mono_ref, sample_rate) if mono_ref is not None else channel
-        softened = rolloff_air(matched, sample_rate, amount=0.18 if layer == "foreground" else 0.28)
-        blended[:, ch] = add_early_reflections(softened, sample_rate, wet=wet, delay_ms=18 if layer == "foreground" else 28)
+        softened = rolloff_air(matched, sample_rate, amount=air_amount)
+        blended[:, ch] = add_early_reflections(softened, sample_rate, wet=wet, delay_ms=delay_ms)
     faded = apply_edge_fades(blended, sample_rate, fade_ms=fade_ms)
     peak = float(np.max(np.abs(faded))) if faded.size else 0.0
     if peak > 0.99:
