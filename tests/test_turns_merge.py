@@ -60,3 +60,25 @@ def test_long_pause_does_not_merge_even_without_period():
     ]
     turns, _ = merge_speaker_turns(segs)
     assert len(turns) == 2
+
+
+def test_same_speaker_short_pause_merges_finished_sentences():
+    segs = [
+        _cue(20, 30.0, 31.4, "We should leave now.", "SPEAKER_02"),
+        _cue(21, 31.7, 33.1, "The car is already waiting.", "SPEAKER_02"),
+        _cue(22, 33.4, 34.2, "Come on.", "SPEAKER_02"),
+    ]
+    turns, mapping = merge_speaker_turns(segs)
+    assert len(turns) == 1
+    assert turns[0].cue_ids == ["seg_0020", "seg_0021", "seg_0022"]
+    assert "car is already waiting" in turns[0].translated
+    assert mapping["seg_0021"] == turns[0].id
+
+
+def test_same_speaker_dramatic_silence_stays_split():
+    segs = [
+        _cue(30, 40.0, 41.2, "I trusted you.", "SPEAKER_04"),
+        _cue(31, 43.0, 44.4, "How could you do this?", "SPEAKER_04"),
+    ]
+    turns, _ = merge_speaker_turns(segs)
+    assert len(turns) == 2

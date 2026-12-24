@@ -155,10 +155,12 @@ class NLLBTranslator(Translator):
         duration_s: float,
         tts_duration_s: float,
     ) -> str:
-        # NLLB has no instruction rewrite head; compress the English line offline.
-        compressed = compress_english(current_translation, duration_s)
-        if compressed != current_translation:
-            return compressed
+        # NLLB has no instruction rewrite head. Never re-translate the source
+        # language here: that path turned verified "Call 911." into Korea's 119.
+        current = (current_translation or "").strip()
+        if current:
+            compressed = compress_english(current, duration_s)
+            return compressed or current
         shorter = self.translate(
             source_text,
             source_lang=source_lang,
@@ -177,9 +179,10 @@ class NLLBTranslator(Translator):
         duration_s: float,
         tts_duration_s: float,
     ) -> str:
-        expanded = expand_english(current_translation, duration_s)
-        if expanded != current_translation:
-            return expanded
+        current = (current_translation or "").strip()
+        if current:
+            expanded = expand_english(current, duration_s)
+            return expanded or current
         fuller = self.translate(
             source_text,
             source_lang=source_lang,

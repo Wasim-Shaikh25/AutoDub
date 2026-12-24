@@ -275,6 +275,12 @@ def _preload_clips(paths: list[Path], work: Path, sample_rate: int) -> None:
 def _load_clip(path: Path, work: Path, sample_rate: int) -> tuple[np.ndarray, int]:
     path = Path(path)
     token = _clip_cache_token(path)
+    try:
+        audio, sr = load_wav(path)
+        if int(sr) == int(sample_rate):
+            return to_stereo(audio), int(sample_rate)
+    except Exception:
+        pass
     rs = work / f"{path.stem}_{sample_rate}_{token}.wav"
     if not rs.exists():
         resample_wav(path, rs, sample_rate=sample_rate, channels=2)
@@ -375,20 +381,27 @@ def _sidechain_duck(
     bed_mono = to_mono(bed)
     speech_mono = to_mono(speech)
     hop = max(1, int(0.02 * sr))
-    duck_db = np.full(bed.shape[0], float(base_duck_db), dtype=np.float32)
-    for i in range(0, bed.shape[0], hop):
-        sl = slice(i, min(bed.shape[0], i + hop))
-        if float(np.max(envelope[sl])) < 0.08:
-            duck_db[sl] = 0.0
-            continue
-        bed_rms = float(np.sqrt(np.mean(np.square(bed_mono[sl]))))
-        speech_rms = float(np.sqrt(np.mean(np.square(speech_mono[sl]))))
-        if speech_rms <= 1e-8:
-            continue
-        bed_db = rms_to_db(bed_rms)
-        speech_db = rms_to_db(speech_rms)
-        needed = (bed_db + min_smr_db) - speech_db
-        duck_db[sl] = max(float(base_duck_db), needed, 0.0)
+    n = int(bed.shape[0])
+    n_frames = int(np.ceil(n / hop))
+    pad = n_frames * hop - n
+    env_pad = np.pad(envelope[:n], (0, pad))
+    bed_pad = np.pad(bed_mono[:n], (0, pad))
+    speech_pad = np.pad(speech_mono[:n], (0, pad))
+    env_frames = env_pad.reshape(n_frames, hop)
+    bed_frames = bed_pad.reshape(n_frames, hop)
+    speech_frames = speech_pad.reshape(n_frames, hop)
+    active = np.max(env_frames, axis=1) >= 0.08
+    bed_rms = np.sqrt(np.mean(np.square(bed_frames), axis=1))
+    speech_rms = np.sqrt(np.mean(np.square(speech_frames), axis=1))
+    duck_frames = np.full(n_frames, float(base_duck_db), dtype=np.float32)
+    duck_frames[~active] = 0.0
+    voiced = active & (speech_rms > 1e-8)
+    if np.any(voiced):
+        bed_db = 20.0 * np.log10(np.maximum(bed_rms[voiced], 1e-12))
+        speech_db = 20.0 * np.log10(np.maximum(speech_rms[voiced], 1e-12))
+        needed = (bed_db + float(min_smr_db)) - speech_db
+        duck_frames[voiced] = np.maximum(np.maximum(float(base_duck_db), needed), 0.0)
+    duck_db = np.repeat(duck_frames, hop)[:n].astype(np.float32)
     # Smooth the duck amount with the same attack/release so gain never jumps.
     duck_env = speech_activity_envelope(
         duck_db / max(1.0, float(np.max(duck_db) or 1.0)),

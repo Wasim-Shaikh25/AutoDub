@@ -118,6 +118,10 @@ def run_qa_repair(
     dub_intensity: list[float] = []
 
     fitted_by_id = {item.get("segment_id"): item for item in fitted}
+    mixed_mono = to_mono(mixed)
+    fg_mono = to_mono(fg)
+    bgm_mono = to_mono(bgm)
+    vocals_mono = to_mono(vocals)
 
     def _measure(item: dict) -> dict:
         seg_id = str(item.get("segment_id") or "")
@@ -127,13 +131,23 @@ def run_qa_repair(
         original = originals.get(seg_id)
         orig_start = float(item.get("original_start") or (original.start if original else start))
         orig_end = float(item.get("original_end") or (original.end if original else end))
-        clarity = measure_clarity(mixed, fg, bgm, sr, start, end)
+        clarity = measure_clarity(
+            mixed,
+            fg,
+            bgm,
+            sr,
+            start,
+            end,
+            mixed_mono=mixed_mono,
+            fg_mono=fg_mono,
+            bgm_mono=bgm_mono,
+        )
         a = max(0, int(round(orig_start * sr)))
-        b = min(vocals.shape[0], int(round(orig_end * sr)))
-        orig_feat = intensity_features(to_mono(vocals[a:b]), sr) if b > a else intensity_features(np.zeros(1), sr)
+        b = min(vocals_mono.shape[0], int(round(orig_end * sr)))
+        orig_feat = intensity_features(vocals_mono[a:b], sr) if b > a else intensity_features(np.zeros(1), sr)
         da = max(0, int(round(start * sr)))
-        db = min(fg.shape[0], int(round(end * sr)))
-        dub_feat = intensity_features(to_mono(fg[da:db]), sr) if db > da else intensity_features(np.zeros(1), sr)
+        db = min(fg_mono.shape[0], int(round(end * sr)))
+        dub_feat = intensity_features(fg_mono[da:db], sr) if db > da else intensity_features(np.zeros(1), sr)
         comparison = compare_intensity(orig_feat, dub_feat)
         source_text = original.text if original else str(item.get("original_text") or "")
         translated = str(
@@ -187,17 +201,29 @@ def run_qa_repair(
         translation_rows.append({"segment_id": row["seg_id"], "text": row["translated"], **row["sanity"]})
 
     sync_by_id = {row.get("segment_id"): row for row in (sync_audit.get("segments") or [])}
-    layer_rows: list[dict] = []
-    for item in sync_segments:
-        if str(item.get("layer") or LAYER_FOREGROUND) != LAYER_FOREGROUND:
-            continue
+    turn_map = dict(report.get("turn_map") or {})
+    intel_by_id = {
+        str(row.get("segment_id")): row
+        for row in (report.get("tts_intelligibility") or [])
+        if isinstance(row, dict) and row.get("segment_id")
+    }
+
+    def _fitted_for(seg_id: str) -> dict:
+        if seg_id in fitted_by_id:
+            return fitted_by_id[seg_id]
+        turn_id = turn_map.get(seg_id)
+        if turn_id and turn_id in fitted_by_id:
+            return fitted_by_id[turn_id]
+        return {}
+
+    def _layer_compare(item: dict) -> dict:
         seg_id = str(item.get("segment_id") or "")
         original = originals.get(seg_id)
         start = float(item.get("placed_start") or 0.0)
         end = float(item.get("placed_end") or start)
         orig_start = float(item.get("original_start") or (original.start if original else start))
         orig_end = float(item.get("original_end") or (original.end if original else end))
-        fitted_item = fitted_by_id.get(seg_id) or {}
+        fitted_item = _fitted_for(seg_id)
         dubbed_wav = Path(fitted_item["path"]) if fitted_item.get("path") else None
         target_text = str(
             item.get("rewritten_text")
@@ -206,6 +232,11 @@ def run_qa_repair(
             or ""
         )
         sync_row = sync_by_id.get(seg_id) or {}
+        cached_intel = fitted_item.get("tts_intelligibility") or intel_by_id.get(seg_id) or intel_by_id.get(
+            str(turn_map.get(seg_id) or "")
+        )
+        if isinstance(cached_intel, dict) and "text" not in cached_intel:
+            cached_intel = {**cached_intel, "text": fitted_item.get("text") or target_text}
         comparison = compare_vocal_layers(
             slice_audio(vocals, sr, orig_start, orig_end),
             slice_audio(fg, sr, start, end),
@@ -216,8 +247,20 @@ def run_qa_repair(
             start_drift_s=float(sync_row.get("start_drift_s") or 0.0),
             end_overrun_s=float(sync_row.get("end_overrun_s") or 0.0),
             dubbed_wav=dubbed_wav if dubbed_wav and dubbed_wav.exists() else None,
+            cached_intelligibility=cached_intel if isinstance(cached_intel, dict) else None,
         )
-        layer_rows.append({"segment_id": seg_id, "speaker": item.get("speaker"), **comparison})
+        return {"segment_id": seg_id, "speaker": item.get("speaker"), **comparison}
+
+    layer_items = [
+        item for item in sync_segments if str(item.get("layer") or LAYER_FOREGROUND) == LAYER_FOREGROUND
+    ]
+    layer_workers = cpu_prep_workers(pending=len(layer_items) or 1)
+    logger.info("Stage 6 QA layer compare %s segments with %s CPU threads", len(layer_items), layer_workers)
+    if layer_workers == 1 or len(layer_items) <= 1:
+        layer_rows = [_layer_compare(item) for item in layer_items]
+    else:
+        with ThreadPoolExecutor(max_workers=layer_workers, thread_name_prefix="stage6-layer") as pool:
+            layer_rows = list(pool.map(_layer_compare, layer_items))
 
     median_speech = safe_median(speech_levels, default=-22.0)
     clarity_fail = 0
@@ -315,7 +358,7 @@ def run_qa_repair(
             end = float(item.get("placed_end") or start)
             orig_start = float(item.get("original_start") or (original.start if original else start))
             orig_end = float(item.get("original_end") or (original.end if original else end))
-            fitted_item = fitted_by_id.get(row["segment_id"]) or {}
+            fitted_item = _fitted_for(row["segment_id"])
             dubbed_wav = Path(fitted_item["path"]) if fitted_item.get("path") else None
             comparison = compare_vocal_layers(
                 slice_audio(vocals, sr, orig_start, orig_end),
@@ -338,7 +381,19 @@ def run_qa_repair(
             continue
         start = float(item.get("placed_start") or 0.0)
         end = float(item.get("placed_end") or start)
-        repaired_margins.append(measure_clarity(mixed, fg, bgm, sr, start, end)["margin_db"])
+        repaired_margins.append(
+            measure_clarity(
+                mixed,
+                fg,
+                bgm,
+                sr,
+                start,
+                end,
+                mixed_mono=to_mono(mixed),
+                fg_mono=to_mono(fg),
+                bgm_mono=bgm_mono,
+            )["margin_db"]
+        )
     clarity_pass = sum(1 for margin in repaired_margins if margin >= CLARITY_REPAIR_DB)
     clarity_total = max(1, len(repaired_margins))
     translation_flags = [row for row in translation_rows if not row.get("ok")]
@@ -406,20 +461,20 @@ def _resynthesize_failed_qa_segments(
     repairs: list[dict] = []
     tts = None
     try:
-        unload_intelligibility_model()
         release_cuda_memory("before Stage 6 QA re-synthesis")
         tts = build_tts(settings)
         for row in failed[:MAX_QA_RESYNTH]:
             seg_id = str(row.get("segment_id") or "")
             fitted_item = fitted_by_id.get(seg_id) or {}
-            dest = Path(fitted_item.get("path") or "")
+            dest_raw = str(fitted_item.get("path") or "").strip()
+            dest = Path(dest_raw) if dest_raw else None
             original = originals.get(seg_id)
             text = str(
                 fitted_item.get("text")
                 or (original.translated if original else "")
                 or ""
             ).strip()
-            if not text or not dest:
+            if not text or dest is None:
                 row["repair"] = "skipped_missing_clip"
                 continue
             speaker = str(fitted_item.get("speaker") or (original.speaker if original else "") or "")

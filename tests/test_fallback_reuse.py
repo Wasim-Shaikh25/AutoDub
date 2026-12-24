@@ -4,12 +4,18 @@ from pathlib import Path
 
 from autodub.config import get_settings
 from autodub.models import DialogueSegment
-from autodub.stages.synthesize import _guard_unintelligible_takes
+from autodub.stages.synthesize import (
+    _guard_unintelligible_takes,
+    release_stage5_models,
+    reset_stage5_model_load_counts,
+)
 from autodub.tts.stub import StubTTS
 from tests.conftest import write_tone
 
 
 def test_intelligibility_loop_loads_tts_once(tmp_path: Path, monkeypatch):
+    release_stage5_models()
+    reset_stage5_model_load_counts()
     loads = {"n": 0}
 
     class CountingTTS(StubTTS):

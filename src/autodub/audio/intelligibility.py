@@ -259,6 +259,16 @@ def _whisper_available() -> bool:
 
 
 _WHISPER_MODEL = None
+_WHISPER_LOAD_COUNT = 0
+
+
+def intelligibility_load_count() -> int:
+    return int(_WHISPER_LOAD_COUNT)
+
+
+def reset_intelligibility_load_count() -> None:
+    global _WHISPER_LOAD_COUNT
+    _WHISPER_LOAD_COUNT = 0
 
 
 def intelligibility_whisper_device(requested: str = "auto") -> tuple[str, str]:
@@ -270,7 +280,7 @@ def intelligibility_whisper_device(requested: str = "auto") -> tuple[str, str]:
 
 
 def _whisper_transcribe(wav_path: Path) -> str:
-    global _WHISPER_MODEL
+    global _WHISPER_MODEL, _WHISPER_LOAD_COUNT
     from faster_whisper import WhisperModel
 
     if _WHISPER_MODEL is None:
@@ -279,6 +289,7 @@ def _whisper_transcribe(wav_path: Path) -> str:
         for name in ("tiny.en", "base.en"):
             try:
                 _WHISPER_MODEL = WhisperModel(name, device=device, compute_type=compute_type)
+                _WHISPER_LOAD_COUNT += 1
                 logger.info(
                     "Loaded faster-whisper %s for TTS intelligibility checks on %s (%s)",
                     name,
@@ -294,6 +305,7 @@ def _whisper_transcribe(wav_path: Path) -> str:
                     device, compute_type = "cpu", "int8"
                     try:
                         _WHISPER_MODEL = WhisperModel(name, device=device, compute_type=compute_type)
+                        _WHISPER_LOAD_COUNT += 1
                         logger.info(
                             "Loaded faster-whisper %s for TTS intelligibility checks on %s (%s)",
                             name,

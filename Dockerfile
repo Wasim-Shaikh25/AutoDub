@@ -73,6 +73,37 @@ RUN python -m pip install --upgrade pip "setuptools<81" wheel \
         --index-url https://download.pytorch.org/whl/cu124 \
     && (python -c "import pkg_resources" || python -m pip install "setuptools<81") \
     && python - <<'PY'
+# torch 2.6.0+cu124 needs CUDA 12 cuDNN 9.1. Later wheels (ctranslate2 /
+# transformers) can install nvidia-*-cu13, which overwrite nvidia/cudnn/lib
+# with a CUDA 13 build (9.28) and crash Demucs with CUDNN_STATUS_NOT_INITIALIZED.
+import importlib.metadata as metadata
+import subprocess
+import sys
+
+installed = []
+for dist in metadata.distributions():
+    name = (dist.metadata.get("Name") or "").strip()
+    if name:
+        installed.append(name)
+drop = [name for name in installed if name.lower().endswith("-cu13") or name.lower().endswith("_cu13")]
+if drop:
+    subprocess.check_call([sys.executable, "-m", "pip", "uninstall", "-y", *drop])
+subprocess.check_call(
+    [
+        sys.executable,
+        "-m",
+        "pip",
+        "install",
+        "--force-reinstall",
+        "--no-cache-dir",
+        "nvidia-cudnn-cu12==9.1.0.70",
+        "nvidia-cublas-cu12",
+        "nvidia-cuda-runtime-cu12",
+    ]
+)
+print("PINNED CUDA12", "removed", drop or "none")
+PY
+    && python - <<'PY'
 import sysconfig
 from pathlib import Path
 
@@ -84,10 +115,15 @@ assert cudnn.is_dir(), f"missing {cudnn}"
 assert cublas.is_dir(), f"missing {cublas}"
 assert any(cudnn.glob("libcudnn_ops.so.9*")), f"cuDNN 9 ops library missing in {cudnn}"
 assert any(cublas.glob("libcublas.so.12*")), f"cuBLAS 12 missing in {cublas}"
+cudnn_bins = sorted(path.name for path in cudnn.glob("libcudnn.so.9*"))
+assert any(name.startswith("libcudnn.so.9.1") or name == "libcudnn.so.9" for name in cudnn_bins) or any(
+    cudnn.glob("libcudnn.so.9.1*")
+), f"CUDA 12 cuDNN 9.1 missing in {cudnn}: {cudnn_bins}"
+assert not any(cudnn.glob("libcudnn.so.9.2*")), f"CUDA 13 cuDNN shadowed CUDA 12 libs in {cudnn}: {cudnn_bins}"
 conf = Path("/etc/ld.so.conf.d/autodub-nvidia.conf")
 lines = [str(path) for path in (cudnn, cublas, cudart) if path.is_dir()]
 conf.write_text("\n".join(lines) + "\n", encoding="utf-8")
-print("NVIDIA LIBS", purelib, *lines)
+print("NVIDIA LIBS", purelib, *lines, "cudnn", cudnn_bins)
 PY
 
 RUN ldconfig
@@ -120,7 +156,13 @@ cudnn = Path("/usr/local/lib/python3.11/dist-packages/nvidia/cudnn/lib")
 cublas = Path("/usr/local/lib/python3.11/dist-packages/nvidia/cublas/lib")
 assert any(cudnn.glob("libcudnn_ops.so.9*")), cudnn
 assert any(cublas.glob("libcublas.so.12*")), cublas
+assert any(cudnn.glob("libcudnn.so.9.1*")) or any(cudnn.glob("libcudnn.so.9")), cudnn
+assert not any(cudnn.glob("libcudnn.so.9.2*")), f"CUDA 13 cuDNN must not shadow CUDA 12: {list(cudnn.glob('libcudnn.so.9*'))}"
 assert "nvidia/cudnn/lib" in os.environ.get("LD_LIBRARY_PATH", "")
+import importlib.metadata as metadata
+dist_names = {(dist.metadata.get("Name") or "").lower() for dist in metadata.distributions()}
+assert "nvidia-cudnn-cu12" in dist_names, dist_names
+assert "nvidia-cudnn-cu13" not in dist_names, dist_names
 assert ChatterboxTurboTTS is not None
 assert faster_whisper is not None
 print(

@@ -11,6 +11,7 @@ from autodub.audio.align import load_bleed_windows
 from autodub.audio.bleed import suppress_vocal_bleed
 from autodub.audio.cinema import blend_clip_for_cinema
 from autodub.audio.ffmpeg import encode_audio, mux_video, probe_duration
+from autodub.audio.io import load_wav, to_mono
 from autodub.audio.loudness import resolve_target_lufs
 from autodub.audio.mix import mix_timeline, render_dialogue_stem
 from concurrent.futures import ThreadPoolExecutor
@@ -61,18 +62,39 @@ def run_assemble(
     if settings.cinema_blend:
         cinema_dir = stage_dir / "cinema"
         cinema_dir.mkdir(parents=True, exist_ok=True)
+        vocals_mono = None
+        vocals_sr = None
+        if vocals.exists():
+            vocals_audio, vocals_sr = load_wav(vocals)
+            vocals_mono = to_mono(vocals_audio)
+
         def _blend(item: dict) -> dict:
             src = Path(item["path"])
             dst = cinema_dir / src.name
             start = float(item["start"])
+            ref_slice = None
+            if vocals_mono is not None and vocals_sr:
+                a = max(0, int(round(start * vocals_sr)))
+                clip_dur = 0.4
+                try:
+                    from autodub.audio.io import duration_seconds
+
+                    clip_audio, clip_sr = load_wav(src)
+                    clip_dur = duration_seconds(clip_audio, clip_sr)
+                except Exception:
+                    clip_dur = 0.4
+                b = min(len(vocals_mono), int(round((start + clip_dur + 0.05) * vocals_sr)))
+                ref_slice = vocals_mono[a:b] if b > a else None
             blend_clip_for_cinema(
                 src,
                 dst,
-                reference_wav=vocals if vocals.exists() else None,
+                reference_wav=None,
                 start=start,
                 layer=str(item.get("layer") or LAYER_FOREGROUND),
                 sample_rate=settings.sample_rate,
                 fade_ms=settings.cinema_fade_ms,
+                reference_audio=ref_slice,
+                reference_sr=vocals_sr,
             )
             updated = dict(item)
             updated["path"] = str(dst)

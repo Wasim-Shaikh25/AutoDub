@@ -65,7 +65,7 @@ from autodub.sync.engine import (
 )
 from autodub.sync.turns import expand_turn_window, merge_speaker_turns
 from autodub.sync.rewrite import RewriteCandidate, pick_closest, rewrite_direction
-from autodub.translate.base import Translator, target_word_budget
+from autodub.translate.base import Translator, compress_english, condense_to_window, expand_english, target_word_budget
 from autodub.translate.factory import build_translator
 from autodub.translate.fallback import FallbackTranslator
 from autodub.translate.local_llm import LocalLLMTranslator
@@ -83,6 +83,62 @@ from autodub.tts.guard import (
 from autodub.tts.parallel import synthesize_jobs_parallel
 
 logger = logging.getLogger(__name__)
+
+_STAGE5_TTS = None
+_STAGE5_FALLBACK_TTS = None
+_STAGE5_TTS_LOADS = 0
+_STAGE5_FALLBACK_LOADS = 0
+_STAGE5_TTS_LOCK = threading.Lock()
+
+
+def stage5_model_load_counts() -> dict[str, int]:
+    return {"tts": int(_STAGE5_TTS_LOADS), "fallback": int(_STAGE5_FALLBACK_LOADS)}
+
+
+def reset_stage5_model_load_counts() -> None:
+    global _STAGE5_TTS_LOADS, _STAGE5_FALLBACK_LOADS
+    _STAGE5_TTS_LOADS = 0
+    _STAGE5_FALLBACK_LOADS = 0
+
+
+def _cached_stage5_tts(settings: Settings):
+    global _STAGE5_TTS, _STAGE5_TTS_LOADS
+    with _STAGE5_TTS_LOCK:
+        if _STAGE5_TTS is None:
+            _STAGE5_TTS = build_tts(settings)
+            _STAGE5_TTS_LOADS += 1
+            logger.info("Loaded Stage 5 TTS once for retries, rewrites, and pause alignment")
+        return _STAGE5_TTS
+
+
+def _cached_fallback_tts(settings: Settings):
+    global _STAGE5_FALLBACK_TTS, _STAGE5_FALLBACK_LOADS
+    with _STAGE5_TTS_LOCK:
+        if _STAGE5_FALLBACK_TTS is None:
+            fallback_settings = settings.model_copy(update={"tts": "chatterbox"})
+            _STAGE5_FALLBACK_TTS = build_tts(fallback_settings)
+            _STAGE5_FALLBACK_LOADS += 1
+            logger.info("Loading standard Chatterbox once for the intelligibility retry loop")
+        return _STAGE5_FALLBACK_TTS
+
+
+def release_stage5_models() -> None:
+    global _STAGE5_TTS, _STAGE5_FALLBACK_TTS
+    with _STAGE5_TTS_LOCK:
+        for attr in ("_STAGE5_TTS", "_STAGE5_FALLBACK_TTS"):
+            model = globals()[attr]
+            globals()[attr] = None
+            if model is None:
+                continue
+            try:
+                model.unload()
+            except Exception:
+                pass
+
+
+def _verified_target_subtitles(work_dir: Path) -> bool:
+    meta = load_subtitle_meta(work_dir)
+    return str(meta.get("subtitle_mode") or "none") in {"external_target", "embedded_target"}
 
 
 def sync_config_from_settings(settings: Settings) -> SyncConfig:
@@ -176,7 +232,10 @@ def run_synthesize(
         media_duration = probe_duration(work_dir / "stage1" / "audio.wav")
 
     unload_intelligibility_model()
+    release_stage5_models()
+    reset_stage5_model_load_counts()
     release_cuda_memory("before Stage 5 TTS workers")
+    verified_target = _verified_target_subtitles(work_dir)
 
     prepared, faults = prepare_stage5_lines(work_dir, segments, refs, settings, raw_dir)
     vocals_path = work_dir / "stage1" / "vocals.wav"
@@ -290,14 +349,15 @@ def run_synthesize(
                 rewrite_items.append(item)
 
         if rewrite_items:
-            translator = translator or build_translator(settings)
-            local_llm_rewrite = _translator_uses_local_llm(translator, settings)
+            if not verified_target:
+                translator = translator or build_translator(settings)
+            local_llm_rewrite = (not verified_target) and _translator_uses_local_llm(translator, settings)
             if local_llm_rewrite:
                 tts_owned = _pause_tts_for_llm(tts_owned, workers=workers, settings=settings)
             active = list(rewrite_items)
             for attempt in range(1, config.max_rewrite_attempts + 1):
                 rewrite_jobs: list[dict] = []
-                if translator is None:
+                if translator is None and not verified_target:
                     translator = build_translator(settings)
                     if local_llm_rewrite:
                         tts_owned = _pause_tts_for_llm(tts_owned, workers=workers, settings=settings)
@@ -318,6 +378,7 @@ def run_synthesize(
                         direction=direction,
                         tts_duration=tts_dur,
                         window=window,
+                        verified_target=verified_target,
                     )
                     if not rewritten or rewritten.strip() == text.strip():
                         rewritten = _rewrite_line(
@@ -329,6 +390,7 @@ def run_synthesize(
                             tts_duration=tts_dur,
                             window=window,
                             tighter=True,
+                            verified_target=verified_target,
                         )
                     text = (rewritten or text).strip()
                     cand_path = raw_dir / f"{item['seg'].id}_r{attempt}.wav"
@@ -346,9 +408,13 @@ def run_synthesize(
                     logger.info("Stage 5 paused TTS workers during LLM rewrite; resuming full-parallel TTS")
                 rewrite_workers = workers
                 try:
-                    # Never pass a main-process TTS instance here: that forces
-                    # tts.parallel to run every rewrite serially.
-                    synthesize_jobs_parallel(rewrite_jobs, settings, workers=rewrite_workers, tts=None)
+                    rewrite_tts = tts_owned or _cached_stage5_tts(settings)
+                    synthesize_jobs_parallel(
+                        rewrite_jobs,
+                        settings,
+                        workers=1 if rewrite_tts is not None else rewrite_workers,
+                        tts=rewrite_tts,
+                    )
                 except Exception as exc:  # noqa: BLE001
                     logger.warning("Rewrite TTS failed (%s); keeping previous takes", exc)
                     _synthesize_remaining_serial(rewrite_jobs, settings, None)
@@ -423,6 +489,9 @@ def run_synthesize(
                 chosen_path = Path(chosen.path)
                 if chosen_path.resolve() != item["raw_path"].resolve() and chosen_path.exists():
                     shutil.copy2(chosen_path, item["raw_path"])
+                    item["needs_intel_recheck"] = True
+                if (chosen.text or "").strip() != (item.get("text") or "").strip():
+                    item["needs_intel_recheck"] = True
                 text = chosen.text
                 tts_dur = chosen.duration
                 rewrite_count = chosen.attempt
@@ -434,7 +503,12 @@ def run_synthesize(
                 pending_finalize.append(item)
             texts[seg.id] = item["final_text"]
 
-        _resynthesize_paused_lines(pending_finalize, texts, settings)
+        _resynthesize_paused_lines(
+            pending_finalize,
+            texts,
+            settings,
+            tts=tts_owned or (_cached_stage5_tts(settings) if pending_finalize else None),
+        )
         for item in pending_finalize:
             tts_dur = float(item.get("final_duration") or 0.25)
             if item["raw_path"].exists():
@@ -445,15 +519,21 @@ def run_synthesize(
                     pass
                 _guard_single_take(item, settings, window_by_id, faults)
             item["final_duration"] = tts_dur
-        _guard_unintelligible_takes(
-            pending_finalize,
-            settings,
-            set(),
-            window_by_id,
-            tts_owned,
-            workers=1,
-            faults=faults,
-        )
+        recheck = [
+            item
+            for item in pending_finalize
+            if item.get("needs_intel_recheck") or not (item.get("tts_intelligibility") or {}).get("checked")
+        ]
+        if recheck:
+            _guard_unintelligible_takes(
+                recheck,
+                settings,
+                set(),
+                window_by_id,
+                tts_owned or _cached_stage5_tts(settings),
+                workers=1,
+                faults=faults,
+            )
         for item in pending_finalize:
             seg = item["seg"]
             tts_dur = float(item.get("final_duration") or 0.25)
@@ -496,6 +576,7 @@ def run_synthesize(
     finally:
         if tts_owned is not None:
             tts_owned.unload()
+        release_stage5_models()
         if translator is not None:
             translator.unload()
         unload_intelligibility_model()
@@ -503,6 +584,7 @@ def run_synthesize(
 
     decisions = plan_placements(clips, media_duration=media_duration, config=config)
     by_id = {s.id: s for s in segments}
+    prepared_by_id = {item["seg"].id: item for item in prepared}
     fitted: list[dict] = []
     report_segments = []
     attempts_retry, backoff = retry_settings(settings)
@@ -587,6 +669,7 @@ def run_synthesize(
                 "original_db": seg.original_db,
                 "target_db": matched_db,
                 "speaker": seg.speaker,
+                "tts_intelligibility": (prepared_by_id.get(decision.segment_id) or {}).get("tts_intelligibility"),
             }
         )
         report_segments.append(decision.to_dict())
@@ -974,9 +1057,23 @@ def _rewrite_line(
     tts_duration: float,
     window: float | None = None,
     tighter: bool = False,
+    verified_target: bool = False,
 ) -> str:
     base = float(window if window is not None else seg.duration)
     target = base * (0.85 if tighter and direction == "shorter" else 1.0)
+    current = (text or "").strip()
+    if verified_target:
+        # Verified target-language subtitles stay in the target language.
+        # Never send them back through NLLB source-language re-translation.
+        if direction == "fuller":
+            fuller_target = base * (1.1 if tighter else 1.0)
+            return expand_english(current, fuller_target) or current
+        tightened = condense_to_window(
+            current,
+            max(0.4, target),
+            target_lang=settings.target_lang,
+        )
+        return compress_english(tightened or current, max(0.4, target)) or current
     attempts, backoff = retry_settings(settings)
     if direction == "fuller":
         target = base * (1.1 if tighter else 1.0)
@@ -1277,11 +1374,16 @@ def _paused_line_needed(item: dict, text: str) -> bool:
     return len(words) >= 2
 
 
-def _resynthesize_paused_lines(items: list[dict], texts: dict[str, str], settings: Settings) -> None:
+def _resynthesize_paused_lines(
+    items: list[dict],
+    texts: dict[str, str],
+    settings: Settings,
+    tts=None,
+) -> None:
     pending = [item for item in items if _paused_line_needed(item, texts.get(item["seg"].id, item.get("text") or ""))]
     if not pending:
         return
-    owned = build_tts(settings)
+    owned = tts or _cached_stage5_tts(settings)
     try:
         for item in pending:
             text = texts.get(item["seg"].id, item.get("text") or "")
@@ -1306,10 +1408,13 @@ def _resynthesize_paused_lines(items: list[dict], texts: dict[str, str], setting
                     sample_rate=settings.sample_rate,
                 )
                 item["tts_dur"] = wav_duration(item["raw_path"])
+                item["needs_intel_recheck"] = True
             except Exception as exc:  # noqa: BLE001
                 logger.warning("Pause-aligned resynthesis skipped for %s: %s", item["seg"].id, exc)
     finally:
-        owned.unload()
+        if tts is None:
+            # Keep the Stage 5 cached backend loaded for later rewrite/QA retries.
+            pass
 
 
 def _resynthesize_paused_line(item: dict, text: str, settings: Settings, tts) -> None:
@@ -1419,13 +1524,12 @@ def _guard_runaway_takes(
                 try:
                     # Use a caller-supplied backend when present (tests); otherwise
                     # keep retries off the main-process model so later rewrites stay parallel.
-                    unload_intelligibility_model()
-                    release_cuda_memory("before Stage 5 guard retry pool")
+                    retry_tts = tts or _cached_stage5_tts(settings)
                     synthesize_jobs_parallel(
                         [job],
                         settings,
-                        workers=1 if tts is not None else max(1, workers),
-                        tts=tts,
+                        workers=1,
+                        tts=retry_tts,
                     )
                     _trim_wav_path(retry_path, item, settings)
                     new_dur = wav_duration(retry_path)
@@ -1492,6 +1596,7 @@ def _pause_tts_for_llm(tts: TTSBackend | None, *, workers: int, settings: Settin
             tts.unload()
         except Exception:
             pass
+    release_stage5_models()
     release_cuda_memory("Stage 5 pause TTS workers for LLM rewrite")
     gpu = primary_gpu(probe_gpus() if resolve_device(settings.device) == "cuda" else [])
     total = float(gpu.total_gb) if gpu is not None else 0.0
@@ -1525,10 +1630,8 @@ def _guard_unintelligible_takes(
     retries = MAX_INTELLIGIBILITY_RETRIES
     fallback_tts = None
     turbo_retry_tts = tts
-    owned_loop_tts = False
     if turbo_retry_tts is None:
-        turbo_retry_tts = build_tts(settings)
-        owned_loop_tts = True
+        turbo_retry_tts = _cached_stage5_tts(settings)
         logger.info("Loaded Stage 5 TTS once for the intelligibility retry loop")
     try:
         for item in prepared:
@@ -1581,8 +1684,7 @@ def _guard_unintelligible_takes(
                 if settings.tts == "chatterbox-turbo" and attempt >= retries:
                     retry_settings_obj = settings.model_copy(update={"tts": "chatterbox"})
                     if fallback_tts is None:
-                        logger.info("Loading standard Chatterbox once for the intelligibility retry loop")
-                        fallback_tts = build_tts(retry_settings_obj)
+                        fallback_tts = _cached_fallback_tts(settings)
                     retry_tts = fallback_tts
                     logger.info(
                         "Intelligibility retry %s for %s using cached standard Chatterbox",
@@ -1590,8 +1692,6 @@ def _guard_unintelligible_takes(
                         item["seg"].id,
                     )
                 try:
-                    unload_intelligibility_model()
-                    release_cuda_memory("before Stage 5 intelligibility retry")
                     synthesize_jobs_parallel(
                         [job],
                         retry_settings_obj,
@@ -1635,18 +1735,10 @@ def _guard_unintelligible_takes(
                 chosen_score.ok,
                 chosen_score.wer,
             )
+            item["needs_intel_recheck"] = False
     finally:
-        if fallback_tts is not None:
-            try:
-                fallback_tts.unload()
-            except Exception:
-                pass
-        if owned_loop_tts and turbo_retry_tts is not None:
-            try:
-                turbo_retry_tts.unload()
-            except Exception:
-                pass
-        release_cuda_memory("after Stage 5 intelligibility fallback unload")
+        # Keep tiny.en and fallback TTS loaded for the rest of Stage 5.
+        pass
     return tts
 
 
