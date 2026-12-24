@@ -71,11 +71,14 @@ RUN python -m pip install --upgrade pip "setuptools<81" wheel \
     && python -m pip install \
         torch==2.6.0 torchaudio==2.6.0 torchvision==0.21.0 \
         --index-url https://download.pytorch.org/whl/cu124 \
-    && (python -c "import pkg_resources" || python -m pip install "setuptools<81") \
-    && python - <<'PY'
+    && (python -c "import pkg_resources" || python -m pip install "setuptools<81")
+
+# Each Python heredoc is its own RUN. Docker ends a RUN at the heredoc
+# terminator, so a following `&&` is parsed as a new instruction.
 # torch 2.6.0+cu124 needs CUDA 12 cuDNN 9.1. Later wheels (ctranslate2 /
 # transformers) can install nvidia-*-cu13, which overwrite nvidia/cudnn/lib
 # with a CUDA 13 build (9.28) and crash Demucs with CUDNN_STATUS_NOT_INITIALIZED.
+RUN python - <<'PY'
 import importlib.metadata as metadata
 import subprocess
 import sys
@@ -103,7 +106,8 @@ subprocess.check_call(
 )
 print("PINNED CUDA12", "removed", drop or "none")
 PY
-    && python - <<'PY'
+
+RUN python - <<'PY'
 import sysconfig
 from pathlib import Path
 
