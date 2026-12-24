@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 import json
 from pathlib import Path
 
@@ -70,9 +72,27 @@ def cut_window(video: Path, dst: Path, start: float, end: float) -> Path:
             "copy",
             "-avoid_negative_ts",
             "make_zero",
+            "-muxpreload",
+            "0",
+            "-muxdelay",
+            "0",
             str(dst),
         ]
     )
+    try:
+        from autodub.audio.ffmpeg import normalize_container_pts, probe_av_timing
+
+        normalize_container_pts(dst, dst)
+        timing = probe_av_timing(dst)
+        if abs(float(timing.get("offset_s") or 0.0)) > 0.030:
+            logging.getLogger(__name__).warning(
+                "Dense cut still has A/V start offset %.3fs (video=%.3fs audio=%.3fs); Stage 1 will realign audio",
+                timing.get("offset_s", 0.0),
+                timing.get("video_start", 0.0),
+                timing.get("audio_start", 0.0),
+            )
+    except Exception:
+        pass
     return dst
 
 

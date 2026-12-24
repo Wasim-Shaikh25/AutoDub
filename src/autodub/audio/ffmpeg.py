@@ -8,7 +8,11 @@ import shutil
 import subprocess
 from pathlib import Path
 
+import numpy as np
+
 logger = logging.getLogger(__name__)
+
+AV_SYNC_TOLERANCE_S = 0.030
 
 
 class FFmpegError(RuntimeError):
@@ -51,6 +55,188 @@ def run_ffmpeg(
     from autodub.retry import retry_call
 
     return retry_call(_once, attempts=attempts, backoff_s=backoff_s, retry_on=(FFmpegError, OSError), label="ffmpeg")
+
+
+def _ffprobe_json(path: Path | str, entries: str) -> dict:
+    cmd = [
+        "ffprobe",
+        "-v",
+        "error",
+        "-show_entries",
+        entries,
+        "-of",
+        "json",
+        str(path),
+    ]
+
+    def _once() -> dict:
+        result = subprocess.run(cmd, capture_output=True, text=True)
+        if result.returncode != 0:
+            raise FFmpegError(result.stderr.strip() or f"ffprobe failed for {path}")
+        return json.loads(result.stdout or "{}")
+
+    from autodub.retry import retry_call
+
+    return retry_call(
+        _once,
+        attempts=3,
+        backoff_s=0.2,
+        retry_on=(FFmpegError, OSError, json.JSONDecodeError),
+        label="ffprobe",
+    )
+
+
+def _stream_start_time(stream: dict | None) -> float:
+    if not stream:
+        return 0.0
+    raw = stream.get("start_time")
+    if raw in (None, "N/A", ""):
+        return 0.0
+    try:
+        return float(raw)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def probe_av_timing(path: Path | str) -> dict[str, float]:
+    """Return video/audio stream start times and the picture-vs-sound offset."""
+    data = _ffprobe_json(path, "stream=index,codec_type,start_time:format=start_time,duration")
+    video_start = 0.0
+    audio_start = 0.0
+    saw_video = False
+    saw_audio = False
+    for stream in data.get("streams") or []:
+        kind = str(stream.get("codec_type") or "")
+        if kind == "video" and not saw_video:
+            video_start = _stream_start_time(stream)
+            saw_video = True
+        elif kind == "audio" and not saw_audio:
+            audio_start = _stream_start_time(stream)
+            saw_audio = True
+    format_start = 0.0
+    try:
+        format_start = float((data.get("format") or {}).get("start_time") or 0.0)
+    except (TypeError, ValueError):
+        format_start = 0.0
+    offset = float(video_start) - float(audio_start)
+    return {
+        "video_start": float(video_start),
+        "audio_start": float(audio_start),
+        "format_start": float(format_start),
+        "offset_s": float(offset),
+        "has_video": 1.0 if saw_video else 0.0,
+        "has_audio": 1.0 if saw_audio else 0.0,
+    }
+
+
+def align_wav_to_video_timeline(
+    wav_path: Path,
+    video_path: Path,
+    *,
+    sample_rate: int = 44100,
+    tolerance_s: float = AV_SYNC_TOLERANCE_S,
+) -> dict[str, float]:
+    """Trim or pad extracted audio so WAV t=0 matches the first video frame."""
+    from autodub.audio.io import load_wav, save_wav, to_stereo
+
+    timing = probe_av_timing(video_path)
+    offset = float(timing["offset_s"])
+    logger.info(
+        "A/V start times for %s: video=%.3fs audio=%.3fs offset=%.3fs",
+        Path(video_path).name,
+        timing["video_start"],
+        timing["audio_start"],
+        offset,
+    )
+    info = {**timing, "aligned": 0.0, "action": "none", "trimmed_s": 0.0, "padded_s": 0.0}
+    if abs(offset) <= float(tolerance_s):
+        return info
+    audio, sr = load_wav(wav_path)
+    stereo = to_stereo(audio)
+    if offset > 0:
+        trim_n = min(stereo.shape[0] - 1, max(0, int(round(offset * sr))))
+        if trim_n > 0:
+            stereo = stereo[trim_n:]
+            info["action"] = "trim"
+            info["trimmed_s"] = trim_n / float(sr)
+    else:
+        pad_n = max(0, int(round(abs(offset) * sr)))
+        if pad_n > 0:
+            pad = np.zeros((pad_n, stereo.shape[1]), dtype=stereo.dtype)
+            stereo = np.concatenate([pad, stereo], axis=0)
+            info["action"] = "pad"
+            info["padded_s"] = pad_n / float(sr)
+    save_wav(wav_path, stereo, sr if sr else sample_rate)
+    info["aligned"] = 1.0
+    logger.info(
+        "Aligned extracted audio to video frames (%s %.3fs) so dubbed speech at t matches picture at t",
+        info["action"],
+        info["trimmed_s"] or info["padded_s"],
+    )
+    return info
+
+
+def delay_wav_for_video_start(
+    wav_path: Path,
+    video_path: Path,
+    dest: Path,
+    *,
+    tolerance_s: float = AV_SYNC_TOLERANCE_S,
+) -> Path:
+    """Pad dubbed audio so stream-copied video with a non-zero start_time stays locked."""
+    from autodub.audio.io import load_wav, save_wav, to_stereo
+
+    timing = probe_av_timing(video_path)
+    video_start = float(timing["video_start"])
+    dest = Path(dest)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if abs(video_start) <= float(tolerance_s):
+        if Path(wav_path).resolve() != dest.resolve():
+            dest.write_bytes(Path(wav_path).read_bytes())
+        return dest
+    audio, sr = load_wav(wav_path)
+    stereo = to_stereo(audio)
+    if video_start > 0:
+        pad_n = max(0, int(round(video_start * sr)))
+        pad = np.zeros((pad_n, stereo.shape[1]), dtype=stereo.dtype)
+        stereo = np.concatenate([pad, stereo], axis=0)
+        logger.info(
+            "Mux delay: padded dubbed audio by %.3fs to match video start_time",
+            video_start,
+        )
+    else:
+        trim_n = min(stereo.shape[0] - 1, max(0, int(round(abs(video_start) * sr))))
+        stereo = stereo[trim_n:]
+        logger.info(
+            "Mux delay: trimmed dubbed audio by %.3fs to match negative video start_time",
+            abs(video_start),
+        )
+    save_wav(dest, stereo, sr)
+    return dest
+
+
+def normalize_container_pts(src: Path, dst: Path) -> Path:
+    """Stream-copy a clip while forcing timestamps toward zero."""
+    dst = Path(dst)
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dst.with_suffix(".pts" + (dst.suffix or ".mp4"))
+    run_ffmpeg(
+        [
+            "-i",
+            str(src),
+            "-c",
+            "copy",
+            "-avoid_negative_ts",
+            "make_zero",
+            "-muxpreload",
+            "0",
+            "-muxdelay",
+            "0",
+            str(tmp),
+        ]
+    )
+    tmp.replace(dst)
+    return dst
 
 
 def probe_duration(path: Path | str) -> float:
@@ -99,6 +285,8 @@ def extract_audio(video: Path, wav_out: Path, sample_rate: int = 44100) -> Path:
         str(sample_rate),
         "-ac",
         "2",
+        "-avoid_negative_ts",
+        "make_zero",
         str(wav_out),
     ]
     hwaccel = cuda_hwaccel_args()
@@ -109,6 +297,10 @@ def extract_audio(video: Path, wav_out: Path, sample_rate: int = 44100) -> Path:
             raise
         logger.warning("NVDEC extract failed; retrying audio extract on CPU")
         run_ffmpeg(tail)
+    try:
+        align_wav_to_video_timeline(wav_out, video, sample_rate=sample_rate)
+    except Exception as exc:  # noqa: BLE001 — extraction still succeeded
+        logger.warning("Could not align extracted audio to video start times (%s)", exc)
     return wav_out
 
 
@@ -174,11 +366,28 @@ def mux_video(video: Path, audio: Path, output: Path, subtitle: Path | None = No
     output.parent.mkdir(parents=True, exist_ok=True)
     suffix = output.suffix.lower()
     audio_codec = "aac" if suffix in {".mp4", ".m4v", ".mov"} else "aac"
+    mux_audio = Path(audio)
+    delayed = None
+    try:
+        timing = probe_av_timing(video)
+        logger.info(
+            "Mux A/V start times for %s: video=%.3fs audio=%.3fs offset=%.3fs",
+            Path(video).name,
+            timing["video_start"],
+            timing["audio_start"],
+            timing["offset_s"],
+        )
+        if abs(float(timing["video_start"])) > AV_SYNC_TOLERANCE_S:
+            delayed = output.with_suffix(".muxdelay.wav")
+            mux_audio = delay_wav_for_video_start(Path(audio), video, delayed)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Could not probe mux A/V start times (%s); muxing audio as-is", exc)
+        mux_audio = Path(audio)
     args = [
         "-i",
         str(video),
         "-i",
-        str(audio),
+        str(mux_audio),
         "-map",
         "0:v:0",
         "-map",
@@ -189,6 +398,12 @@ def mux_video(video: Path, audio: Path, output: Path, subtitle: Path | None = No
         audio_codec,
         "-b:a",
         "192k",
+        "-avoid_negative_ts",
+        "make_zero",
+        "-muxpreload",
+        "0",
+        "-muxdelay",
+        "0",
         "-shortest",
     ]
     if subtitle and Path(subtitle).exists():
@@ -198,7 +413,10 @@ def mux_video(video: Path, audio: Path, output: Path, subtitle: Path | None = No
         run_ffmpeg(args)
     except FFmpegError:
         logger.warning("Stream-copy mux failed; re-encoding video")
-        _mux_video_reencode(video, audio, output, subtitle=subtitle, audio_codec=audio_codec)
+        _mux_video_reencode(video, mux_audio, output, subtitle=subtitle, audio_codec=audio_codec)
+    finally:
+        if delayed is not None:
+            delayed.unlink(missing_ok=True)
     return output
 
 
@@ -230,6 +448,8 @@ def _mux_video_reencode(
         audio_codec,
         "-b:a",
         "192k",
+        "-avoid_negative_ts",
+        "make_zero",
         "-shortest",
     ]
     if encoder == "h264_nvenc":

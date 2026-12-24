@@ -192,6 +192,10 @@ class ChatterboxTurboTTSBackend(TTSBackend):
         )
         kwargs: dict = {}
         prompt = speaker_ref if speaker_ref and Path(speaker_ref).exists() else emotion_ref
+        from autodub.emotion import is_high_emotion
+
+        if is_high_emotion(emotion, emotion_intensity) and emotion_ref and Path(emotion_ref).exists():
+            prompt = emotion_ref
         if prompt and Path(prompt).exists():
             kwargs["audio_prompt_path"] = str(ensure_turbo_audio_prompt(Path(prompt)))
         if temperature is not None:

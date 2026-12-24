@@ -33,6 +33,7 @@ from autodub.audio.qa import (
 )
 from autodub.audio.intelligibility import unload_intelligibility_model
 from autodub.tts.factory import build_tts
+from autodub.tts.hybrid import build_expressive_tts
 from autodub.vram import release_cuda_memory
 from autodub.config import Settings
 from autodub.gpu import cpu_prep_workers
@@ -371,7 +372,26 @@ def run_qa_repair(
                 end_overrun_s=float(row.get("end_overrun_s") or 0.0),
                 dubbed_wav=dubbed_wav if dubbed_wav and dubbed_wav.exists() else None,
             )
-            refreshed.append({**row, **comparison, "repaired": True, "repair_ok": comparison.get("ok")})
+            refreshed.append(
+                {
+                    **row,
+                    **comparison,
+                    "repaired": True,
+                    "repair_ok": comparison.get("ok"),
+                    "before": {
+                        "reasons": list(row.get("reasons") or []),
+                        "wer": row.get("wer"),
+                        "prosody_correlation": row.get("prosody_correlation"),
+                        "intensity_mismatch": row.get("intensity_mismatch"),
+                    },
+                    "after": {
+                        "reasons": list(comparison.get("reasons") or []),
+                        "wer": comparison.get("wer"),
+                        "prosody_correlation": comparison.get("prosody_correlation"),
+                        "intensity_mismatch": comparison.get("intensity_mismatch"),
+                    },
+                }
+            )
         layer_rows = refreshed
 
     # Re-measure clarity after repair for the pass-rate summary.
@@ -418,6 +438,14 @@ def run_qa_repair(
         "resynth_repairs": sum(1 for row in repairs if row.get("type") == "resynth"),
         "gender_mismatches": sum(1 for row in layer_rows if row.get("gender_mismatch")),
         "intelligibility_fails": sum(1 for row in layer_rows if not row.get("intelligibility_ok", True)),
+        "intensity_fails": sum(1 for row in layer_rows if row.get("intensity_mismatch")),
+        "prosody_fails": sum(1 for row in layer_rows if "prosody_mismatch" in (row.get("reasons") or [])),
+        "timing_fails": sum(
+            1
+            for row in layer_rows
+            if "start_drift" in (row.get("reasons") or []) or "end_overrun" in (row.get("reasons") or [])
+        ),
+        "layer_overlap_fails": len(sync_audit.get("overlaps") or []),
     }
     qa_report = {
         "summary": summary,
@@ -462,7 +490,8 @@ def _resynthesize_failed_qa_segments(
     tts = None
     try:
         release_cuda_memory("before Stage 6 QA re-synthesis")
-        tts = build_tts(settings)
+        tts = build_expressive_tts(settings)
+        logger.info("Stage 6 QA repairs using expressive backend %s", getattr(tts, "name", type(tts).__name__))
         for row in failed[:MAX_QA_RESYNTH]:
             seg_id = str(row.get("segment_id") or "")
             fitted_item = fitted_by_id.get(seg_id) or {}
@@ -479,16 +508,37 @@ def _resynthesize_failed_qa_segments(
                 continue
             speaker = str(fitted_item.get("speaker") or (original.speaker if original else "") or "")
             speaker_ref = Path(refs[speaker]) if speaker in refs else None
+            from autodub.stages.speakers import line_emotion_ref
+
+            line_ref = line_emotion_ref(work_dir, seg_id)
+            emotion = str(fitted_item.get("emotion") or (original.emotion if original else "") or "neutral")
+            intensity = float(fitted_item.get("emotion_intensity") or (original.emotion_intensity if original else 0.4) or 0.4)
+            reasons = set(row.get("reasons") or [])
+            if reasons & {"prosody_mismatch", "intensity_mismatch", "intelligibility"}:
+                intensity = max(intensity, 0.70)
+                if emotion in {"", "neutral"}:
+                    emotion = "angry" if "intensity_mismatch" in reasons or "prosody_mismatch" in reasons else emotion
             tmp = dest.with_name(dest.stem + "_qa_repair.wav")
+            before = {
+                "reasons": list(row.get("reasons") or []),
+                "wer": row.get("wer"),
+                "start_drift_s": row.get("start_drift_s"),
+                "end_overrun_s": row.get("end_overrun_s"),
+                "prosody_correlation": row.get("prosody_correlation"),
+                "intensity_mismatch": row.get("intensity_mismatch"),
+            }
             try:
                 tts.synthesize(
                     text,
                     tmp,
                     language=settings.target_lang,
-                    speaker_ref=speaker_ref if speaker_ref and speaker_ref.exists() else None,
-                    emotion=str(fitted_item.get("emotion") or "neutral"),
-                    emotion_intensity=float(fitted_item.get("emotion_intensity") or 0.4),
+                    speaker_ref=speaker_ref if speaker_ref and speaker_ref.exists() else (line_ref if line_ref else None),
+                    emotion=emotion,
+                    emotion_intensity=intensity,
+                    emotion_ref=line_ref if line_ref and Path(line_ref).exists() else None,
                     target_duration=float((original.duration if original else 0.0) or 0.0) or None,
+                    exaggeration=0.78,
+                    cfg_weight=0.38,
                 )
                 if tmp.exists() and tmp.stat().st_size > 0:
                     tmp.replace(dest)
@@ -501,6 +551,8 @@ def _resynthesize_failed_qa_segments(
                             "segment_id": seg_id,
                             "reasons": list(row.get("reasons") or []),
                             "speaker": speaker,
+                            "backend": getattr(tts, "name", "expressive"),
+                            "before": before,
                         }
                     )
                     logger.info("QA re-synthesized %s after %s", seg_id, row.get("reasons"))

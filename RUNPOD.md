@@ -1,5 +1,7 @@
 # RunPod GPU deployment
 
+The current end-to-end walkthrough, including single-GPU rates, clean 10-minute cuts, and the shutdown checklist, is [RUNPOD_GUIDE.md](RUNPOD_GUIDE.md). This file keeps the older compose and start-script notes.
+
 Goal: dub a **12-episode × 60-minute** season on a RunPod Community Cloud **24 GB** GPU (RTX 4090 or RTX 3090) for about **$2** of GPU time, with models cached on a network volume. Lip-sync stays **off by default**; pass `--lip-sync` only when you want MuseTalk.
 
 Prices move. Treat the numbers below as a planning sheet and check the live RunPod rate before you start.

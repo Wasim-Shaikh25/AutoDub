@@ -40,6 +40,10 @@ def build_tts(settings: Settings) -> TTSBackend:
                 cfg_weight=settings.chatterbox_cfg,
                 inject_paralinguistics=bool(settings.turbo_paralinguistics),
             )
+            if bool(getattr(settings, "hybrid_expressive", True)):
+                from autodub.tts.hybrid import HybridExpressiveTTSBackend
+
+                return HybridExpressiveTTSBackend(backend, settings)
             return backend
         except Exception as exc:
             logger.warning(

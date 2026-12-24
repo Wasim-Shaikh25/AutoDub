@@ -108,7 +108,7 @@ Stages load one heavy model family at a time and unload VRAM before the next sta
 
 ## Docker / RunPod
 
-See [RUNPOD.md](RUNPOD.md) for pod setup, MuseTalk weight caching, NVENC, and a cost plan for a 12×60 min season with lip-sync.
+See [RUNPOD_GUIDE.md](RUNPOD_GUIDE.md) for the end-to-end RunPod path (single GPU, model cache, clean 10-minute cuts, CLI, shutdown). [RUNPOD.md](RUNPOD.md) still covers compose, the start script, and MuseTalk caching. Production bugs and fixes from v1 through v8 are listed in [ISSUES_AND_SOLUTIONS.md](ISSUES_AND_SOLUTIONS.md).
 
 ```bash
 docker compose up --build
@@ -152,8 +152,8 @@ Tests cover rewrite-first sync, 3-layer gating and mix, loudness matching, TTS s
 Each translated line carries `emotion` and `emotion_intensity`. Those fields, rewrite attempts, original vs rewritten text, raw duration, layer, and dB levels are written to `sync_report.json` and shown in the Web UI audit table.
 
 - **Chatterbox** maps `(emotion, intensity)` to per-line `exaggeration` and `cfg_weight`. Excited, urgent, angry, and crying lines raise exaggeration and lower CFG so the read is not flat.
-- **Chatterbox-Turbo** (`--tts chatterbox-turbo`) is the 350M 1-step distilled cloner. It keeps the speaker reference, ignores unsupported CFG/exaggeration kwargs, and can use paralinguistic cues such as `[laugh]`, `[sigh]`, and `[gasp]`. If Turbo weights fail to load, AutoDub falls back to standard Chatterbox.
-- **IndexTTS2** (`--tts indextts2`) clones from the speaker reference, uses the line's original vocal as `emo_audio_prompt` by default, and can take a target duration.
+- **Chatterbox-Turbo** (`--tts chatterbox-turbo`) is the 350M 1-step distilled cloner. It keeps the speaker reference, ignores unsupported CFG/exaggeration kwargs, and can use paralinguistic cues such as `[laugh]`, `[sigh]`, and `[gasp]`. If Turbo weights fail to load, AutoDub falls back to standard Chatterbox. With hybrid routing left on (default), calm lines stay on Turbo and angry / excited / shouting / crying lines plus Stage 6 QA repairs go to IndexTTS-2.5 when those checkpoints exist, otherwise standard Chatterbox. Pass `--no-hybrid-expressive` to keep every line on Turbo.
+- **IndexTTS2 / IndexTTS-2.5** (`--tts indextts2`) clones from the speaker cluster clip (`spk_audio_prompt`), uses the line's original vocal as `emo_audio_prompt`, and can take a target duration or `duration_factor`.
 - Speaker references prefer expressive 6–12 s turns (dynamics + spectral flux), not the flattest loud clip.
 - **Edge-TTS** remains the CPU fallback.
 

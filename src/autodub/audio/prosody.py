@@ -206,34 +206,29 @@ def f0_contour(mono: np.ndarray, sr: int, *, hop_s: float = 0.02) -> list[float]
     return contour or [0.0]
 
 
-def map_prosody_to_emotion(features: ProsodyFeatures, tagged: EmotionTag | None = None) -> EmotionTag:
+def map_prosody_to_emotion(
+    features: ProsodyFeatures,
+    tagged: EmotionTag | None = None,
+    *,
+    speaker_median_rms: float | None = None,
+    text: str = "",
+) -> EmotionTag:
     """Blend lexical emotion tags with measured intensity, tone, and contour."""
-    base = tagged.clamped() if tagged is not None else EmotionTag()
-    emotion = normalize_emotion(base.emotion)
-    intensity = clamp_intensity(base.intensity)
+    from autodub.emotion import classify_line_emotion
 
-    measured = {
-        "whisper": 0.22,
-        "soft": 0.34,
-        "normal": 0.48,
-        "loud": 0.72,
-        "shout": 0.90,
-    }.get(features.intensity_class, 0.48)
-    if features.intensity_trend > 0.04:
-        measured = min(1.0, measured + 0.08)
-    intensity = clamp_intensity(0.40 * intensity + 0.60 * measured)
-
-    if features.intensity_class == "whisper":
-        emotion = "whisper"
-    elif features.intensity_class == "shout" and emotion in {"neutral", "urgent"}:
-        emotion = "angry" if features.tone == "high" else "excited"
-    elif features.tone == "high" and features.f0_slope > 12 and emotion == "neutral":
-        emotion = "excited"
-    elif features.tone == "low" and features.intensity_class in {"whisper", "soft"} and emotion == "neutral":
-        emotion = "sad"
-    elif features.cadence > 6.5 and emotion == "neutral":
-        emotion = "urgent"
-    return EmotionTag(emotion, intensity).clamped()
+    return classify_line_emotion(
+        text,
+        intensity_mean=features.intensity_mean,
+        intensity_peak=features.intensity_peak,
+        intensity_std=features.intensity_std,
+        intensity_class=features.intensity_class,
+        f0_std=features.f0_std,
+        f0_slope=features.f0_slope,
+        cadence=features.cadence,
+        tone=features.tone,
+        speaker_median_rms=speaker_median_rms,
+        tagged=tagged,
+    )
 
 
 def map_prosody_to_tts_params(
@@ -247,7 +242,7 @@ def map_prosody_to_tts_params(
     """Drive Chatterbox / IndexTTS controls from measured acoustics."""
     from autodub.emotion import chatterbox_prosody, indextts_emotion_vector
 
-    tag = map_prosody_to_emotion(features, EmotionTag(emotion, intensity))
+    tag = map_prosody_to_emotion(features, EmotionTag(emotion, intensity), text="")
     exaggeration, cfg = chatterbox_prosody(
         tag.emotion,
         tag.intensity,

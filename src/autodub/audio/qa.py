@@ -22,8 +22,8 @@ CLARITY_TARGET_DB = 10.5
 SPEECH_OUTLIER_DB = 6.0
 INTENSITY_MISMATCH = 0.45
 MAX_REPAIR_GAIN_DB = 8.0
-SYNC_DRIFT_FAIL_S = 0.30
-SYNC_OVERRUN_FAIL_S = 0.30
+SYNC_DRIFT_FAIL_S = 0.25
+SYNC_OVERRUN_FAIL_S = 0.35
 PACE_RUSHED_RATIO = 0.55
 PACE_SLOW_RATIO = 1.85
 PROSODY_CORR_FAIL = 0.12
@@ -109,7 +109,7 @@ def audit_segment_sync(segments: list[dict], *, media_duration: float) -> dict:
         "max_end_overrun_s": max_end_overrun,
         "overlaps": overlaps,
         "segments": rows,
-        "ok": max_start_drift <= 0.35 and not overlaps,
+        "ok": max_start_drift <= SYNC_DRIFT_FAIL_S and max_end_overrun <= SYNC_OVERRUN_FAIL_S and not overlaps,
     }
 
 
@@ -269,7 +269,31 @@ def compare_vocal_layers(
     orig_feat = intensity_features(orig, sr)
     dub_feat = intensity_features(dub, sr)
     intensity = compare_intensity(orig_feat, dub_feat)
-    prosody_fail = prosody_corr < PROSODY_CORR_FAIL and orig_dur >= 0.8 and bool(intensity.get("mismatch"))
+    orig_acoustics = _prosody_snapshot(orig, sr)
+    dub_acoustics = _prosody_snapshot(dub, sr)
+    pitch_flat = (
+        orig_dur >= 0.55
+        and orig_acoustics["f0_std"] >= 18.0
+        and dub_acoustics["f0_std"] < orig_acoustics["f0_std"] * 0.45
+    )
+    arousal_drop = (
+        orig_dur >= 0.55
+        and orig_acoustics["arousal"] >= 0.58
+        and dub_acoustics["arousal"] < orig_acoustics["arousal"] - 0.18
+    )
+    rate_mismatch = (
+        orig_dur >= 0.55
+        and orig_acoustics["cadence"] >= 3.0
+        and abs(dub_acoustics["cadence"] - orig_acoustics["cadence"]) / max(orig_acoustics["cadence"], 1e-3) > 0.55
+    )
+    prosody_fail = orig_dur >= 0.55 and (
+        (prosody_corr < PROSODY_CORR_FAIL and (bool(intensity.get("mismatch")) or orig_acoustics["arousal"] >= 0.55))
+        or pitch_flat
+        or arousal_drop
+        or rate_mismatch
+    )
+    intensity_fail = bool(intensity.get("mismatch"))
+    length_delta = abs(dub_dur - orig_dur)
 
     reasons: list[str] = []
     if not words_ok:
@@ -284,6 +308,10 @@ def compare_vocal_layers(
         reasons.append("start_drift")
     if overrun_fail:
         reasons.append("end_overrun")
+    if length_delta > 0.45 and orig_dur >= 0.45:
+        reasons.append("length_mismatch")
+    if intensity_fail:
+        reasons.append("intensity_mismatch")
     if prosody_fail:
         reasons.append("prosody_mismatch")
 
@@ -303,12 +331,47 @@ def compare_vocal_layers(
         "slow": slow,
         "start_drift_s": float(start_drift_s),
         "end_overrun_s": float(end_overrun_s),
+        "length_delta_s": round(float(length_delta), 4),
         "prosody_correlation": round(float(prosody_corr), 4),
-        "intensity_mismatch": bool(intensity.get("mismatch")),
+        "original_arousal": round(float(orig_acoustics["arousal"]), 4),
+        "dubbed_arousal": round(float(dub_acoustics["arousal"]), 4),
+        "original_f0_std": round(float(orig_acoustics["f0_std"]), 3),
+        "dubbed_f0_std": round(float(dub_acoustics["f0_std"]), 3),
+        "intensity_mismatch": intensity_fail,
         "needs_resynth": bool(
-            (not words_ok) or gender_mismatch or rushed or slow or drift_fail or overrun_fail
+            (not words_ok)
+            or gender_mismatch
+            or rushed
+            or slow
+            or drift_fail
+            or overrun_fail
+            or intensity_fail
+            or prosody_fail
+            or ("length_mismatch" in reasons)
         ),
     }
+
+
+def _prosody_snapshot(clip: np.ndarray, sr: int) -> dict[str, float]:
+    from autodub.audio.prosody import extract_prosody
+    from autodub.emotion import score_vocal_arousal
+
+    mono = to_mono(np.asarray(clip, dtype=np.float32))
+    if mono.size < 16:
+        return {"f0_std": 0.0, "cadence": 0.0, "arousal": 0.2}
+    try:
+        feat = extract_prosody(mono, sr)
+    except Exception:
+        return {"f0_std": 0.0, "cadence": 0.0, "arousal": 0.2}
+    arousal = score_vocal_arousal(
+        intensity_mean=feat.intensity_mean,
+        intensity_peak=feat.intensity_peak,
+        intensity_std=feat.intensity_std,
+        f0_std=feat.f0_std,
+        f0_slope=feat.f0_slope,
+        cadence=feat.cadence,
+    )
+    return {"f0_std": float(feat.f0_std), "cadence": float(feat.cadence), "arousal": float(arousal)}
 
 
 def translation_sanity(

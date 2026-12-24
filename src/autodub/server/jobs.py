@@ -40,6 +40,7 @@ JOB_SETTING_KEYS = (
     "smooth_stretch_max",
     "cautious_stretch_max",
     "use_line_emotion_ref",
+    "hybrid_expressive",
     "lipsync",
     "audio_only",
     "preserve_bg_vocals",

@@ -25,6 +25,8 @@ class SyncConfig:
     cautious_stretch_max: float = 1.08
     max_rewrite_attempts: int = 1
     max_borrow_ms: int = 1200
+    max_borrow_before_ms: int = 250
+    max_borrow_after_ms: int = 350
     allow_overlap: bool = True
 
     @property
@@ -38,6 +40,14 @@ class SyncConfig:
     @property
     def max_borrow_s(self) -> float:
         return self.max_borrow_ms / 1000.0
+
+    @property
+    def max_borrow_before_s(self) -> float:
+        return min(self.max_borrow_s, self.max_borrow_before_ms / 1000.0)
+
+    @property
+    def max_borrow_after_s(self) -> float:
+        return min(self.max_borrow_s, self.max_borrow_after_ms / 1000.0)
 
     @property
     def min_speed(self) -> float:
@@ -106,7 +116,12 @@ def compute_slacks(
         else:
             reserved_after = _gap_after(clip.speaker, clips[i + 1].speaker, config) if i + 1 < n else 0.0
             slack_after = max(0.0, next_start - clip.end - reserved_after)
-        slacks.append((min(slack_before, config.max_borrow_s), min(slack_after, config.max_borrow_s)))
+        slacks.append(
+            (
+                min(slack_before, config.max_borrow_before_s),
+                min(slack_after, config.max_borrow_after_s),
+            )
+        )
     return slacks
 
 
@@ -185,7 +200,7 @@ def plan_placements(
             need = tts - original_duration
             borrowed_after = min(slack_after, need)
             need -= borrowed_after
-            borrowed_before = min(slack_before, need)
+            borrowed_before = min(slack_before, need, config.max_borrow_before_s)
             window = original_duration + borrowed_before + borrowed_after
             placed_start = clip.start - borrowed_before
 

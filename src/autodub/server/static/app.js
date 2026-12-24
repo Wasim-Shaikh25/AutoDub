@@ -147,6 +147,8 @@ async function startJob(event) {
   if (audioOnlyOn) data.set("lipsync", "none");
   const emotionRef = document.querySelector('input[name="use_line_emotion_ref"]');
   data.set("use_line_emotion_ref", emotionRef && emotionRef.checked ? "true" : "false");
+  const hybridExpressive = document.querySelector('input[name="hybrid_expressive"]');
+  data.set("hybrid_expressive", hybridExpressive && hybridExpressive.checked ? "true" : "false");
   const preserveBg = document.querySelector('input[name="preserve_bg_vocals"]');
   data.set("preserve_bg_vocals", preserveBg && preserveBg.checked ? "true" : "false");
   const job = await api("/api/jobs", { method: "POST", body: data });

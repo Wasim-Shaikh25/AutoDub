@@ -146,7 +146,11 @@ class DubPipeline:
                     outputs = result
                     artifacts["outputs"] = result
             ckpt.mark_complete(stage, artifacts if stage not in {6, 7} else {**artifacts, "outputs": outputs})
-            unload()
+            if stage != 5:
+                unload()
+            else:
+                # Keep the tiny.en intelligibility model warm for Stage 6 QA.
+                release_cuda_memory("pipeline after Stage 5; keeping tiny.en for QA")
             if stage == 6 and self.settings.audio_only:
                 self.progress(stage, stage / TOTAL_STAGES, "Finished stage 6: assemble audio")
             elif stage == 7 and self.settings.audio_only:

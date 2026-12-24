@@ -39,10 +39,22 @@ class IndexTTS2Backend(TTSBackend):
         if self._model is not None:
             return
         logger.info("Loading IndexTTS2 from %s", self.model_dir)
-        try:
-            from indextts.infer_v2 import IndexTTS2
-        except Exception:
-            from indextts.infer_indextts2 import IndexTTS2  # duration-control fork
+        IndexTTS2 = None
+        last_error: Exception | None = None
+        for module_name, attr in (
+            ("indextts.infer_v2_5", "IndexTTS2"),
+            ("indextts.infer_v2", "IndexTTS2"),
+            ("indextts.infer_indextts2", "IndexTTS2"),
+            ("indextts.infer", "IndexTTS"),
+        ):
+            try:
+                module = __import__(module_name, fromlist=[attr])
+                IndexTTS2 = getattr(module, attr)
+                break
+            except Exception as exc:  # noqa: BLE001
+                last_error = exc
+        if IndexTTS2 is None:
+            raise RuntimeError(f"IndexTTS2/2.5 is not installed ({last_error})")
         self._model = IndexTTS2(
             cfg_path=self.cfg_path,
             model_dir=str(self.model_dir),
@@ -124,11 +136,10 @@ def build_indextts_infer_kwargs(
         kwargs["emo_audio_prompt"] = str(emotion_ref)
         if _accepts(params, "emo_alpha"):
             kwargs["emo_alpha"] = intensity
-    else:
-        if _accepts(params, "emo_vector"):
-            kwargs["emo_vector"] = indextts_emotion_vector(emotion, intensity)
-        if _accepts(params, "emo_alpha"):
-            kwargs["emo_alpha"] = intensity
+    if _accepts(params, "emo_vector"):
+        kwargs["emo_vector"] = indextts_emotion_vector(emotion, intensity)
+    if _accepts(params, "emo_alpha") and "emo_alpha" not in kwargs:
+        kwargs["emo_alpha"] = intensity
 
     if target_duration and target_duration > 0:
         if _accepts(params, "target_dur"):
