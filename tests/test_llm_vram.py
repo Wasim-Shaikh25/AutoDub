@@ -76,7 +76,7 @@ def test_effective_tts_workers_subtract_llm_footprint():
 
 
 def test_stage4_unloads_llm_before_stage5(tmp_data: Path, synth_video: Path, monkeypatch):
-    settings = get_settings(backend="stub", tts="stub", translator="stub", device="cpu", lipsync="none")
+    settings = get_settings(backend="stub", tts="stub", translator="stub", device="cpu")
     out = tmp_data / "unload_out"
     work = out / "work"
     released: list[str] = []

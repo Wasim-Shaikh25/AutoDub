@@ -1,6 +1,5 @@
 from autodub.stages.assemble import run_assemble
 from autodub.stages.extract import run_extract
-from autodub.stages.lipsync import run_lipsync
 from autodub.stages.qa import run_qa_repair
 from autodub.stages.speakers import run_speaker_refs
 from autodub.stages.synthesize import run_synthesize
@@ -15,5 +14,4 @@ __all__ = [
     "run_synthesize",
     "run_assemble",
     "run_qa_repair",
-    "run_lipsync",
 ]

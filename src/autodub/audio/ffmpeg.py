@@ -239,6 +239,27 @@ def normalize_container_pts(src: Path, dst: Path) -> Path:
     return dst
 
 
+def probe_fps(path: Path | str) -> float:
+    """Average video frame rate, or 0.0 when there is no video stream."""
+    try:
+        data = _ffprobe_json(path, "stream=codec_type,avg_frame_rate,r_frame_rate")
+    except Exception:  # noqa: BLE001
+        return 0.0
+    for stream in data.get("streams") or []:
+        if stream.get("codec_type") != "video":
+            continue
+        for key in ("avg_frame_rate", "r_frame_rate"):
+            raw = str(stream.get(key) or "0/0")
+            try:
+                num, _, den = raw.partition("/")
+                value = float(num) / float(den or 1)
+            except (ValueError, ZeroDivisionError):
+                continue
+            if 1.0 <= value <= 240.0:
+                return value
+    return 0.0
+
+
 def probe_duration(path: Path | str) -> float:
     path = str(path)
     cmd = [
@@ -266,7 +287,7 @@ def probe_duration(path: Path | str) -> float:
 
 def cuda_hwaccel_args() -> list[str]:
     """NVDEC decode flags when the local FFmpeg build can use CUDA."""
-    from autodub.lipsync.encode import nvdec_available
+    from autodub.audio.hwcodec import nvdec_available
 
     if nvdec_available():
         return ["-hwaccel", "cuda"]
@@ -340,6 +361,53 @@ def apply_loudnorm(src: Path, dst: Path, lufs: float = -23.0) -> Path:
         ]
     )
     return dst
+
+
+def apply_loudnorm_two_pass(src: Path, dst: Path, lufs: float = -23.0) -> Path:
+    """Measure once (ebur128), then apply one linear gain so the mix balance is untouched.
+
+    ``loudnorm`` in single-pass mode is dynamic: it rides gain over time and can pump
+    music against dialogue. Its own first-pass numbers also drift from ebur128 on short
+    or stepped material, so the gain here comes from ebur128. The gain is capped so the
+    true peak stays under -1 dBTP; falls back to single-pass loudnorm when measurement fails.
+    """
+    from autodub.audio.loudness import measure_integrated_lufs
+
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    measured = measure_integrated_lufs(src)
+    peak_db = None
+    try:
+        probe = run_ffmpeg(
+            ["-i", str(src), "-af", f"loudnorm=I={lufs}:TP=-1.0:LRA=30:print_format=json", "-f", "null", "-"]
+        )
+        stats = _parse_loudnorm_json(probe.stderr or "")
+        if stats:
+            peak_db = float(stats["input_tp"])
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("true-peak probe failed (%s)", exc)
+    if measured is None:
+        return apply_loudnorm(src, dst, lufs=lufs)
+    gain = float(lufs) - float(measured)
+    if peak_db is not None and gain > 0.0:
+        gain = min(gain, -1.0 - peak_db)
+    run_ffmpeg(["-i", str(src), "-af", f"volume={gain:.3f}dB", "-ar", "44100", str(dst)])
+    return dst
+
+
+def _parse_loudnorm_json(stderr: str) -> dict | None:
+    start = stderr.rfind("{")
+    end = stderr.rfind("}")
+    if start < 0 or end < start:
+        return None
+    try:
+        data = json.loads(stderr[start : end + 1])
+        out = {k: float(data[k]) for k in ("input_i", "input_tp", "input_lra", "input_thresh")}
+        out["target_offset"] = float(data.get("target_offset", 0.0))
+    except (ValueError, KeyError, TypeError):
+        return None
+    if not all(np.isfinite(v) for v in out.values()) or out["input_i"] < -70.0:
+        return None
+    return out
 
 
 def encode_audio(src: Path, dst: Path, *, bitrate: str = "256k") -> Path:
@@ -428,7 +496,7 @@ def _mux_video_reencode(
     subtitle: Path | None,
     audio_codec: str,
 ) -> None:
-    from autodub.lipsync.encode import video_encoder
+    from autodub.audio.hwcodec import video_encoder
 
     encoder = video_encoder()
     args = [

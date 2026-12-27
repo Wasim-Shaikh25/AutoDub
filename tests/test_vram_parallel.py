@@ -6,21 +6,16 @@ import pytest
 
 from autodub.config import get_settings
 from autodub.gpu import (
-    auto_lipsync_batch_size,
-    auto_lipsync_workers,
     auto_tts_workers,
     auto_whisper_batch_size,
     fake_gpu,
     gpu_assignments,
-    lipsync_workers_for_gpu,
     parse_worker_setting,
     primary_gpu,
     resolve_worker_count,
     step_down_workers,
     tts_workers_for_gpu,
 )
-from autodub.lipsync.base import LipSyncJob
-from autodub.lipsync.parallel import sync_windows_parallel
 from autodub.retry import retry_call
 from autodub.sync.engine import SyncConfig, line_fits_window
 from autodub.tts.cache import load_cached_segment, save_cached_segment, segment_fingerprint
@@ -42,24 +37,10 @@ def test_tts_worker_sizing_across_gpu_classes():
     assert tts_workers_for_gpu(48, backend="indextts2") == 7
 
 
-def test_lipsync_worker_sizing_across_gpu_classes():
-    assert lipsync_workers_for_gpu(8) == 1
-    assert lipsync_workers_for_gpu(12) == 1
-    assert lipsync_workers_for_gpu(16) == 2
-    assert lipsync_workers_for_gpu(24) == 3
-    assert lipsync_workers_for_gpu(48) == 7
-    assert lipsync_workers_for_gpu(80) == 10
-    assert lipsync_workers_for_gpu(48, backend="latentsync") == 5
-    assert lipsync_workers_for_gpu(24, backend="wav2lip") == 5
-
-
 def test_cpu_fallback_is_one_worker():
     assert auto_tts_workers([], backend="chatterbox", device="cpu") == 1
     assert auto_tts_workers([], backend="stub", device="cuda") == 1
-    assert auto_lipsync_workers([], backend="musetalk", device="cpu") == 1
     assert auto_whisper_batch_size("cpu") == 4
-    assert auto_lipsync_batch_size(16, device="cpu") == 16
-    assert auto_lipsync_batch_size(0, device="cuda", gpus=[fake_gpu(48)]) == 32
 
 
 def test_auto_workers_use_injected_48gb_a40():
@@ -67,7 +48,6 @@ def test_auto_workers_use_injected_48gb_a40():
     # VRAM would allow 11 Chatterbox workers; a 9-vCPU RunPod A40 clamps to 9.
     assert auto_tts_workers(gpus, backend="chatterbox", device="cuda", cpu_count=9) == 9
     assert auto_tts_workers(gpus, backend="chatterbox", device="cuda", cpu_count=32) == 11
-    assert auto_lipsync_workers(gpus, backend="musetalk", device="cuda", cpu_count=32) == 7
     shared = auto_tts_workers(gpus, backend="chatterbox", device="cuda", chunk_workers=2, cpu_count=32)
     assert shared == 5
     assert auto_tts_workers(gpus, backend="chatterbox", device="cuda", cpu_count=32, pending=4) == 4
@@ -100,9 +80,8 @@ def test_worker_setting_parser():
     assert parse_worker_setting(4) == "4"
     assert resolve_worker_count("auto", 6) == 6
     assert resolve_worker_count("2", 6) == 2
-    settings = get_settings(tts_workers="auto", lipsync_workers=3)
+    settings = get_settings(tts_workers="auto")
     assert settings.tts_workers == "auto"
-    assert settings.lipsync_workers == "3"
     assert settings.max_rewrite_attempts == 1
 
 
@@ -219,31 +198,11 @@ def test_retry_call_recovers_then_stops():
         assert "still broken" in str(exc)
 
 
-def test_parallel_lipsync_windows_keep_order(tmp_path: Path, synth_video: Path):
-    settings = get_settings(backend="stub", tts="stub", translator="stub", device="cpu", lipsync="stub", lipsync_workers=2)
-    jobs = []
-    for i in range(3):
-        jobs.append(
-            LipSyncJob(
-                video_path=synth_video,
-                audio_path=synth_video,
-                output_path=tmp_path / f"win_{i}.mp4",
-                start=0.0,
-                end=0.4,
-                fps=25.0,
-            )
-        )
-    results = sync_windows_parallel(jobs, settings, workers=2)
-    assert len(results) == 3
-    for path in results:
-        assert Path(path).exists()
-
-
 def test_stage5_resume_skips_cached_line(tmp_data: Path, synth_video: Path):
     from autodub.pipeline import DubPipeline
     from autodub.stages.synthesize import run_synthesize
 
-    settings = get_settings(backend="stub", tts="stub", translator="stub", device="cpu", lipsync="none")
+    settings = get_settings(backend="stub", tts="stub", translator="stub", device="cpu")
     out = tmp_data / "resume_out"
     work = out / "work"
     pipe = DubPipeline(settings)
@@ -307,7 +266,7 @@ def test_stage5_releases_main_process_vram_and_preps_in_parallel(tmp_data: Path,
     from autodub.pipeline import DubPipeline
     from autodub.stages import synthesize as synth_mod
 
-    settings = get_settings(backend="stub", tts="stub", translator="stub", device="cpu", lipsync="none")
+    settings = get_settings(backend="stub", tts="stub", translator="stub", device="cpu")
     out = tmp_data / "prep_out"
     work = out / "work"
     DubPipeline(settings).run(synth_video, out, work_dir=work, resume=False, stop_after=4)

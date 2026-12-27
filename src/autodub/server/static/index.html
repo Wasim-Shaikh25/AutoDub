@@ -12,7 +12,7 @@
       <span class="logo">AD</span>
       <div>
         <h1>AutoDub</h1>
-        <p>Multilingual GPU video dubbing with rewrite-first timing and selective lip-sync</p>
+        <p>Multilingual GPU video dubbing with rewrite-first timing and frame-matched dialogue</p>
       </div>
     </div>
     <div class="health" id="health">Checking device…</div>
@@ -143,35 +143,15 @@
           </label>
         </div>
         <div class="row">
-          <label>Lip-sync
-            <select name="lipsync">
-              <option value="none" selected>Off (stream-copy dubbed video)</option>
-              <option value="musetalk">MuseTalk (GPU)</option>
-              <option value="latentsync">LatentSync (high detail)</option>
-              <option value="stub">Stub (test)</option>
-            </select>
-          </label>
-          <label>Min face size (px)
-            <input name="min_face_px" type="number" value="80" min="32" max="400" />
-          </label>
-        </div>
-        <div class="row">
           <label>TTS workers
             <input name="tts_workers" value="auto" placeholder="auto or 1+" />
-          </label>
-          <label>Lip-sync workers
-            <input name="lipsync_workers" value="auto" placeholder="auto or 1+" />
           </label>
         </div>
         <label class="check">
           <input name="audio_only" type="checkbox" value="true" />
-          Audio only: write the dubbed audio track and skip video mux plus lip-sync
+          Audio only: write the dubbed audio track and skip video mux
         </label>
-        <label class="check" id="lip-sync-toggle">
-          <input name="lip_sync" type="checkbox" value="true" />
-          Enable lip-sync (MuseTalk). Off by default: dubbed audio and subtitles are muxed with stream copy
-        </label>
-        <p class="muted" id="lipsync-help">Lip-sync is optional. Leave it off for a near-instant `-c:v copy` mux. Turn it on to run VRAM-sized MuseTalk workers and keyframe-aligned stitching.</p>
+        <p class="muted" id="audio-only-help">Dubbed audio and subtitles are muxed into the video with stream copy.</p>
         <label class="check">
           <input name="preserve_bg_vocals" type="checkbox" value="true" checked />
           Keep Layer 3 ambient crowd bed and dub intelligible background speech at original quiet intensity

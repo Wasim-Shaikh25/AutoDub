@@ -14,7 +14,14 @@ EMOTIONS = (
     "whisper",
     "sarcastic",
     "urgent",
+    "surprised",
+    "disgusted",
+    "tender",
+    "anxious",
+    "determined",
+    "playful",
 )
+EMOTION_LIST = ", ".join(EMOTIONS)
 
 # IndexTTS2 vector order: [happy, angry, sad, afraid, disgusted, melancholic, surprised, calm]
 _INDEX_VECTORS: dict[str, list[float]] = {
@@ -27,6 +34,12 @@ _INDEX_VECTORS: dict[str, list[float]] = {
     "whisper": [0.00, 0.00, 0.10, 0.00, 0.00, 0.25, 0.00, 0.45],
     "sarcastic": [0.10, 0.25, 0.00, 0.00, 0.35, 0.00, 0.00, 0.10],
     "urgent": [0.00, 0.35, 0.00, 0.25, 0.00, 0.00, 0.20, 0.00],
+    "surprised": [0.05, 0.00, 0.00, 0.05, 0.00, 0.00, 0.75, 0.00],
+    "disgusted": [0.00, 0.15, 0.00, 0.00, 0.70, 0.00, 0.00, 0.00],
+    "tender": [0.30, 0.00, 0.10, 0.00, 0.00, 0.20, 0.00, 0.35],
+    "anxious": [0.00, 0.00, 0.10, 0.55, 0.00, 0.10, 0.15, 0.00],
+    "determined": [0.00, 0.30, 0.00, 0.00, 0.00, 0.00, 0.00, 0.45],
+    "playful": [0.55, 0.00, 0.00, 0.00, 0.00, 0.00, 0.20, 0.10],
 }
 
 # Chatterbox: (base_exaggeration, intensity_gain, cfg_weight)
@@ -42,6 +55,12 @@ _CHATTERBOX: dict[str, tuple[float, float, float]] = {
     "whisper": (0.30, 0.12, 0.60),
     "sarcastic": (0.64, 0.30, 0.30),
     "urgent": (0.76, 0.36, 0.24),
+    "surprised": (0.72, 0.34, 0.28),
+    "disgusted": (0.62, 0.30, 0.34),
+    "tender": (0.48, 0.22, 0.44),
+    "anxious": (0.62, 0.34, 0.32),
+    "determined": (0.66, 0.30, 0.34),
+    "playful": (0.66, 0.30, 0.30),
 }
 
 _KO_CUES: list[tuple[str, tuple[str, ...]]] = [
@@ -51,6 +70,12 @@ _KO_CUES: list[tuple[str, tuple[str, ...]]] = [
     ("fearful", ("무서", "안돼", "살려", "도망")),
     ("urgent", ("빨리", "지금", "당장", "위험")),
     ("whisper", ("쉿", "조용", "비밀")),
+    ("surprised", ("헉", "어머", "세상에", "진짜?", "설마", "깜짝", "대박")),
+    ("disgusted", ("역겨", "더러", "징그", "혐오", "토할")),
+    ("tender", ("괜찮아", "걱정 마", "고생했", "소중", "안아", "곁에 있")),
+    ("anxious", ("불안", "어떡해", "걱정", "떨려", "초조")),
+    ("determined", ("반드시", "꼭 할", "포기 안", "끝까지", "약속할")),
+    ("playful", ("ㅋㅋ", "장난", "놀리", "농담")),
 ]
 
 _EN_CUES: list[tuple[str, tuple[str, ...]]] = [
@@ -61,6 +86,12 @@ _EN_CUES: list[tuple[str, tuple[str, ...]]] = [
     ("urgent", ("hurry", "now", "quickly", "danger", "call 911", "right now")),
     ("whisper", ("quiet", "whisper", "secret")),
     ("excited", ("wow", "amazing", "let's go", "yes!")),
+    ("surprised", ("what?!", "no way", "you're kidding", "oh my god", "seriously?", "can't be")),
+    ("disgusted", ("disgusting", "gross", "sick of", "revolting", "how could you")),
+    ("tender", ("it's okay", "it's alright", "i'm here", "you did well", "take care", "my dear", "sweetheart")),
+    ("anxious", ("what if", "i'm worried", "nervous", "oh no", "i don't know what to do")),
+    ("determined", ("i will", "i won't give up", "i promise", "no matter what", "i'll make sure")),
+    ("playful", ("just kidding", "teasing", "come on,", "haha", "silly")),
 ]
 
 HIGH_EMOTIONS = frozenset({"angry", "excited", "urgent", "fearful", "shouting", "crying"})
@@ -85,8 +116,19 @@ def normalize_emotion(value: str | None) -> str:
         "afraid": "fearful",
         "scared": "fearful",
         "joy": "happy",
-        "surprise": "excited",
-        "surprised": "excited",
+        "surprise": "surprised",
+        "shocked": "surprised",
+        "shock": "surprised",
+        "disgust": "disgusted",
+        "gentle": "tender",
+        "loving": "tender",
+        "affectionate": "tender",
+        "worried": "anxious",
+        "nervous": "anxious",
+        "resolute": "determined",
+        "firm": "determined",
+        "teasing": "playful",
+        "joking": "playful",
         "calm": "neutral",
         "soft": "whisper",
         "shouting": "angry",
@@ -126,9 +168,8 @@ def infer_emotion_offline(text: str) -> EmotionTag:
             emotion = "excited"
         intensity = max(intensity, 0.7)
     elif raw.strip().endswith("?"):
-        if emotion == "neutral":
-            emotion = "urgent"
-        intensity = max(intensity, 0.5)
+        # A question is not an emergency: keep the label, only lift intensity a little.
+        intensity = max(intensity, 0.45)
     elif "..." in raw or "…" in raw:
         if emotion == "neutral":
             emotion = "sad"

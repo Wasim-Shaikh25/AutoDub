@@ -29,7 +29,7 @@ def ensure_model_cache(settings: Settings) -> Path:
     """Keep weights on the shared models volume so a season downloads once."""
     root = Path(settings.models_dir)
     root.mkdir(parents=True, exist_ok=True)
-    for name in ("hf", "torch", "musetalk", "latentsync", "indextts2", "demucs"):
+    for name in ("hf", "torch", "indextts2", "demucs"):
         (root / name).mkdir(parents=True, exist_ok=True)
     marker = root / ".autodub_cache_ready"
     if not marker.exists():

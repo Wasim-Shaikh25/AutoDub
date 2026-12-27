@@ -174,13 +174,10 @@ def test_ci_runs_pytest_before_publish_and_on_pull_request():
     assert test_pos < check_pos < push_pos
 
 
-def test_runpod_defaults_lipsync_off_and_requires_successful_cache():
+def test_runpod_requires_successful_cache_and_has_no_lipsync():
     start = (ROOT / "scripts/runpod_start.sh").read_text(encoding="utf-8")
-    docs = (ROOT / "RUNPOD.md").read_text(encoding="utf-8")
     assert "set -euo pipefail" in start
-    assert 'AUTODUB_LIPSYNC="${AUTODUB_LIPSYNC:-none}"' in start
-    assert "musetalk" not in start.split("AUTODUB_LIPSYNC", 1)[1].splitlines()[0]
+    assert "AUTODUB_LIPSYNC" not in start
+    assert "musetalk" not in start.lower()
     assert "touch \"$MODELS/.autodub_cache_ready\"" in start
     assert "|| echo \"Model cache step reported a warning\"" not in start
-    assert "AUTODUB_LIPSYNC=none" in docs
-    assert "Lip-sync stays **off by default**" in docs

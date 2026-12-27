@@ -13,7 +13,6 @@ STAGE_NAMES = {
     4: "translate",
     5: "synthesize_sync",
     6: "assemble_mux",
-    7: "lipsync",
 }
 
 LAYER_FOREGROUND = "foreground"
@@ -124,6 +123,10 @@ class SyncDecision:
     target_db: float = 0.0
     rewrite_attempts: list[dict[str, Any]] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
+    fps: float = 0.0
+    start_frame: int | None = None
+    end_frame: int | None = None
+    original_frames: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         payload = asdict(self)

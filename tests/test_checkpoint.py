@@ -34,7 +34,7 @@ def test_pipeline_resume_skips_finished_stages(tmp_data: Path, synth_video: Path
 
     outputs = pipe.run(synth_video, out, work_dir=work, resume=True)
     ckpt = CheckpointStore(work)
-    assert ckpt.completed_stages() == [1, 2, 3, 4, 5, 6, 7]
+    assert ckpt.completed_stages() == [1, 2, 3, 4, 5, 6]
     assert Path(outputs["video"]).exists()
     assert Path(outputs["sync_report"]).exists()
     assert Path(outputs["dubbed_srt"]).exists()

@@ -16,6 +16,7 @@ from autodub.asr.cuda_runtime import (
 from autodub.asr.hallucination import filter_hallucinated_segments, is_hallucinated_segment
 from autodub.audio.align import align_segments_to_vocals, save_alignment_meta, speech_windows_for_bleed
 from autodub.audio.diarize import assign_speakers
+from autodub.audio.speaker_evidence import build_optional_voters, temporary_voters
 from autodub.audio.gating import classify_vocal_layers
 from autodub.audio.io import load_wav, to_mono
 from autodub.config import Settings
@@ -25,6 +26,7 @@ from autodub.languages import whisper_code
 from autodub.retry import retry_call, retry_settings
 from autodub.models import LAYER_AMBIENT_BED, DialogueSegment
 from autodub.subtitles.align import snap_cues_to_vocals
+from autodub.subtitles.crosscheck import estimate_cue_offset, shift_cues, untrusted_cues, write_report
 from autodub.subtitles.discover import discover_subtitles
 from autodub.subtitles.meta import save_subtitle_meta
 from autodub.sync.pauses import split_on_internal_pauses
@@ -94,6 +96,8 @@ def run_transcribe(
     )
 
     discovery_meta = {"subtitle_mode": "none", "cue_count": 0}
+    crosscheck_report: dict | None = None
+    discovery = None
     video_path = Path(video) if video else _guess_video(work_dir)
     if video_path and settings.use_subtitles:
         discovery = discover_subtitles(
@@ -105,6 +109,16 @@ def run_transcribe(
             enabled=True,
         )
         discovery_meta = discovery.to_dict()
+        crosscheck_report = {"offset": {}, "untrusted_ids": []}
+        if discovery.usable and settings.crosscheck_subtitles:
+            shift = estimate_cue_offset(discovery.cues, segments)
+            crosscheck_report["offset"] = shift
+            if shift.get("applied"):
+                logger.warning(
+                    "Subtitle track looks shifted by %+.2fs (speech coverage %.0f%% -> %.0f%%); correcting",
+                    shift["offset"], 100 * shift["coverage_before"], 100 * shift["coverage_after"],
+                )
+                discovery.cues = shift_cues(discovery.cues, float(shift["offset"]))
         if discovery.usable:
             subtitle_first = bool(settings.subtitle_first and discovery.is_target)
             vocals_mono = None
@@ -144,6 +158,7 @@ def run_transcribe(
                         seg.layer = LAYER_AMBIENT_BED
                         seg.role = LAYER_AMBIENT_BED
                         seg.translated = ""
+            discovery_meta["subtitle_offset_s"] = (crosscheck_report.get("offset") or {}).get("offset", 0.0)
             discovery_meta["cue_count"] = len(discovery.cues)
             discovery_meta["subtitle_first"] = subtitle_first
             discovery_meta["language_check"] = dict(discovery.language_check or {})
@@ -169,6 +184,20 @@ def run_transcribe(
         asr_min_logprob=settings.asr_min_logprob,
         asr_max_no_speech=settings.asr_max_no_speech,
     )
+    if discovery_meta.get("subtitle_mode", "none") != "none" and crosscheck_report is not None:
+        if discovery.is_target and settings.crosscheck_subtitles:
+            meaning = untrusted_cues(
+                segments,
+                model_name=settings.crosscheck_model,
+                min_similarity=settings.crosscheck_min_similarity,
+            )
+            crosscheck_report.update(meaning)
+            if meaning.get("untrusted_ids"):
+                logger.warning(
+                    "%s subtitle cue(s) do not match the audio text; the LLM may edit them",
+                    len(meaning["untrusted_ids"]),
+                )
+        write_report(stage_dir / "subtitle_crosscheck.json", crosscheck_report)
     bleed_windows = speech_windows_for_bleed(
         segments,
         unsubtitled,
@@ -195,7 +224,12 @@ def run_transcribe(
     unique_before = {s.speaker for s in segments if s.is_dubbed}
     # No HF_TOKEN, a pyannote failure, or a 1-speaker collapse all land here.
     collapsed = len(unique_before) <= 1
-    segments = assign_speakers(segments, vocals, collapsed_hint=collapsed)
+    evidence: dict = {}
+    with temporary_voters(build_optional_voters(settings, video)):
+        segments = assign_speakers(segments, vocals, collapsed_hint=collapsed, evidence_out=evidence)
+    (stage_dir / "speaker_evidence.json").write_text(
+        json.dumps(evidence, indent=2, ensure_ascii=False), encoding="utf-8"
+    )
     unique_after = {s.speaker for s in segments if s.is_dubbed}
     logger.info(
         "Speaker assignment: %s unique speakers after acoustic/gender guard (was %s)",

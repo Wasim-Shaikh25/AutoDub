@@ -65,7 +65,7 @@ def test_turbo_budget_constants_match_calibrated_plan():
     assert CHATTERBOX_TURBO_MAX_WORKERS == 16
     per, reserve, cap = tts_budget_for_backend("chatterbox-turbo")
     assert (per, reserve, cap) == (3.5, 3.5, 16)
-    # Standard Chatterbox / IndexTTS2 / lip-sync stay on their existing budgets.
+    # Standard Chatterbox / IndexTTS2 stay on their existing budgets.
     assert tts_budget_for_backend("chatterbox") == (4.0, 3.25, 16)
     assert tts_budget_for_backend("indextts2")[0] == 6.0
 

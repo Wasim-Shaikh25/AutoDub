@@ -32,15 +32,6 @@ def _settings_from_flags(**kwargs):
     return get_settings(**kwargs)
 
 
-def _resolve_lipsync(lipsync: str, lip_sync: bool) -> str:
-    choice = (lipsync or "none").strip().lower()
-    if choice in {"musetalk", "latentsync", "stub"}:
-        return choice
-    if lip_sync:
-        return "musetalk"
-    return "none"
-
-
 @app.command()
 def dub(
     video: Path = typer.Argument(..., exists=True, readable=True, help="Episode video file"),
@@ -49,9 +40,7 @@ def dub(
     sync_mode: str = typer.Option("natural", "--sync-mode", help="natural | exact"),
     tts: str = typer.Option("chatterbox", "--tts", help="chatterbox-turbo | chatterbox | indextts2 | edge | stub"),
     translator: str = typer.Option("nllb", "--translator", help="nllb | llm | stub"),
-    lipsync: str = typer.Option("none", "--lipsync", help="none | musetalk | latentsync | stub"),
-    lip_sync: bool = typer.Option(False, "--lip-sync/--no-lip-sync", help="Opt in to Stage 7 MuseTalk lip-sync"),
-    audio_only: bool = typer.Option(False, "--audio-only/--no-audio-only", help="Write only the dubbed audio track; skip video mux and Stage 7 lip-sync"),
+    audio_only: bool = typer.Option(False, "--audio-only/--no-audio-only", help="Write only the dubbed audio track; skip video mux"),
     one_shot_llm: bool = typer.Option(False, "--one-shot-llm/--no-one-shot-llm", help="Opt in to local 4-bit one-shot translation and duration sizing"),
     llm_verify: Optional[bool] = typer.Option(None, "--llm-verify/--no-llm-verify", help="Auto by default: repair suspicious NLLB lines when target-language subtitles are missing. --llm-verify always verifies; --no-llm-verify opts out. Ignored on CPU or GPUs below 10 GiB."),
     verify_tts: str = typer.Option("suspect", "--verify-tts", help="Post-TTS intelligibility back-check: off | suspect | all"),
@@ -72,14 +61,21 @@ def dub(
     dialogue_variants: bool = typer.Option(True, "--dialogue-variants/--no-dialogue-variants", help="Fit mismatched lines by rewriting tight/standard/expanded variants"),
     max_variant_synths: int = typer.Option(2, "--max-variant-synths", help="Maximum TTS variants synthesized per mismatched line"),
     words_per_second: float = typer.Option(2.5, "--words-per-second"),
+    length_from_original: bool = typer.Option(True, "--length-from-original/--no-length-from-original", help="Size each line's word budget from the original actor's pace"),
+    frame_snap: bool = typer.Option(True, "--frame-snap/--no-frame-snap", help="Snap dubbed line starts and ends to video frames"),
+    context_translate: bool = typer.Option(True, "--context-translate/--no-context-translate", help="Whole-episode LLM pass for context, gender and emotion (needs the LLM)"),
+    scene_cuts: bool = typer.Option(True, "--scene-cuts/--no-scene-cuts", help="Keep dubbed lines from crossing a picture cut the original line did not cross"),
+    neural_gender: bool = typer.Option(True, "--neural-gender/--no-neural-gender", help="Extra neural voice-gender vote (downloads a small model; abstains if unavailable)"),
+    face_gender: bool = typer.Option(True, "--face-gender/--no-face-gender", help="Extra on-screen face gender vote when InsightFace is installed"),
+    whisper_draft: bool = typer.Option(False, "--whisper-draft/--no-whisper-draft", help="Add Whisper's audio translation as a second draft for the context pass"),
+    glossary: Optional[Path] = typer.Option(None, "--glossary", exists=True, readable=True, help="JSON {source: target} names and terms"),
+    speaker_overrides: Optional[Path] = typer.Option(None, "--speaker-overrides", exists=True, readable=True, help="JSON to force a speaker's gender or merge speaker IDs"),
+    dialogue_anchor: bool = typer.Option(True, "--dialogue-anchor/--no-dialogue-anchor", help="Lift quiet dialogue toward a steady level in the mix"),
     preserve_bg_vocals: bool = typer.Option(True, "--preserve-bg-vocals/--no-preserve-bg-vocals"),
     preserve_ambient_bed: bool = typer.Option(True, "--preserve-ambient-bed/--no-preserve-ambient-bed"),
     fg_snr_db: float = typer.Option(8.0, "--fg-snr-db"),
     bg_speech_snr_db: float = typer.Option(3.0, "--bg-speech-snr-db"),
     loudness_mode: str = typer.Option("match", "--loudness-mode", help="match | fixed"),
-    lipsync_batch_size: int = typer.Option(16, "--lipsync-batch-size"),
-    half: bool = typer.Option(True, "--half/--no-half", help="FP16 MuseTalk/LatentSync inference"),
-    min_face_px: int = typer.Option(80, "--min-face-px"),
     subtitle: Optional[Path] = typer.Option(None, "--subtitle", exists=True, readable=True, help="Optional .srt/.ass/.vtt sidecar"),
     subtitles: bool = typer.Option(True, "--subtitles/--no-subtitles", help="Auto-detect sidecar or embedded soft subtitles"),
     subtitle_first: bool = typer.Option(True, "--subtitle-first/--no-subtitle-first", help="Anchor dialogue to embedded/sidecar target subtitles"),
@@ -90,7 +86,6 @@ def dub(
     workers: int = typer.Option(1, "--workers", help="Local parallel chunk workers (stub/CPU)"),
     chunk: Optional[str] = typer.Option(None, "--chunk", help="Process only chunk i/N after a shared voice bank is prepared"),
     tts_workers: str = typer.Option("auto", "--tts-workers", help="Stage 5 TTS workers: auto or integer >= 1"),
-    lipsync_workers: str = typer.Option("auto", "--lipsync-workers", help="Stage 7 lip-sync workers: auto or integer >= 1"),
     retry_attempts: int = typer.Option(3, "--retry-attempts", help="Bounded retries for transient stage/FFmpeg/GPU errors"),
     verbose: bool = typer.Option(False, "--verbose", "-v"),
 ) -> None:
@@ -102,7 +97,6 @@ def dub(
         sync_mode=sync_mode,
         tts=tts,
         translator="llm" if one_shot_llm else translator,
-        lipsync=_resolve_lipsync(lipsync, lip_sync),
         audio_only=audio_only,
         one_shot_llm=one_shot_llm or translator == "llm",
         llm_verify=llm_verify,
@@ -121,14 +115,21 @@ def dub(
         dialogue_variants=dialogue_variants,
         max_variant_synths=max_variant_synths,
         words_per_second=words_per_second,
+        length_from_original=length_from_original,
+        frame_snap=frame_snap,
+        context_translate=context_translate,
+        scene_cut_avoid=scene_cuts,
+        neural_gender=neural_gender,
+        face_gender=face_gender,
+        whisper_draft=whisper_draft,
+        glossary_path=glossary,
+        speaker_overrides=speaker_overrides,
+        dialogue_anchor=dialogue_anchor,
         preserve_bg_vocals=preserve_bg_vocals,
         preserve_ambient_bed=preserve_ambient_bed,
         fg_snr_db=fg_snr_db,
         bg_speech_snr_db=bg_speech_snr_db,
         loudness_mode=loudness_mode,
-        lipsync_batch_size=lipsync_batch_size,
-        lipsync_half=half,
-        min_face_px=min_face_px,
         subtitle_path=subtitle,
         use_subtitles=subtitles,
         subtitle_first=subtitle_first,
@@ -136,19 +137,9 @@ def dub(
         chunk_seconds=chunk_seconds,
         chunk_workers=workers,
         tts_workers=tts_workers,
-        lipsync_workers=lipsync_workers,
         retry_attempts=retry_attempts,
     )
     output.mkdir(parents=True, exist_ok=True)
-    if audio_only:
-        requested = _resolve_lipsync(lipsync, lip_sync)
-        if requested != "none":
-            logging.getLogger(__name__).info(
-                "Lip-sync skipped because audio-only mode is active (requested lipsync=%s)",
-                requested,
-            )
-        else:
-            logging.getLogger(__name__).info("Audio-only mode is active: video mux and Stage 7 lip-sync will be skipped")
     if chunks or chunk:
         summary = run_chunked_episode(
             video,
@@ -208,9 +199,7 @@ def batch(
     sync_mode: str = typer.Option("natural", "--sync-mode"),
     tts: str = typer.Option("chatterbox", "--tts", help="chatterbox-turbo | chatterbox | indextts2 | edge | stub"),
     translator: str = typer.Option("nllb", "--translator"),
-    lipsync: str = typer.Option("none", "--lipsync", help="none | musetalk | latentsync | stub"),
-    lip_sync: bool = typer.Option(False, "--lip-sync/--no-lip-sync", help="Opt in to Stage 7 MuseTalk lip-sync"),
-    audio_only: bool = typer.Option(False, "--audio-only/--no-audio-only", help="Write only the dubbed audio track; skip video mux and Stage 7 lip-sync"),
+    audio_only: bool = typer.Option(False, "--audio-only/--no-audio-only", help="Write only the dubbed audio track; skip video mux"),
     one_shot_llm: bool = typer.Option(False, "--one-shot-llm/--no-one-shot-llm", help="Opt in to local 4-bit one-shot translation and duration sizing"),
     llm_verify: Optional[bool] = typer.Option(None, "--llm-verify/--no-llm-verify", help="Auto by default: repair suspicious NLLB lines when target-language subtitles are missing. --llm-verify always verifies; --no-llm-verify opts out. Ignored on CPU or GPUs below 10 GiB."),
     verify_tts: str = typer.Option("suspect", "--verify-tts", help="Post-TTS intelligibility back-check: off | suspect | all"),
@@ -230,14 +219,10 @@ def batch(
     max_variant_synths: int = typer.Option(2, "--max-variant-synths", help="Maximum TTS variants synthesized per mismatched line"),
     words_per_second: float = typer.Option(2.5, "--words-per-second"),
     tts_workers: str = typer.Option("auto", "--tts-workers", help="Stage 5 TTS workers: auto or integer >= 1"),
-    lipsync_workers: str = typer.Option("auto", "--lipsync-workers", help="Stage 7 lip-sync workers: auto or integer >= 1"),
     preserve_bg_vocals: bool = typer.Option(True, "--preserve-bg-vocals/--no-preserve-bg-vocals"),
     preserve_ambient_bed: bool = typer.Option(True, "--preserve-ambient-bed/--no-preserve-ambient-bed"),
     fg_snr_db: float = typer.Option(8.0, "--fg-snr-db"),
     loudness_mode: str = typer.Option("match", "--loudness-mode", help="match | fixed"),
-    lipsync_batch_size: int = typer.Option(16, "--lipsync-batch-size"),
-    half: bool = typer.Option(True, "--half/--no-half"),
-    min_face_px: int = typer.Option(80, "--min-face-px"),
     auto_stop_pod: bool = typer.Option(False, "--auto-stop-pod/--no-auto-stop-pod", help="Stop the RunPod pod when the batch finishes"),
     gpu_hourly_usd: float = typer.Option(0.39, "--gpu-hourly-usd"),
     subtitles: bool = typer.Option(True, "--subtitles/--no-subtitles", help="Auto-match sidecar/embedded subtitles per episode"),
@@ -253,7 +238,6 @@ def batch(
         sync_mode=sync_mode,
         tts=tts,
         translator="llm" if one_shot_llm else translator,
-        lipsync="none" if audio_only else _resolve_lipsync(lipsync, lip_sync),
         audio_only=audio_only,
         one_shot_llm=one_shot_llm or translator == "llm",
         llm_verify=llm_verify,
@@ -273,14 +257,10 @@ def batch(
         max_variant_synths=max_variant_synths,
         words_per_second=words_per_second,
         tts_workers=tts_workers,
-        lipsync_workers=lipsync_workers,
         preserve_bg_vocals=preserve_bg_vocals,
         preserve_ambient_bed=preserve_ambient_bed,
         fg_snr_db=fg_snr_db,
         loudness_mode=loudness_mode,
-        lipsync_batch_size=lipsync_batch_size,
-        lipsync_half=half,
-        min_face_px=min_face_px,
         auto_stop_pod=auto_stop_pod,
         gpu_hourly_usd=gpu_hourly_usd,
         use_subtitles=subtitles,

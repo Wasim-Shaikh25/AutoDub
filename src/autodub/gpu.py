@@ -1,6 +1,6 @@
 """GPU/VRAM profiler and VRAM-aware worker sizing.
 
-Stage 5 (Chatterbox TTS) and Stage 7 (MuseTalk) copy models across a pool of
+Stage 5 (Chatterbox TTS) copies models across a pool of
 workers sized from the single active GPU's free VRAM. CPU-only hosts fall back
 to one worker. All workers stay on that one CUDA device so cloned voices stay
 consistent.
@@ -31,15 +31,6 @@ TTS_MAX_WORKERS = 16
 INDEXTTS_VRAM_PER_WORKER_GB = 6.0
 INDEXTTS_HEADROOM_GB = 3.5
 INDEXTTS_MAX_WORKERS = 12
-
-# MuseTalk FP16 / LatentSync / optional Wav2Lip.
-LIPSYNC_VRAM_PER_WORKER_GB = 6.0
-LIPSYNC_HEADROOM_GB = 3.5
-LIPSYNC_MAX_WORKERS = 10
-LATENTSYNC_VRAM_PER_WORKER_GB = 8.0
-LATENTSYNC_MAX_WORKERS = 8
-WAV2LIP_VRAM_PER_WORKER_GB = 3.5
-WAV2LIP_MAX_WORKERS = 12
 
 # Local 4-bit 7B/8B instruct model + KV cache. Cards below this floor skip the LLM.
 LOCAL_LLM_MIN_TOTAL_GIB = 10.0
@@ -195,15 +186,6 @@ def tts_budget_for_backend(backend: str) -> tuple[float, float, int]:
     return TTS_VRAM_PER_WORKER_GB, TTS_HEADROOM_GB, TTS_MAX_WORKERS
 
 
-def lipsync_budget_for_backend(backend: str) -> tuple[float, float, int]:
-    name = (backend or "musetalk").lower()
-    if name == "latentsync":
-        return LATENTSYNC_VRAM_PER_WORKER_GB, LIPSYNC_HEADROOM_GB, LATENTSYNC_MAX_WORKERS
-    if name == "wav2lip":
-        return WAV2LIP_VRAM_PER_WORKER_GB, LIPSYNC_HEADROOM_GB, WAV2LIP_MAX_WORKERS
-    return LIPSYNC_VRAM_PER_WORKER_GB, LIPSYNC_HEADROOM_GB, LIPSYNC_MAX_WORKERS
-
-
 def tts_workers_for_gpu(total_gb: float, *, backend: str = "chatterbox") -> int:
     per, headroom, cap = tts_budget_for_backend(backend)
     return workers_for_vram(
@@ -264,18 +246,6 @@ def gpu_vram_pair(gpus: Sequence[GpuInfo] | None = None) -> tuple[float, float]:
     return float(gpu.total_gb), float(gpu.free_gb)
 
 
-def lipsync_workers_for_gpu(total_gb: float, *, backend: str = "musetalk") -> int:
-    per, headroom, cap = lipsync_budget_for_backend(backend)
-    return workers_for_vram(
-        total_gb,
-        per_worker_gb=per,
-        headroom_gb=headroom,
-        max_workers=cap,
-    )
-
-
-# Host DSP / I/O pools must stay well below a 96-vCPU box. Raw os.cpu_count()
-# threads fight the GIL and OpenBLAS/librosa and stall Stage 5 for tens of minutes.
 CPU_PREP_WORKER_CAP = 8
 FFMPEG_THREAD_CAP = 8
 
@@ -376,44 +346,6 @@ def plan_tts_workers(
     )
 
 
-def plan_lipsync_workers(
-    gpus: Sequence[GpuInfo] | None = None,
-    *,
-    backend: str = "musetalk",
-    device: str = "cuda",
-    chunk_workers: int = 1,
-    cpu_count: int | None = None,
-    pending: int | None = None,
-) -> WorkerPlan:
-    per, reserve, cap = lipsync_budget_for_backend(backend)
-    empty = WorkerPlan(
-        computed=1,
-        clamped=1,
-        cpu_count=host_cpu_count(cpu_count),
-        pending=pending,
-        backend=backend,
-        per_worker_gb=per,
-        reserve_gb=reserve,
-    )
-    if (device or "cpu").lower() == "cpu" or backend in {"stub", "none"}:
-        return empty
-    gpu = primary_gpu(gpus)
-    if gpu is None:
-        return empty
-    computed = _share_with_chunks(lipsync_workers_for_gpu(gpu.budget_gb(), backend=backend), chunk_workers)
-    clamped = clamp_worker_count(computed, cpu_count=cpu_count, pending=pending, max_workers=cap)
-    return WorkerPlan(
-        computed=computed,
-        clamped=clamped,
-        cpu_count=host_cpu_count(cpu_count),
-        pending=pending,
-        backend=backend,
-        gpu=gpu.to_dict(),
-        per_worker_gb=per,
-        reserve_gb=reserve,
-    )
-
-
 def log_worker_plan(plan: WorkerPlan, *, stage: str) -> None:
     gpu = plan.gpu or {}
     if gpu:
@@ -449,25 +381,6 @@ def auto_tts_workers(
     pending: int | None = None,
 ) -> int:
     return plan_tts_workers(
-        gpus,
-        backend=backend,
-        device=device,
-        chunk_workers=chunk_workers,
-        cpu_count=cpu_count,
-        pending=pending,
-    ).clamped
-
-
-def auto_lipsync_workers(
-    gpus: Sequence[GpuInfo] | None = None,
-    *,
-    backend: str = "musetalk",
-    device: str = "cuda",
-    chunk_workers: int = 1,
-    cpu_count: int | None = None,
-    pending: int | None = None,
-) -> int:
-    return plan_lipsync_workers(
         gpus,
         backend=backend,
         device=device,
@@ -531,30 +444,6 @@ def auto_whisper_batch_size(device: str = "cuda", gpus: Sequence[GpuInfo] | None
     return 4
 
 
-def auto_lipsync_batch_size(
-    requested: int,
-    *,
-    device: str = "cuda",
-    gpus: Sequence[GpuInfo] | None = None,
-) -> int:
-    """Keep an explicit batch size; 0/negative means scale with VRAM."""
-    if int(requested or 0) > 0:
-        return int(requested)
-    if (device or "cpu").lower() != "cuda":
-        return 4
-    gpu = primary_gpu(gpus)
-    if gpu is None:
-        return 8
-    vram = gpu.total_gb
-    if vram >= 40:
-        return 32
-    if vram >= 20:
-        return 16
-    if vram >= 10:
-        return 8
-    return 4
-
-
 def describe_profile(gpus: Iterable[GpuInfo] | None = None) -> dict:
     devices = list(gpus) if gpus is not None else probe_gpus()
     gpu = primary_gpu(devices)
@@ -564,7 +453,6 @@ def describe_profile(gpus: Iterable[GpuInfo] | None = None) -> dict:
         "gpus": [item.to_dict() for item in devices],
         "active_gpu": gpu.to_dict() if gpu is not None else None,
         "tts_workers_auto": auto_tts_workers(active, device="cuda" if active else "cpu"),
-        "lipsync_workers_auto": auto_lipsync_workers(active, device="cuda" if active else "cpu"),
     }
 
 

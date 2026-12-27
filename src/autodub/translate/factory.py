@@ -76,6 +76,32 @@ def build_llm_verifier(settings: Settings) -> Translator | None:
         return None
 
 
+def build_context_llm(settings: Settings) -> Translator | None:
+    """LLM for the whole-episode context pass (runs for verify or one-shot LLM modes)."""
+    if settings.backend == "stub" or settings.translator == "stub" or not settings.context_translate:
+        return None
+    if remote_llm_configured(settings):
+        return LLMTranslator(
+            base_url=settings.llm_base_url,
+            api_key=settings.llm_api_key,
+            model=settings.llm_model,
+            timeout_s=settings.llm_timeout_s,
+        )
+    allowed, reason = local_llm_allowed(settings)
+    if not allowed:
+        logger.warning("Skipping context translation pass: %s", reason)
+        return None
+    try:
+        return LocalLLMTranslator(
+            settings.llm_model,
+            device=resolve_device(settings.device),
+            cache_dir=str(settings.models_dir / "hf"),
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Context LLM unavailable (%s); keeping per-line translations", exc)
+        return None
+
+
 def _build_nllb(settings: Settings) -> Translator:
     try:
         from autodub.translate.nllb import NLLBTranslator
