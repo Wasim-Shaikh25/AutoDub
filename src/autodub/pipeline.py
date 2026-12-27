@@ -174,6 +174,7 @@ def _checkpoint_key(video: Path, settings: Settings) -> str:
             str(settings.target_lang or ""),
             "audio" if settings.audio_only else "video",
             str(lipsync),
+            _settings_fingerprint(video, settings),
         ]
     )
 
@@ -184,7 +185,38 @@ def _checkpoint_dirname(video: Path, settings: Settings) -> str:
         f"{Path(video).stem}__{settings.tts}__{settings.target_lang}"
         f"__ao{int(bool(settings.audio_only))}__ls{lipsync}"
     )
-    return f".work_{safe}"
+    return f".work_{safe}__{_settings_fingerprint(video, settings)}"
+
+
+def _settings_fingerprint(video: Path, settings: Settings) -> str:
+    """Short hash of inputs that change Stage 2/4/5 output, so resume never reuses stale work."""
+    import hashlib
+
+    sub = settings.subtitle_path
+    sub_part = ""
+    if sub:
+        try:
+            stat = Path(sub).stat()
+            sub_part = f"{Path(sub).resolve()}:{stat.st_size}:{int(stat.st_mtime)}"
+        except OSError:
+            sub_part = str(sub)
+    parts = [
+        str(settings.source_lang),
+        str(settings.translator),
+        str(settings.llm_verify),
+        str(bool(settings.one_shot_llm)),
+        str(settings.llm_model),
+        str(settings.whisper_model),
+        str(settings.nllb_model),
+        str(bool(settings.use_subtitles)),
+        str(bool(settings.subtitle_first)),
+        sub_part,
+        str(settings.sync_mode),
+        str(settings.dialogue_pitch_semitones),
+        str(bool(settings.dialogue_variants)),
+        str(settings.words_per_second),
+    ]
+    return hashlib.sha1("|".join(parts).encode("utf-8")).hexdigest()[:8]
 
 
 def _clear_resume_caches(work_dir: Path) -> None:

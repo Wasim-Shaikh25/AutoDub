@@ -107,10 +107,19 @@ def run_transcribe(
         discovery_meta = discovery.to_dict()
         if discovery.usable:
             subtitle_first = bool(settings.subtitle_first and discovery.is_target)
+            vocals_mono = None
+            vocals_sr = None
+            try:
+                vocals_audio, vocals_sr = load_wav(vocals)
+                vocals_mono = to_mono(vocals_audio)
+            except Exception as exc:  # noqa: BLE001 - splitting falls back to cue midpoints
+                logger.warning("Could not load vocals for cue snapping (%s); using cue midpoints", exc)
             segments = snap_cues_to_vocals(
                 discovery,
                 segments,
                 subtitle_first=subtitle_first,
+                vocals_mono=vocals_mono,
+                sample_rate=vocals_sr,
             )
             segments = classify_vocal_layers(
                 segments,

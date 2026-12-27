@@ -415,21 +415,22 @@ def _sidechain_duck(
             float(max_duck_db),
             np.maximum(np.maximum(float(base_duck_db), needed), 0.0),
         )
-    duck_db = np.repeat(duck_frames, hop)[:n].astype(np.float32)
-    hold_n = max(1, int(round(hold_ms / 1000.0 * sr)))
-    if hold_n > 1 and duck_db.size:
-        held = duck_db.copy()
+    # Hold at 20 ms frame resolution (a few thousand steps) instead of per sample.
+    hold_frames = int(round(hold_ms / 1000.0 * sr / hop))
+    if hold_frames > 0 and duck_frames.size:
+        held = duck_frames.copy()
         last = 0.0
         remain = 0
-        for i, value in enumerate(duck_db):
+        for i in range(duck_frames.size):
+            value = float(duck_frames[i])
             if value > 0.05:
-                last = float(value)
-                remain = hold_n
-                held[i] = value
+                last = value
+                remain = hold_frames
             elif remain > 0:
                 held[i] = last
                 remain -= 1
-        duck_db = held
+        duck_frames = held
+    duck_db = np.repeat(duck_frames, hop)[:n].astype(np.float32)
     # Smooth the duck amount with the same attack/release so gain never jumps.
     duck_env = speech_activity_envelope(
         duck_db / max(1.0, float(np.max(duck_db) or 1.0)),
