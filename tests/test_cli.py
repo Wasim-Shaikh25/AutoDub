@@ -88,6 +88,8 @@ def test_batch_help_lists_cost_flags():
         "--scene-cuts",
         "--neural-gender",
         "--face-gender",
+        "--age-estimation",
+        "--neural-age-model",
         "--whisper-draft",
         "--glossary",
         "--speaker-overrides",

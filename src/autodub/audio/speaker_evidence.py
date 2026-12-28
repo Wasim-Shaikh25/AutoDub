@@ -122,10 +122,11 @@ def build_optional_voters(settings, video=None) -> list:
     age_model = str(getattr(settings, "neural_age_model", "") or "")
     if age_model and getattr(settings, "age_estimation", True):
         from autodub.audio.speaker_age import load_hf_age_classifier, make_neural_age_voter
+        from autodub.device import resolve_device
 
         classify = load_hf_age_classifier(
             age_model,
-            device="cuda" if str(getattr(settings, "device", "auto")) == "cuda" else "cpu",
+            device=resolve_device(str(getattr(settings, "device", "auto") or "auto")),
             cache_dir=str(settings.models_dir / "hf"),
         )
         if classify is not None:

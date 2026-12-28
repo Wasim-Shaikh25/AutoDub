@@ -366,6 +366,7 @@ def assign_speakers(
     *,
     collapsed_hint: bool | None = None,
     evidence_out: dict | None = None,
+    estimate_age: bool = True,
 ) -> list[DialogueSegment]:
     """Annotate gender/F0 and keep male, female, and child on distinct speakers.
 
@@ -401,7 +402,7 @@ def assign_speakers(
     _reattach_short_fragments(dubbed)
     consolidate_fragmented_speakers(dubbed, acoustics)
     lock_speaker_genders(dubbed, acoustics, mono, sr)
-    _fuse_genders(dubbed, mono, sr, evidence_out)
+    _fuse_genders(dubbed, mono, sr, evidence_out, estimate_age=estimate_age)
     _relabel_stable(dubbed)
     return segments
 
@@ -411,6 +412,8 @@ def _fuse_genders(
     mono: np.ndarray,
     sr: int,
     evidence_out: dict | None,
+    *,
+    estimate_age: bool = True,
 ) -> None:
     """Cross-check the pitch-only gender with formant and text evidence per speaker."""
     from autodub.audio.speaker_evidence import fuse_all_speakers
@@ -424,6 +427,8 @@ def _fuse_genders(
     decisions = fuse_all_speakers(groups, mono, sr, f0_by_speaker=f0_by_speaker)
     if evidence_out is not None:
         evidence_out.update({speaker: d.to_dict() for speaker, d in decisions.items()})
+    if not estimate_age:
+        return
     from autodub.audio.speaker_age import fuse_all_ages
 
     ages = fuse_all_ages(groups, mono, sr)

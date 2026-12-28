@@ -211,6 +211,14 @@
           Face gender: extra on-screen vote when InsightFace is installed
         </label>
         <label class="check">
+          <input name="age_estimation" type="checkbox" value="true" checked />
+          Age groups: estimate each speaker's age group (text cues, child rule, optional face/neural votes)
+        </label>
+        <label>
+          Neural age model (optional Hugging Face model id; empty = off)
+          <input name="neural_age_model" type="text" value="" placeholder="" />
+        </label>
+        <label class="check">
           <input name="whisper_draft" type="checkbox" value="true" />
           Whisper draft: add Whisper's audio translation as a second opinion for the context pass
         </label>

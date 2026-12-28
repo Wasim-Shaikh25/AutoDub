@@ -65,7 +65,9 @@ class _FaceProbe:
             frame = self._cv2.resize(frame, (self._max_width, int(h * self._max_width / w)))
         faces = self._app.get(frame)
         genders = ["male" if int(getattr(f, "gender", 1)) == 1 else "female" for f in faces]
-        ages = [int(getattr(f, "age", 0) or 0) for f in faces]
+        # None (not 0) when the model pack has no age output, so the age voter abstains
+        # instead of reading age 0 as "child".
+        ages = [int(f.age) if getattr(f, "age", None) else None for f in faces]
         return genders, ages
 
     def close(self) -> None:

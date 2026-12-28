@@ -211,6 +211,9 @@ def test_batch_and_web_flags_round_trip_into_settings(tmp_path: Path, monkeypatc
             "--no-scene-cuts",
             "--no-neural-gender",
             "--no-face-gender",
+            "--no-age-estimation",
+            "--neural-age-model",
+            "org/age-model",
             "--whisper-draft",
             "--glossary",
             str(glossary),
@@ -227,6 +230,8 @@ def test_batch_and_web_flags_round_trip_into_settings(tmp_path: Path, monkeypatc
     assert settings.scene_cut_avoid is False
     assert settings.neural_gender is False
     assert settings.face_gender is False
+    assert settings.age_estimation is False
+    assert settings.neural_age_model == "org/age-model"
     assert settings.whisper_draft is True
     assert Path(settings.glossary_path) == glossary
     assert Path(settings.speaker_overrides) == overrides
@@ -242,6 +247,8 @@ def test_batch_and_web_flags_round_trip_into_settings(tmp_path: Path, monkeypatc
             "scene_cut_avoid": False,
             "neural_gender": False,
             "face_gender": False,
+            "age_estimation": False,
+            "neural_age_model": "org/age-model",
             "whisper_draft": True,
             "glossary_path": str(glossary),
             "speaker_overrides": str(overrides),
@@ -250,6 +257,8 @@ def test_batch_and_web_flags_round_trip_into_settings(tmp_path: Path, monkeypatc
     )
     assert job_settings.context_translate is False
     assert job_settings.whisper_draft is True
+    assert job_settings.age_estimation is False
+    assert job_settings.neural_age_model == "org/age-model"
     assert job_settings.dialogue_anchor is False
     assert str(job_settings.glossary_path) == str(glossary)
 
@@ -271,6 +280,8 @@ def test_web_job_form_posts_new_flags(tmp_path: Path, synth_video: Path, monkeyp
         "scene_cuts",
         "neural_gender",
         "face_gender",
+        "age_estimation",
+        "neural_age_model",
         "whisper_draft",
         "dialogue_anchor",
         "glossary",
@@ -295,6 +306,8 @@ def test_web_job_form_posts_new_flags(tmp_path: Path, synth_video: Path, monkeyp
                 "scene_cuts": "false",
                 "neural_gender": "false",
                 "face_gender": "false",
+                "age_estimation": "false",
+                "neural_age_model": "org/age-model",
                 "whisper_draft": "true",
                 "dialogue_anchor": "false",
             },
@@ -303,6 +316,8 @@ def test_web_job_form_posts_new_flags(tmp_path: Path, synth_video: Path, monkeyp
     assert res.status_code == 200, res.text
     cfg = res.json()["config"]
     assert cfg["context_translate"] is False
+    assert cfg["age_estimation"] is False
+    assert cfg["neural_age_model"] == "org/age-model"
     assert cfg["whisper_draft"] is True
     assert cfg["dialogue_anchor"] is False
     assert cfg["glossary_path"]

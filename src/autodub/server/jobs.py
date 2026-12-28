@@ -60,6 +60,8 @@ JOB_SETTING_KEYS = (
     "scene_cut_avoid",
     "neural_gender",
     "face_gender",
+    "age_estimation",
+    "neural_age_model",
     "whisper_draft",
     "glossary_path",
     "speaker_overrides",

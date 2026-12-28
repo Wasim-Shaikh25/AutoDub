@@ -91,19 +91,22 @@ def register_age_voter(voter: AgeVoter) -> None:
 # --- text evidence -------------------------------------------------------------
 
 _END = r"(?:님|이|가|은|는|을|를|한테|께|도|야|,|!|\?|\.|\s|$)"
+# A term used to call someone ends the phrase or is followed by a space/comma. Subject, object
+# and "to" particles (할머니가 그러셨어, 할머니께 드려) mean the person is being talked about.
+_VOCATIVE_END = r"(?:님|야|,|!|\?|\.|\s|$)"
 
 
-def _term(words: str) -> re.Pattern:
-    return re.compile(rf"(?<![가-힣])(?:{words}){_END}")
+def _term(words: str, end: str = _END) -> re.Pattern:
+    return re.compile(rf"(?<![가-힣])(?:{words}){end}")
 
 
 # What the NEXT speaker calls this speaker.
 _ADDRESSED = [
-    (AGE_SENIOR, 1.0, _term("할아버지|할머니|할아범|할멈|어르신|노인")),
-    (AGE_ADULT, 0.8, _term("아저씨|아줌마|아주머니|사모님|사장님")),
-    (AGE_YOUNG, 0.6, _term("아가씨|총각|청년|젊은이")),
-    (AGE_TEEN, 0.8, _term("학생")),
-    (AGE_CHILD, 1.0, _term("꼬마|얘야|아가(?!씨)|애기|아이야")),
+    (AGE_SENIOR, 1.0, _term("할아버지|할머니|할아범|할멈|어르신|노인", _VOCATIVE_END)),
+    (AGE_ADULT, 0.8, _term("아저씨|아줌마|아주머니|사모님|사장님", _VOCATIVE_END)),
+    (AGE_YOUNG, 0.6, _term("아가씨|총각|청년|젊은이", _VOCATIVE_END)),
+    (AGE_TEEN, 0.8, _term("학생", _VOCATIVE_END)),
+    (AGE_CHILD, 1.0, _term("꼬마|얘야|아가(?!씨)|애기|아이야", _VOCATIVE_END)),
 ]
 # What the speaker says about themself or their life.
 _SELF = [
@@ -112,6 +115,9 @@ _SELF = [
     (AGE_YOUNG, 0.4, re.compile(r"(?<![가-힣])(?:선배|후배|동기|신입)(?![가-힣])")),
 ]
 ADDRESS_WINDOW_S = 3.0
+# Total vote weight needed before a group is named. One weak text cue (a single 0.8 address
+# term) is not enough to label a speaker; two cues, a strong cue or a face/neural vote are.
+MIN_AGE_EVIDENCE = 1.0
 
 
 def address_votes(segs: list[DialogueSegment], all_dubbed: list[DialogueSegment]) -> list[AgeVote]:
@@ -246,7 +252,7 @@ def make_face_age_voter(probe, *, samples_per_speaker: int = 12, max_weight: flo
         ages: list[float] = []
         for seg in sorted(segs, key=lambda s: s.duration, reverse=True)[:samples_per_speaker]:
             found = probe.ages_at((seg.start + seg.end) / 2.0)
-            if len(found) == 1:
+            if len(found) == 1 and found[0] is not None and float(found[0]) > 0:
                 ages.append(float(found[0]))
         if len(ages) < min_frames:
             return None
@@ -295,6 +301,8 @@ def fuse_speaker_age(
         return AgeDecision(speaker, AGE_UNKNOWN, 0.0, False, votes)
     ranked = sorted(tally.items(), key=lambda kv: kv[1], reverse=True)
     winner, top = ranked[0]
+    if total < MIN_AGE_EVIDENCE:
+        return AgeDecision(speaker, AGE_UNKNOWN, 0.0, False, votes)
     runner = ranked[1][1] if len(ranked) > 1 else 0.0
     confidence = top / total
     # Two groups far apart (child vs senior) disagreeing is a real conflict; neighbours are noise.

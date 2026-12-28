@@ -20,6 +20,7 @@ from autodub.audio.diarize import (
     speaker_summary,
 )
 from autodub.audio.io import load_wav, rms, save_wav, to_mono
+from autodub.audio.speaker_age import norm_age_group
 from autodub.audio.speaker_evidence import (
     EVIDENCE_FILENAME,
     OVERRIDES_FILENAME,
@@ -65,24 +66,36 @@ def run_speaker_refs(
             vocals,
             collapsed_hint=len(unique_before) <= 1,
             evidence_out=evidence,
+            estimate_age=bool(settings.age_estimation),
         )
     overrides = load_overrides(
         settings.speaker_overrides if settings.speaker_overrides else work_dir / OVERRIDES_FILENAME
     )
     forced = apply_speaker_overrides(segments, overrides)
     for speaker, decision in forced.items():
+        age_part = (evidence.get(speaker) or {}).get("age")
         evidence[speaker] = decision.to_dict()
+        if age_part:
+            evidence[speaker]["age"] = age_part
+    age_forced = {
+        name for name, spec in overrides.items()
+        if name != "merge" and isinstance(spec, dict)
+        and norm_age_group(spec.get("age") or spec.get("age_group")) != "unknown"
+    }
     save_segments(work_dir, segments)
     summary = log_speaker_summary(segments)
     seg_age = {s.speaker: s.age_group for s in segments if s.is_dubbed and s.age_group != "unknown"}
     for row in summary:
-        if row["speaker"] in seg_age:
-            row["age_group"] = seg_age[row["speaker"]]
         info = evidence.get(row["speaker"])
+        if row["speaker"] in age_forced and row["speaker"] in seg_age:
+            # A human set this: do not show the fused confidence/review/votes next to it.
+            row["age_group"] = seg_age[row["speaker"]]
+            row["age_source"] = "override"
         if info:
             age_info = info.get("age") or {}
-            if age_info:
-                row.setdefault("age_group", age_info.get("group", "unknown"))
+            if age_info and row["speaker"] not in age_forced:
+                row["age_group"] = age_info.get("group", "unknown")
+                row["age_source"] = "fusion"
                 row["age_confidence"] = age_info.get("confidence")
                 row["age_review"] = bool(age_info.get("review"))
                 row["age_votes"] = age_info.get("votes") or []

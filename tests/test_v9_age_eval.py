@@ -41,10 +41,128 @@ def test_address_ignored_when_far_away_or_same_speaker():
     assert fuse_all_ages({"A": same}, MONO, 16000)["A"].group == AGE_UNKNOWN
 
 
-def test_아가씨_is_not_a_child_term():
-    segs = [seg(0, "A", 0, 2, "네"), seg(1, "B", 2.1, 3, "아가씨, 잠깐만요")]
-    d = fuse_all_ages({"A": [segs[0]], "B": [segs[1]]}, MONO, 16000)
+def test_아가씨_is_not_a_child_term_and_needs_two_cues():
+    one = [seg(0, "A", 0, 2, "네"), seg(1, "B", 2.1, 3, "아가씨, 잠깐만요")]
+    assert fuse_all_ages({"A": [one[0]], "B": [one[1]]}, MONO, 16000)["A"].group == AGE_UNKNOWN  # 0.6 < minimum
+    two = [seg(0, "A", 0, 2, "네"), seg(1, "B", 2.1, 3, "아가씨, 잠깐만요"), seg(2, "A", 5, 7, "왜요"), seg(3, "B", 7.2, 8, "아가씨!")]
+    d = fuse_all_ages({"A": [two[0], two[2]], "B": [two[1], two[3]]}, MONO, 16000)
     assert d["A"].group == AGE_YOUNG
+
+
+def test_one_weak_cue_does_not_label_a_speaker():
+    segs = [seg(0, "A", 0, 2, "네"), seg(1, "B", 2.1, 3, "학생, 이쪽으로")]  # 0.8 < 1.0
+    d = fuse_all_ages({"A": [segs[0]], "B": [segs[1]]}, MONO, 16000)["A"]
+    assert d.group == AGE_UNKNOWN and d.confidence == 0.0 and segs[0].age_group == "unknown"
+
+
+def test_address_term_about_a_third_person_is_not_a_vote():
+    segs = [seg(0, "A", 0, 2, "네"), seg(1, "B", 2.1, 4, "할머니가 그러셨어"), seg(2, "A", 5, 6, "응"), seg(3, "B", 6.1, 8, "할머니께 드려")]
+    d = fuse_all_ages({"A": [segs[0], segs[2]], "B": [segs[1], segs[3]]}, MONO, 16000)
+    assert d["A"].group == AGE_UNKNOWN
+
+
+def test_age_estimation_off_leaves_age_unknown_and_writes_no_age_evidence():
+    from autodub.audio.diarize import _fuse_genders
+
+    segs = [seg(0, "K", 0, 2, "응", gender="child"), seg(1, "K", 3, 5, "응", gender="child")]
+    evidence: dict = {}
+    _fuse_genders(segs, np.zeros(16000 * 6, dtype=np.float32), 16000, evidence, estimate_age=False)
+    assert all(s.age_group == "unknown" for s in segs)
+    assert all("age" not in v for v in evidence.values())
+    evidence_on: dict = {}
+    _fuse_genders(segs, np.zeros(16000 * 6, dtype=np.float32), 16000, evidence_on, estimate_age=True)
+    assert all(s.age_group == AGE_CHILD for s in segs) and "age" in evidence_on["K"]
+
+
+def test_face_age_missing_is_none_and_voter_abstains():
+    class Probe:
+        def ages_at(self, t):
+            return [None]
+
+    segs = [seg(i, "A", i * 3.0, i * 3.0 + 2.0, "네") for i in range(5)]
+    assert make_face_age_voter(Probe())("A", segs, MONO, 16000) is None
+
+
+def test_face_probe_reports_none_age_when_model_has_no_age():
+    from autodub.audio.face_gender import _FaceProbe
+
+    class Face:
+        gender = 1
+
+    class Cap:
+        def isOpened(self):
+            return True
+
+        def set(self, *a):
+            return True
+
+        def read(self):
+            import numpy as _np
+
+            return True, _np.zeros((10, 10, 3), dtype=_np.uint8)
+
+    class CV2:
+        CAP_PROP_POS_MSEC = 0
+
+    probe = _FaceProbe.__new__(_FaceProbe)
+    probe._cap, probe._cv2, probe._max_width = Cap(), CV2(), 640
+    probe._app = type("App", (), {"get": staticmethod(lambda frame: [Face()])})()
+    assert probe.ages_at(1.0) == [None]
+    assert probe(1.0) == ["male"]
+
+
+def test_neural_age_model_uses_resolved_device(monkeypatch):
+    from pathlib import Path
+
+    from autodub.audio.speaker_evidence import build_optional_voters
+
+    seen = {}
+    monkeypatch.setattr("autodub.audio.speaker_age.load_hf_age_classifier",
+                        lambda model, device="cpu", cache_dir=None: seen.update(device=device) or (lambda a: {"adult": 1.0}))
+    monkeypatch.setattr("autodub.device.resolve_device", lambda requested="auto": "cuda")
+
+    class S:
+        backend = "auto"
+        neural_gender = False
+        face_gender = False
+        age_estimation = True
+        neural_age_model = "org/age"
+        device = "auto"
+        models_dir = Path("/tmp/models")
+
+    assert build_optional_voters(S())
+    assert seen["device"] == "cuda"
+
+
+def test_stage3_age_override_hides_fused_confidence(tmp_path):
+    import json
+
+    from autodub.config import get_settings
+    from autodub.models import DialogueSegment
+    from autodub.audio.io import save_wav
+    from autodub.stages.speakers import run_speaker_refs
+
+    work = tmp_path / "w"
+    (work / "stage1").mkdir(parents=True)
+    (work / "stage2").mkdir()
+    save_wav(work / "stage1" / "vocals.wav", np.zeros(16000 * 8, dtype=np.float32), 16000)
+    segs = [DialogueSegment(id="s0", start=0, end=3, text="a", speaker="SPEAKER_00", gender="male", age_group="adult"),
+            DialogueSegment(id="s1", start=4, end=7, text="b", speaker="SPEAKER_01", gender="female", age_group="young_adult")]
+    from autodub.stages.transcribe import save_segments
+
+    save_segments(work, segs)
+    (work / "stage2" / "speaker_evidence.json").write_text(json.dumps({
+        "SPEAKER_00": {"gender": "male", "confidence": 0.9, "review": False, "votes": [],
+                       "age": {"group": "adult", "confidence": 0.7, "review": True, "votes": [{"name": "x"}]}},
+        "SPEAKER_01": {"gender": "female", "confidence": 0.9, "review": False, "votes": [],
+                       "age": {"group": "young_adult", "confidence": 0.8, "review": False, "votes": []}},
+    }), encoding="utf-8")
+    (work / "speaker_overrides.json").write_text('{"SPEAKER_00": {"age": "senior"}}', encoding="utf-8")
+    run_speaker_refs(work, get_settings())
+    rows = {r["speaker"]: r for r in json.loads((work / "stage3" / "speakers.json").read_text(encoding="utf-8"))}
+    assert rows["SPEAKER_00"]["age_group"] == "senior" and rows["SPEAKER_00"]["age_source"] == "override"
+    assert "age_confidence" not in rows["SPEAKER_00"] and "age_votes" not in rows["SPEAKER_00"]
+    assert rows["SPEAKER_01"]["age_source"] == "fusion" and rows["SPEAKER_01"]["age_confidence"] == 0.8
 
 
 def test_child_pitch_rule_and_self_cues():
