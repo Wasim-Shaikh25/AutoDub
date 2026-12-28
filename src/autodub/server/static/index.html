@@ -31,6 +31,12 @@
         <input type="file" id="subtitle" accept=".srt,.ass,.ssa,.vtt" />
       </label>
       <p class="muted">If omitted, AutoDub looks for sidecar files and embedded soft subtitle tracks.</p>
+      <label>Optional glossary JSON ({source: target} names and terms)
+        <input type="file" id="glossary" accept=".json,application/json" />
+      </label>
+      <label>Optional speaker overrides JSON
+        <input type="file" id="speaker-overrides" accept=".json,application/json" />
+      </label>
 
       <h3>Mounted volume</h3>
       <div class="browse-bar">
@@ -179,6 +185,38 @@
         <label class="check">
           <input name="dialogue_variants" type="checkbox" value="true" checked />
           Multi-variant dialogue fitting: rewrite tight / standard / expanded phrasing instead of stretching
+        </label>
+        <label class="check">
+          <input name="context_translate" type="checkbox" value="true" checked />
+          Context translation: whole-episode LLM pass for gender, glossary, and neighbouring lines
+        </label>
+        <label class="check">
+          <input name="frame_snap" type="checkbox" value="true" checked />
+          Frame snap: start and end each dubbed line on video frames
+        </label>
+        <label class="check">
+          <input name="length_from_original" type="checkbox" value="true" checked />
+          Length from original: size each line's word budget from the original actor's pace
+        </label>
+        <label class="check">
+          <input name="scene_cuts" type="checkbox" value="true" checked />
+          Scene cuts: keep dubbed lines from crossing a picture cut the original line did not cross
+        </label>
+        <label class="check">
+          <input name="neural_gender" type="checkbox" value="true" checked />
+          Neural gender: extra voice-gender vote (abstains if the model is unavailable)
+        </label>
+        <label class="check">
+          <input name="face_gender" type="checkbox" value="true" checked />
+          Face gender: extra on-screen vote when InsightFace is installed
+        </label>
+        <label class="check">
+          <input name="whisper_draft" type="checkbox" value="true" />
+          Whisper draft: add Whisper's audio translation as a second opinion for the context pass
+        </label>
+        <label class="check">
+          <input name="dialogue_anchor" type="checkbox" value="true" checked />
+          Dialogue anchor: lift quiet dialogue toward a steady level in the mix
         </label>
         <label>Max variant TTS takes per line
           <input name="max_variant_synths" type="number" value="2" min="1" max="3" />

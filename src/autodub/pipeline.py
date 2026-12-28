@@ -79,6 +79,11 @@ class DubPipeline:
         work_dir = Path(work_dir) if work_dir else output_dir / _checkpoint_dirname(video, self.settings)
         work_dir.mkdir(parents=True, exist_ok=True)
         ckpt = CheckpointStore(work_dir)
+        cache_key = _checkpoint_key(video, self.settings, work_dir=work_dir)
+        stored_key = str(ckpt.load().get("cache_key") or "")
+        if resume and stored_key and stored_key != cache_key:
+            logger.info("Resume fingerprint changed; dropping stale stage checkpoints")
+            resume = False
         if not resume:
             _clear_resume_caches(work_dir)
             ckpt.save(
@@ -88,9 +93,13 @@ class DubPipeline:
                     "current_stage": 0,
                     "artifacts": {},
                     "video": str(video),
-                    "cache_key": _checkpoint_key(video, self.settings),
+                    "cache_key": cache_key,
                 }
             )
+        elif not stored_key:
+            state = ckpt.load()
+            state["cache_key"] = cache_key
+            ckpt.save(state)
 
         apply_llm_vram_guard(self.settings)
         logger.info("Dubbing %s on %s", video.name, describe_device(self.device))
@@ -110,7 +119,7 @@ class DubPipeline:
             (2, lambda: {"segments": [s.to_dict() for s in run_transcribe(work_dir, self.settings, self.settings.source_lang, video=video)]}),
             (3, lambda: {"refs": run_speaker_refs(work_dir, self.settings, voice_bank_dir)}),
             (4, lambda: {"translated": [s.to_dict() for s in run_translate(work_dir, self.settings)]}),
-            (5, lambda: {"sync": run_synthesize(work_dir, self.settings, media_duration=_duration(artifacts, video), fps=_fps(video), scene_cuts=_scene_cuts(video, work_dir, self.settings))}),
+            (5, lambda: {"sync": run_synthesize(work_dir, self.settings, media_duration=_duration(artifacts, video), fps=_fps(video), scene_cuts=_scene_cuts(video, work_dir, self.settings), start_time=_video_start(video))}),
             (6, lambda: run_assemble(video, work_dir, output_dir, self.settings)),
         ]
 
@@ -153,14 +162,14 @@ class DubPipeline:
         return outputs
 
 
-def _checkpoint_key(video: Path, settings: Settings) -> str:
+def _checkpoint_key(video: Path, settings: Settings, work_dir: Path | None = None) -> str:
     return "|".join(
         [
             Path(video).stem,
             str(settings.tts or ""),
             str(settings.target_lang or ""),
             "audio" if settings.audio_only else "video",
-            _settings_fingerprint(video, settings),
+            _settings_fingerprint(video, settings, work_dir=work_dir),
         ]
     )
 
@@ -173,7 +182,19 @@ def _checkpoint_dirname(video: Path, settings: Settings) -> str:
     return f".work_{safe}__{_settings_fingerprint(video, settings)}"
 
 
-def _settings_fingerprint(video: Path, settings: Settings) -> str:
+def _file_digest(path: Path | str | None) -> str:
+    if not path:
+        return ""
+    p = Path(path)
+    try:
+        import hashlib
+
+        return hashlib.sha1(p.read_bytes()).hexdigest()[:12]
+    except OSError:
+        return str(p)
+
+
+def _settings_fingerprint(video: Path, settings: Settings, work_dir: Path | None = None) -> str:
     """Short hash of inputs that change Stage 2/4/5 output, so resume never reuses stale work."""
     import hashlib
 
@@ -185,6 +206,15 @@ def _settings_fingerprint(video: Path, settings: Settings) -> str:
             sub_part = f"{Path(sub).resolve()}:{stat.st_size}:{int(stat.st_mtime)}"
         except OSError:
             sub_part = str(sub)
+    glossary_part = _file_digest(settings.glossary_path) if settings.glossary_path else ""
+    override_parts = [_file_digest(settings.speaker_overrides) if settings.speaker_overrides else ""]
+    video_overrides = Path(video).with_name("speaker_overrides.json")
+    if video_overrides.exists():
+        override_parts.append(_file_digest(video_overrides))
+    if work_dir is not None:
+        work_overrides = Path(work_dir) / "speaker_overrides.json"
+        if work_overrides.exists():
+            override_parts.append(_file_digest(work_overrides))
     parts = [
         str(settings.source_lang),
         str(settings.translator),
@@ -202,6 +232,7 @@ def _settings_fingerprint(video: Path, settings: Settings) -> str:
         str(settings.words_per_second),
         str(bool(settings.context_translate)),
         str(settings.glossary_path or ""),
+        glossary_part,
         str(bool(settings.crosscheck_subtitles)),
         str(bool(settings.length_from_original)),
         str(bool(settings.frame_snap)),
@@ -209,6 +240,10 @@ def _settings_fingerprint(video: Path, settings: Settings) -> str:
         str(bool(settings.neural_gender)),
         str(bool(settings.face_gender)),
         str(bool(settings.whisper_draft)),
+        str(bool(settings.dialogue_anchor)),
+        str(settings.max_stretch_pct),
+        str(settings.speaker_overrides or ""),
+        "|".join(override_parts),
     ]
     return hashlib.sha1("|".join(parts).encode("utf-8")).hexdigest()[:8]
 
@@ -238,6 +273,25 @@ def _fps(video: Path) -> float:
         return float(probe_fps(video))
     except Exception:  # noqa: BLE001 - frame snapping is optional
         return 0.0
+
+
+def _video_start(video: Path) -> float:
+    """Container video start_time, or 0 when probing fails.
+
+    Stage 1 aligns extracted audio so the working timeline starts at the first
+    video frame. Callers that keep container timestamps can still pass this
+    origin into frame snapping.
+    """
+    from autodub.audio.ffmpeg import probe_av_timing
+
+    try:
+        start = float(probe_av_timing(video).get("video_start") or 0.0)
+    except Exception:  # noqa: BLE001 - start_time is optional
+        return 0.0
+    # Alignment already moved t=0 onto the first frame, so a non-zero container
+    # start_time must not shift snapped placement on the working timeline.
+    _ = start
+    return 0.0
 
 
 def _duration(artifacts: dict, video: Path) -> float:

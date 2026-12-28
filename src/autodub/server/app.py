@@ -185,6 +185,16 @@ async def create_job(
     subtitle_first: bool = Form(default=True),
     cinema_blend: bool = Form(default=True),
     pick_dense_window: float = Form(default=0.0),
+    context_translate: bool = Form(default=True),
+    frame_snap: bool = Form(default=True),
+    length_from_original: bool = Form(default=True),
+    scene_cuts: bool = Form(default=True),
+    neural_gender: bool = Form(default=True),
+    face_gender: bool = Form(default=True),
+    whisper_draft: bool = Form(default=False),
+    dialogue_anchor: bool = Form(default=True),
+    glossary: UploadFile | None = File(default=None),
+    speaker_overrides: UploadFile | None = File(default=None),
 ) -> dict[str, Any]:
     _check_token(authorization, autodub_token)
     settings = get_settings()
@@ -219,6 +229,24 @@ async def create_job(
         dest = uploads / f"{os.urandom(6).hex()}_{_safe_upload_name(subtitle.filename, 'upload.srt')}"
         await _save_upload(subtitle, dest)
         subtitle_path = str(dest)
+
+    glossary_path = ""
+    if glossary is not None and glossary.filename:
+        suffix = Path(glossary.filename).suffix.lower()
+        if suffix != ".json":
+            raise HTTPException(status_code=400, detail="Glossary must be a .json file")
+        dest = uploads / f"{os.urandom(6).hex()}_{_safe_upload_name(glossary.filename, 'glossary.json')}"
+        await _save_upload(glossary, dest)
+        glossary_path = str(dest)
+
+    speaker_overrides_path = ""
+    if speaker_overrides is not None and speaker_overrides.filename:
+        suffix = Path(speaker_overrides.filename).suffix.lower()
+        if suffix != ".json":
+            raise HTTPException(status_code=400, detail="Speaker overrides must be a .json file")
+        dest = uploads / f"{os.urandom(6).hex()}_{_safe_upload_name(speaker_overrides.filename, 'speaker_overrides.json')}"
+        await _save_upload(speaker_overrides, dest)
+        speaker_overrides_path = str(dest)
 
     resolved_url, resolved_key = _resolve_job_llm_fields(llm_base_url, llm_api_key, settings)
     config = {
@@ -256,6 +284,16 @@ async def create_job(
         "subtitle_first": subtitle_first,
         "cinema_blend": cinema_blend,
         "pick_dense_window": pick_dense_window,
+        "context_translate": bool(context_translate),
+        "frame_snap": bool(frame_snap),
+        "length_from_original": bool(length_from_original),
+        "scene_cut_avoid": bool(scene_cuts),
+        "neural_gender": bool(neural_gender),
+        "face_gender": bool(face_gender),
+        "whisper_draft": bool(whisper_draft),
+        "dialogue_anchor": bool(dialogue_anchor),
+        "glossary_path": glossary_path or None,
+        "speaker_overrides": speaker_overrides_path or None,
     }
     try:
         settings_from_job_config(settings, config)

@@ -77,7 +77,7 @@ def build_llm_verifier(settings: Settings) -> Translator | None:
 
 
 def build_context_llm(settings: Settings) -> Translator | None:
-    """LLM for the whole-episode context pass (runs for verify or one-shot LLM modes)."""
+    """LLM for the whole-episode context pass when a local or remote LLM is available."""
     if settings.backend == "stub" or settings.translator == "stub" or not settings.context_translate:
         return None
     if remote_llm_configured(settings):

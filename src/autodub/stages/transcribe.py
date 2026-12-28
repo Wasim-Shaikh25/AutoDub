@@ -192,11 +192,18 @@ def run_transcribe(
                 min_similarity=settings.crosscheck_min_similarity,
             )
             crosscheck_report.update(meaning)
-            if meaning.get("untrusted_ids"):
+            low_ids = [str(x) for x in (meaning.get("untrusted_ids") or [])]
+            crosscheck_report["low_similarity_ids"] = low_ids
+            unlock = bool(getattr(settings, "crosscheck_unlock_subtitles", False))
+            crosscheck_report["unlock_allowed"] = unlock
+            if low_ids:
                 logger.warning(
-                    "%s subtitle cue(s) do not match the audio text; the LLM may edit them",
-                    len(meaning["untrusted_ids"]),
+                    "%s subtitle cue(s) do not match the audio text (low similarity)",
+                    len(low_ids),
                 )
+            if not unlock:
+                # Keep verified target-language subtitles locked unless explicitly allowed.
+                crosscheck_report["untrusted_ids"] = []
         write_report(stage_dir / "subtitle_crosscheck.json", crosscheck_report)
     bleed_windows = speech_windows_for_bleed(
         segments,
@@ -225,8 +232,18 @@ def run_transcribe(
     # No HF_TOKEN, a pyannote failure, or a 1-speaker collapse all land here.
     collapsed = len(unique_before) <= 1
     evidence: dict = {}
-    with temporary_voters(build_optional_voters(settings, video)):
-        segments = assign_speakers(segments, vocals, collapsed_hint=collapsed, evidence_out=evidence)
+    voters = build_optional_voters(settings, video)
+    try:
+        with temporary_voters(voters):
+            segments = assign_speakers(segments, vocals, collapsed_hint=collapsed, evidence_out=evidence)
+    finally:
+        for voter in voters:
+            close = getattr(voter, "close", None)
+            if callable(close):
+                try:
+                    close()
+                except Exception:  # noqa: BLE001
+                    pass
     (stage_dir / "speaker_evidence.json").write_text(
         json.dumps(evidence, indent=2, ensure_ascii=False), encoding="utf-8"
     )

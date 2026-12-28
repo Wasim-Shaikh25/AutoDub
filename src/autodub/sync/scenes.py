@@ -65,10 +65,9 @@ def avoid_cut_straddle(
         return 0
     frame = 1.0 / fps if fps > 0 else 0.0
     ordered = sorted(decisions, key=lambda d: d.placed_start)
+    foreground = [d for d in ordered if (d.layer or "foreground") == "foreground"]
     changed = 0
-    for i, d in enumerate(ordered):
-        if (d.layer or "foreground") != "foreground":
-            continue
+    for i, d in enumerate(foreground):
         crossed = _crosses(cuts, d.placed_start, d.placed_end, margin_s)
         original = set(_crosses(cuts, d.original_start, d.original_end, margin_s))
         bad = [c for c in crossed if c not in original]
@@ -83,8 +82,10 @@ def avoid_cut_straddle(
             d.speed_factor = d.stretch_ratio = d.tts_duration / length
             changed += 1
             continue
-        # 2) otherwise start the whole line just after the cut, or move it before it
-        prev_end = ordered[i - 1].placed_end if i > 0 else 0.0
+        # 2) otherwise start the whole line just after the cut, or move it before it.
+        # Only the previous foreground line constrains the shift; background speech
+        # must never block foreground cut avoidance.
+        prev_end = foreground[i - 1].placed_end if i > 0 else 0.0
         before_shift = d.placed_end - (cut - max(frame, 0.04))
         if before_shift <= max_shift_s and d.placed_start - before_shift >= prev_end:
             d.placed_start -= before_shift

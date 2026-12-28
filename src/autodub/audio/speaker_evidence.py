@@ -93,9 +93,11 @@ def build_optional_voters(settings, video=None) -> list:
     if getattr(settings, "neural_gender", False):
         from autodub.audio.neural_gender import load_hf_classifier, make_neural_voter
 
+        from autodub.device import resolve_device
+
         classify = load_hf_classifier(
             settings.neural_gender_model,
-            device="cuda" if str(getattr(settings, "device", "auto")) == "cuda" else "cpu",
+            device=resolve_device(str(getattr(settings, "device", "auto") or "auto")),
             cache_dir=str(settings.models_dir / "hf"),
         )
         if classify is not None:

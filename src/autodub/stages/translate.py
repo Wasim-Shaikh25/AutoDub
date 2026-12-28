@@ -211,7 +211,7 @@ def run_translate(
             translator = None
         release_cuda_memory("after Stage 4 translator")
 
-    untrusted = _untrusted_subtitle_ids(work_dir)
+    untrusted = _untrusted_subtitle_ids(work_dir, settings)
     locked_ids = {sid for sid in subtitle_ids if sid not in untrusted}
     llm_verifier = _context_pass(
         translated,
@@ -240,8 +240,12 @@ def run_translate(
     return translated
 
 
-def _untrusted_subtitle_ids(work_dir: Path) -> set[str]:
-    """Subtitle lines the cross-check could not tie to the audio; they are editable."""
+def _untrusted_subtitle_ids(work_dir: Path, settings: Settings | None = None) -> set[str]:
+    """Subtitle lines the cross-check could not tie to the audio; they are editable.
+
+    Verified target-language subtitles stay locked unless unlocking was explicitly
+    allowed. Low-similarity warnings still live in the cross-check report.
+    """
     path = Path(work_dir) / "stage2" / "subtitle_crosscheck.json"
     if not path.exists():
         return set()
@@ -249,7 +253,13 @@ def _untrusted_subtitle_ids(work_dir: Path) -> set[str]:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return set()
-    return {str(x) for x in data.get("untrusted_ids") or []}
+    unlock = bool(data.get("unlock_allowed"))
+    if settings is not None:
+        unlock = unlock or bool(getattr(settings, "crosscheck_unlock_subtitles", False))
+    if not unlock:
+        return set()
+    ids = data.get("untrusted_ids") or data.get("low_similarity_ids") or []
+    return {str(x) for x in ids}
 
 
 def _context_pass(
@@ -264,13 +274,21 @@ def _context_pass(
     one_shot: bool,
 ) -> Translator | None:
     """Whole-episode LLM edit of machine lines. Returns the LLM so the verify pass can reuse it."""
-    if not settings.context_translate or not (settings.llm_verify is True or one_shot):
+    # Gate on the context-translate flag and LLM availability. Do not require
+    # llm_verify: auto mode turns verify off when target-language subtitles exist,
+    # but gap/NLLB lines still need the context pass.
+    if not settings.context_translate:
         return llm_verifier
     if not any(s.is_dubbed and (s.text or "").strip() for s in segments):
         return llm_verifier
-    # In verify mode one LLM serves both passes; in one-shot mode it only serves this one.
-    llm = llm_verifier or (build_llm_verifier(settings) if settings.llm_verify is True else build_context_llm(settings))
+    # In verify mode one LLM serves both passes; otherwise the context LLM is used.
+    llm = llm_verifier
+    if llm is None and settings.llm_verify is True:
+        llm = build_llm_verifier(settings)
     if llm is None:
+        llm = build_context_llm(settings)
+    if llm is None:
+        logger.info("Context translation skipped; no LLM available")
         return llm_verifier
     alts: dict[str, str] = {}
     if settings.whisper_draft:

@@ -128,6 +128,10 @@ async function startJob(event) {
   }
   const subtitle = $("subtitle");
   if (subtitle && subtitle.files && subtitle.files[0]) data.set("subtitle", subtitle.files[0]);
+  const glossary = $("glossary");
+  if (glossary && glossary.files && glossary.files[0]) data.set("glossary", glossary.files[0]);
+  const speakerOverrides = $("speaker-overrides");
+  if (speakerOverrides && speakerOverrides.files && speakerOverrides.files[0]) data.set("speaker_overrides", speakerOverrides.files[0]);
   const useSubtitles = document.querySelector('input[name="use_subtitles"]');
   data.set("use_subtitles", useSubtitles && useSubtitles.checked ? "true" : "false");
   const subtitleFirst = document.querySelector('input[name="subtitle_first"]');
@@ -149,6 +153,10 @@ async function startJob(event) {
   data.set("hybrid_expressive", hybridExpressive && hybridExpressive.checked ? "true" : "false");
   const preserveBg = document.querySelector('input[name="preserve_bg_vocals"]');
   data.set("preserve_bg_vocals", preserveBg && preserveBg.checked ? "true" : "false");
+  for (const name of ["context_translate", "frame_snap", "length_from_original", "scene_cuts", "neural_gender", "face_gender", "whisper_draft", "dialogue_anchor"]) {
+    const box = document.querySelector(`input[name="${name}"]`);
+    data.set(name, box && box.checked ? "true" : "false");
+  }
   const job = await api("/api/jobs", { method: "POST", body: data });
   state.activeJob = job.id;
   await refreshJobs();

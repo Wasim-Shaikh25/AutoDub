@@ -53,6 +53,8 @@ class Settings(BaseSettings):
     crosscheck_subtitles: bool = True
     crosscheck_model: str = "sentence-transformers/LaBSE"
     crosscheck_min_similarity: float = 0.30
+    # Off by default: low-similarity cues stay locked; the report still flags them.
+    crosscheck_unlock_subtitles: bool = False
 
     hf_token: str = Field(default="", validation_alias="HF_TOKEN")
 

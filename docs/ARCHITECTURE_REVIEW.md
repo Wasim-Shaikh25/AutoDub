@@ -37,18 +37,18 @@
 
 ### 1 Packaging / Docker / CI
 - M: Dockerfile L31-45 copies src before pip install, so any code change rebuilds the whole dependency layer (CI builds 22-30 min; three torch versions downloaded).
-- M [C]: MuseTalk cloned unpinned (L56); whisperx install failure swallowed (L42).
+- M [C]: whisperx install failure swallowed (L42).
 - M [C]: scripts/runpod_start.sh L31-32 marks cache ready even if download failed; batch.py L34-36 writes the marker without downloading.
-- Minor: CMD runs /start.sh, not runpod_start.sh; comment names a missing launch_pod.py; docker-compose.yml L5-7 passes undeclared build args; download_models.sh caches large-v3, config uses large-v3-turbo; runpod_start.sh L12 and RUNPOD.md default lip-sync to musetalk.
+- Minor: CMD runs /start.sh, not runpod_start.sh; comment names a missing launch_pod.py; docker-compose.yml L5-7 passes undeclared build args; download_models.sh caches large-v3, config uses large-v3-turbo.
 
 ### 2 Config / CLI / Web parity
-- M [R]: config.py get_settings L160-175 and server/jobs.py L94 use model_copy, skipping validation: tts=foo, lipsync=xyz, sync_mode=zzz, translator=qq all accepted (POST tts=foo returns 200).
+- M [R]: config.py get_settings L160-175 and server/jobs.py L94 use model_copy, skipping validation: tts=foo, sync_mode=zzz, translator=qq all accepted (POST tts=foo returns 200).
 - M [C]: CLI batch (cli.py L188-249) lacks --audio-only, --words-per-second, --loudness-mode, --subtitle-first, --cinema-blend, --preserve-ambient-bed. --chunks path (L138-150) ignores --voice-bank and --pick-dense-window.
 - M [C]: app.js L50, L153 innerHTML XSS (filename, job message); jobs.py L41-44 marks jobs re-queued but never resubmits them; app.py reads whole uploads into RAM.
-- Minor: app.py L105 use_line_emotion_ref defaults False vs True elsewhere; UI lacks voice bank, chunks, batch size, half, loudness mode, words/sec; CLI lacks --min-gap-ms; dead settings config.py L59-60; lipsync_batch_size default 16 blocks auto-sizing.
+- Minor: app.py L105 use_line_emotion_ref defaults False vs True elsewhere; UI lacks voice bank, chunks, batch size, half, loudness mode, words/sec; CLI lacks --min-gap-ms; dead settings config.py L59-60.
 
 ### 3 Orchestration / cache / VRAM
-- M [C]: checkpoint keyed on video stem only (pipeline.py L67-69, L110-115): changing --tts, --target-lang, --audio-only or lip-sync returns the old output. --no-resume does not clear stage4/stage5 caches.
+- M [C]: checkpoint keyed on video stem only (pipeline.py L67-69, L110-115): changing --tts, --target-lang, or --audio-only returns the old output. --no-resume does not clear stage4/stage5 caches.
 - M [C]: tts/cache.py L29-50 fingerprints reference paths, not content, so audio from an old (wrong-gender) ref is reused.
 - M [C]: --workers divides TTS workers (synthesize.py L87, gpu.py L385-389) although GPU chunks run one at a time (chunks.py L181).
 - M [C]: parallel.py L209-216 treats any non-empty raw wav as done; vram.py L58-65 unload's del frees nothing (WhisperX may stay in VRAM).
@@ -66,16 +66,15 @@
 - M [C]: untranslated lines are skipped without a fault record (synthesize.py L512-516); different-speaker overlaps are allowed and overruns push later lines (sync/engine.py L275-309).
 - Minor: chatterbox.py L45-52 falls back to English-only silently for other languages; emotion_ref ignored whenever a speaker ref exists (L83); local_llm.py uses trust_remote_code=True. The +/-8% stretch cap itself is enforced.
 
-### 6-7 Mix / QA / lip-sync
+### 6 Mix / QA
 - M [C]: audio/bleed.py L85-111 removes most 150-4000 Hz music during speech (hurts BGM retention).
 - M [C]: QA only reports drift, never fixes timing; extra duck never changes the re-measured clarity.
-- M [C]: lipsync/musetalk.py _find_output L308 can fall back to the newest mp4, giving a failed window another window's video.
 - M [C]: batch.py L108-110 auto-stops the pod only on success; dub/serve never stop it; no low-balance floor.
-- Minor: ffmpeg.py L183-187 subtitle mux argument order is broken (unused); lipsync writes output over its own source path.
+- Minor: ffmpeg.py L183-187 subtitle mux argument order is broken (unused).
 
 ### 7b Tests / observability: where 188 passes mislead
 - No test references _resynthesize_paused_line, _cache_finished_raw_lines, VoiceBank, _shared_bank_clip, repair_segment_mix directly, uncovered_speech_regions, API token auth, pick-dense-window, ChatterboxBackend, NLLB, separate_vocals or the Dockerfile.
-- Pipeline tests use stub TTS/translator/backend; MuseTalk uses a fake repo. Real model signatures, CUDA/spawn behaviour, long-episode memory/time and the image's library versions are untested.
+- Pipeline tests use stub TTS/translator/backend. Real model signatures, CUDA/spawn behaviour, long-episode memory/time and the image's library versions are untested.
 - run_qa_repair has a test, yet defect 13 passes it.
 
 ## Requirements checklist
@@ -92,7 +91,7 @@
 |9| Balanced voice/music | PARTIAL | compressor, limiter, sidechain exist; item 13 |
 |10| Final QA and auto-repair | FAIL | item 13; drift not repaired |
 |11| Adaptive subtitles, language check | PARTIAL | item 16; language.py L103-110 |
-|12| Lip-sync off by default, audio-only, gating | PARTIAL | dub/web OK; batch lacks --audio-only; RunPod scripts default musetalk |
+|12| Audio-only output and dialogue gating | PARTIAL | dub/web OK; batch lacks --audio-only |
 |13| Opt-in 4-bit LLM, verify, NLLB fallback | PASS | translate/local_llm.py, factory.py, fallback.py; false rejects noted |
 |14| Single-GPU full VRAM, resume, OOM step-down | PARTIAL | items 8-11; workers divide |
 |15| Speed/cost/RunPod safety | FAIL | no turbo on main; items 11, 12; auto-stop only on batch success. Cost/time targets not measured here |

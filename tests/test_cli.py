@@ -82,6 +82,16 @@ def test_batch_help_lists_cost_flags():
         "--subtitle-first",
         "--cinema-blend",
         "--preserve-ambient-bed",
+        "--context-translate",
+        "--frame-snap",
+        "--length-from-original",
+        "--scene-cuts",
+        "--neural-gender",
+        "--face-gender",
+        "--whisper-draft",
+        "--glossary",
+        "--speaker-overrides",
+        "--dialogue-anchor",
     )
     missing = [flag for flag in flags if flag not in help_text]
     if missing:

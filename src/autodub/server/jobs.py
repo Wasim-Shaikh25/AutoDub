@@ -54,6 +54,16 @@ JOB_SETTING_KEYS = (
     "subtitle_path",
     "subtitle_first",
     "cinema_blend",
+    "context_translate",
+    "frame_snap",
+    "length_from_original",
+    "scene_cut_avoid",
+    "neural_gender",
+    "face_gender",
+    "whisper_draft",
+    "glossary_path",
+    "speaker_overrides",
+    "dialogue_anchor",
 )
 
 

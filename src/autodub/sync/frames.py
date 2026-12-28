@@ -18,22 +18,25 @@ def snap_decisions_to_frames(
     max_speed: float,
     gap_s: float = 0.0,
     media_duration: float | None = None,
+    start_time: float = 0.0,
 ) -> int:
     """Snap each foreground line's start and end to whole frames. Returns lines changed.
 
     The end is chosen as a whole number of frames after the snapped start, and only
     when the implied speed stays inside the polish band. A line is never moved past
-    the next foreground line's original onset.
+    the next foreground line's original onset. ``start_time`` is the video stream
+    origin when it is not zero, so frame 0 is not assumed to sit at t=0.
     """
     if not fps or fps <= 0:
         return 0
     frame = 1.0 / float(fps)
+    origin = float(start_time or 0.0)
     ordered = sorted(decisions, key=lambda d: (d.original_start, d.original_end))
     foreground = [d for d in ordered if (d.layer or "foreground") == "foreground"]
     changed = 0
     for i, d in enumerate(foreground):
-        start_frame = max(0, int(round(d.placed_start / frame)))
-        start = start_frame * frame
+        start_frame = max(0, int(round((d.placed_start - origin) / frame)))
+        start = origin + start_frame * frame
         nxt = foreground[i + 1] if i + 1 < len(foreground) else None
         limit = (nxt.original_start - gap_s) if nxt is not None else (media_duration or d.placed_end + 1.0)
         length = max(0.04, d.placed_end - start)
@@ -69,4 +72,59 @@ def snap_decisions_to_frames(
         d.fps = float(fps)
         orig_frames = max(1, int(round((d.original_end - d.original_start) * fps)))
         d.original_frames = orig_frames
+    return changed
+
+
+def snap_cut_safe_frames(
+    decisions: Sequence[SyncDecision],
+    cuts: Sequence[float],
+    fps: float,
+    *,
+    start_time: float = 0.0,
+    margin_s: float = 0.12,
+) -> int:
+    """After cut avoidance, land each edited boundary on a frame that stays on the safe side of the cut."""
+    if not fps or fps <= 0 or not cuts:
+        return 0
+    frame = 1.0 / float(fps)
+    origin = float(start_time or 0.0)
+    changed = 0
+    for d in decisions:
+        if (d.layer or "foreground") != "foreground":
+            continue
+        start_frame = max(0, int(round((d.placed_start - origin) / frame)))
+        start = origin + start_frame * frame
+        end_frame = max(start_frame + 1, int(round((d.placed_end - origin) / frame)))
+        end = origin + end_frame * frame
+        original_cross = {c for c in cuts if d.original_start + margin_s < c < d.original_end - margin_s}
+        for cut in cuts:
+            if cut in original_cross:
+                continue
+            if start + margin_s < cut < end - 1e-9 or (d.placed_start < cut < d.placed_end):
+                # Last whole frame that still ends at or before the cut.
+                n = int((cut - origin) / frame)
+                while n > start_frame and origin + n * frame > cut + 1e-9:
+                    n -= 1
+                if origin + n * frame >= cut - 1e-9:
+                    n -= 1
+                if n > start_frame:
+                    end_frame = n
+                    end = origin + end_frame * frame
+        if abs(start - d.placed_start) < 1e-9 and abs(end - d.placed_end) < 1e-9:
+            d.start_frame = start_frame
+            d.end_frame = end_frame
+            d.fps = float(fps)
+            continue
+        if end <= start:
+            continue
+        d.placed_start = start
+        d.placed_end = end
+        d.target_duration = end - start
+        if d.target_duration > 0:
+            d.speed_factor = d.tts_duration / d.target_duration
+            d.stretch_ratio = d.speed_factor
+        d.start_frame = start_frame
+        d.end_frame = end_frame
+        d.fps = float(fps)
+        changed += 1
     return changed

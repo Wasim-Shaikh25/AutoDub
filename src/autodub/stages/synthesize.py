@@ -190,6 +190,7 @@ def run_synthesize(
     media_duration: float | None = None,
     fps: float = 0.0,
     scene_cuts: list[float] | None = None,
+    start_time: float = 0.0,
 ) -> dict:
     apply_llm_vram_guard(settings)
     all_segments = sanitize_segments(load_translated(work_dir))
@@ -614,13 +615,8 @@ def run_synthesize(
         release_cuda_memory("after Stage 5 TTS")
 
     decisions = plan_placements(clips, media_duration=media_duration, config=config)
-    if settings.scene_cut_avoid and scene_cuts:
-        from autodub.sync.scenes import avoid_cut_straddle
-
-        moved = avoid_cut_straddle(
-            decisions, scene_cuts, min_speed=config.min_speed, max_speed=config.max_speed, fps=fps
-        )
-        logger.info("Scene cuts: %s cuts, adjusted %s lines that crossed a cut", len(scene_cuts), moved)
+    # Snap to frames first so scene-cut avoidance is the last timing edit and
+    # cannot be undone by a later snap that walks an end back across a cut.
     if settings.frame_snap and fps and fps > 0:
         from autodub.sync.frames import snap_decisions_to_frames
 
@@ -631,8 +627,19 @@ def run_synthesize(
             max_speed=config.max_speed,
             gap_s=config.min_gap_s,
             media_duration=media_duration,
+            start_time=start_time,
         )
         logger.info("Frame snap at %.3f fps: adjusted %s of %s lines", fps, snapped, len(decisions))
+    if settings.scene_cut_avoid and scene_cuts:
+        from autodub.sync.frames import snap_cut_safe_frames
+        from autodub.sync.scenes import avoid_cut_straddle
+
+        moved = avoid_cut_straddle(
+            decisions, scene_cuts, min_speed=config.min_speed, max_speed=config.max_speed, fps=fps
+        )
+        logger.info("Scene cuts: %s cuts, adjusted %s lines that crossed a cut", len(scene_cuts), moved)
+        if settings.frame_snap and fps and fps > 0:
+            snap_cut_safe_frames(decisions, scene_cuts, fps, start_time=start_time)
     by_id = {s.id: s for s in segments}
     prepared_by_id = {item["seg"].id: item for item in prepared}
     fitted: list[dict] = []

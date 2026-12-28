@@ -33,6 +33,9 @@ def test_web_ui_renders(tmp_data: Path):
     assert "Audio only" in res.text
     assert "dialogue_pitch_semitones" in res.text
     assert "dialogue_variants" in res.text
+    assert "context_translate" in res.text
+    assert "frame_snap" in res.text
+    assert "dialogue_anchor" in res.text
     assert "audio_only" in res.text
     assert "audio-player" in res.text
     assert "Layer" in res.text

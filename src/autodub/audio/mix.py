@@ -120,16 +120,19 @@ def mix_timeline(
     bed = np.zeros((total_frames, 2), dtype=np.float32)
     music = load_optional_stem(bass_path, total_frames, sr)
     other = load_optional_stem(other_path, total_frames, sr)
-    if music is not None or other is not None:
+    used_split_stems = music is not None or other is not None
+    if used_split_stems:
         if music is not None:
             bed += music
         if other is not None:
             bed += other
     else:
+        # bgm.wav already contains drums when the split stems are missing.
         bed[: bgm.shape[0]] = bgm[:total_frames]
     drums = load_optional_stem(drums_path, total_frames, sr)
-    if drums is not None:
+    if drums is not None and used_split_stems:
         # Percussion competes with speech too: it sits on the same ducked bus.
+        # Skip this when the bed fell back to bgm.wav, which already has drums.
         bed = bed + drums
     foreground = np.zeros((total_frames, 2), dtype=np.float32)
     background = np.zeros((total_frames, 2), dtype=np.float32)
