@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import shutil
 from pathlib import Path
 
 import numpy as np
@@ -14,21 +15,8 @@ from autodub.models import DialogueSegment
 logger = logging.getLogger(__name__)
 
 GAP_MIN_S = 1.5
-SPEECH_FLOOR_DB = -28.0
 MIN_RECOVER_S = 0.45
-
-
-def _db(rms: float) -> float:
-    return 20.0 * float(np.log10(max(rms, 1e-8)))
-
-
-def _slice_rms(mono: np.ndarray, sr: int, start: float, end: float) -> float:
-    a = max(0, int(round(start * sr)))
-    b = min(len(mono), int(round(end * sr)))
-    if b <= a:
-        return 0.0
-    clip = mono[a:b]
-    return float(np.sqrt(np.mean(np.square(clip)))) if clip.size else 0.0
+MAX_CANDIDATE_S = 12.0
 
 
 def speech_gaps(
@@ -49,22 +37,22 @@ def speech_gaps(
     return gaps
 
 
-def gap_has_speech(
-    mono: np.ndarray,
-    sr: int,
-    start: float,
-    end: float,
-    *,
-    floor_db: float = SPEECH_FLOOR_DB,
-) -> bool:
-    if end - start < MIN_RECOVER_S:
-        return False
-    rms = _slice_rms(mono, sr, start, end)
-    if _db(rms) >= floor_db:
-        return True
-    regions = detect_speech_regions(mono[max(0, int(start * sr)) : int(end * sr)], sr, pad_s=0.0)
-    voiced = sum(r.duration for r in regions)
-    return voiced >= MIN_RECOVER_S
+def voiced_pieces(mono: np.ndarray, sr: int, start: float, end: float) -> list[tuple[float, float]]:
+    """Speech-band VAD inside [start, end), shifted back onto the episode timeline."""
+    if end - start < MIN_RECOVER_S or sr <= 0:
+        return []
+    a = max(0, int(round(start * sr)))
+    b = min(len(mono), int(round(end * sr)))
+    if b <= a:
+        return []
+    regions = detect_speech_regions(mono[a:b], sr, pad_s=0.0)
+    pieces = []
+    for region in regions:
+        lo = start + region.start
+        hi = start + region.end
+        if hi - lo >= MIN_RECOVER_S:
+            pieces.append((lo, min(hi, lo + MAX_CANDIDATE_S)))
+    return pieces
 
 
 def recover_speech_gaps(
@@ -95,22 +83,36 @@ def recover_speech_gaps(
     windows = [(float(s.start), float(s.end)) for s in segments if s.is_dubbed]
     regions = detect_speech_regions(mono, sr, pad_s=0.0)
     uncovered = uncovered_speech_regions(regions, windows, min_uncovered_s=MIN_RECOVER_S)
-    candidates: list[tuple[float, float]] = []
+    raw_uncovered = []
+    if raw_mono is not None and raw_sr:
+        raw_regions = detect_speech_regions(raw_mono, raw_sr, pad_s=0.0)
+        raw_uncovered = uncovered_speech_regions(raw_regions, windows, min_uncovered_s=MIN_RECOVER_S)
+    candidates: list[tuple[float, float, np.ndarray, int, str]] = []
     for gap_start, gap_end in speech_gaps(segments, duration, min_gap_s=min_gap_s):
-        pieces = [
+        vocal_hits = [
             (max(gap_start, r.start), min(gap_end, r.end))
             for r in uncovered
             if r.end > gap_start and r.start < gap_end
         ]
-        if not pieces:
-            pieces = [(gap_start, gap_end)]
-        for start, end in pieces:
+        raw_hits = [
+            (max(gap_start, r.start), min(gap_end, r.end))
+            for r in raw_uncovered
+            if r.end > gap_start and r.start < gap_end and not any(a < r.end and r.start < b for a, b in vocal_hits)
+        ]
+        for start, end in vocal_hits:
             if end - start < MIN_RECOVER_S:
                 continue
-            vocals_speech = gap_has_speech(mono, sr, start, end)
-            raw_speech = bool(raw_mono is not None and gap_has_speech(raw_mono, raw_sr, start, end, floor_db=-26.0))
-            if vocals_speech or raw_speech:
-                candidates.append((start, end))
+            end = min(end, start + MAX_CANDIDATE_S)
+            candidates.append((start, end, mono, sr, "vocals.wav"))
+        for start, end in raw_hits:
+            # Raw mix only where vocals VAD missed a voiced region. Steady music
+            # without a speech-like VAD region is not a candidate.
+            if end - start < MIN_RECOVER_S or raw_mono is None:
+                continue
+            end = min(end, start + MAX_CANDIDATE_S)
+            if not voiced_pieces(raw_mono, raw_sr, start, end):
+                continue
+            candidates.append((start, end, raw_mono, raw_sr, "audio.wav"))
 
     if not candidates:
         return segments
@@ -118,41 +120,37 @@ def recover_speech_gaps(
     recovered: list[DialogueSegment] = []
     work = vocals_path.parent / "_gap_recovery"
     work.mkdir(parents=True, exist_ok=True)
-    for index, (start, end) in enumerate(candidates):
-        source = vocals_path
-        use_raw = False
-        if not gap_has_speech(mono, sr, start, end) and raw_mono is not None and audio_path:
-            source = Path(audio_path)
-            use_raw = True
-        slice_path = work / f"gap_{index:03d}.wav"
-        src_audio, src_sr = load_wav(source)
-        src_mono = to_mono(src_audio)
-        a = max(0, int(round(start * src_sr)))
-        b = min(len(src_mono), int(round(end * src_sr)))
-        save_wav(slice_path, src_mono[a:b], src_sr)
-        new_segs: list[DialogueSegment] = []
-        if transcribe_slice is not None:
-            try:
-                new_segs = list(transcribe_slice(slice_path, start) or [])
-            except Exception as exc:  # noqa: BLE001
-                logger.warning("Gap re-transcribe failed for %.2f-%.2fs (%s)", start, end, exc)
-                new_segs = []
-        if not new_segs:
-            continue
-        for seg in new_segs:
-            if not (seg.text or "").strip():
+    try:
+        for index, (start, end, src_mono, src_sr, label) in enumerate(candidates):
+            slice_path = work / f"gap_{index:03d}.wav"
+            a = max(0, int(round(start * src_sr)))
+            b = min(len(src_mono), int(round(end * src_sr)))
+            save_wav(slice_path, src_mono[a:b], src_sr)
+            new_segs: list[DialogueSegment] = []
+            if transcribe_slice is not None:
+                try:
+                    new_segs = list(transcribe_slice(slice_path, start) or [])
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("Gap re-transcribe failed for %.2f-%.2fs (%s)", start, end, exc)
+                    new_segs = []
+            if not new_segs:
                 continue
-            cloned = DialogueSegment.from_dict(seg.to_dict())
-            cloned.start = max(start, float(cloned.start))
-            cloned.end = min(end, max(cloned.start + 0.08, float(cloned.end)))
-            recovered.append(cloned)
-        logger.info(
-            "Recovered speech gap %.2f-%.2fs from %s (%s line(s))",
-            start,
-            end,
-            "audio.wav" if use_raw else "vocals.wav",
-            len(new_segs),
-        )
+            for seg in new_segs:
+                if not (seg.text or "").strip():
+                    continue
+                cloned = DialogueSegment.from_dict(seg.to_dict())
+                cloned.start = max(start, float(cloned.start))
+                cloned.end = min(end, max(cloned.start + 0.08, float(cloned.end)))
+                recovered.append(cloned)
+            logger.info(
+                "Recovered speech gap %.2f-%.2fs from %s (%s line(s))",
+                start,
+                end,
+                label,
+                len(new_segs),
+            )
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
 
     if not recovered:
         return segments

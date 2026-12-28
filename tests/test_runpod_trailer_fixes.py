@@ -38,8 +38,8 @@ def test_ram_clamp_limits_a40_workers_on_50gb_container():
     assert plan.ram_workers < plan.vram_workers
     assert plan.clamped == plan.ram_workers
     assert plan.clamped >= 1
-    # 11 workers at ~5 GiB each cannot fit in a 50 GB cgroup.
-    assert plan.clamped <= 7
+    # Measured 3 workers peaked at 50.5 GiB. A 50 GB cgroup must stay at 3–4.
+    assert plan.clamped <= 4
 
 
 def test_workers_for_ram_never_returns_zero():
@@ -122,7 +122,7 @@ def test_truncated_nllb_clause_is_suspicious():
         duration_s=6.0,
     )
     assert suspicious
-    assert reason in {"truncated", "garbled_idiom"}
+    assert reason == "truncated"
     checked = verify_translation_line(
         "South Korea is no longer a drug-free country.",
         source_text="한국도 더 이상 마약청정국이 아닙니다.",

@@ -107,10 +107,25 @@ def test_llm_verify_does_not_rewrite_clean_lines(tmp_path: Path):
     work = tmp_path / "work"
     _write_stage2(work, text="가지 마")
     settings = get_settings(backend="stub", translator="stub", device="cpu", llm_verify=True)
-    verifier = _RepairLLM("Please leave immediately.")
+    verifier = _RepairLLM("Don't go, please.")
     translated = run_translate(work, settings, translator=StubTranslator(), llm_verifier=verifier)
     assert translated[0].translated == "Don't go."
     assert verifier.calls == 1
+
+
+def test_llm_verify_replaces_fluent_wrong_nllb(tmp_path: Path):
+    work = tmp_path / "work"
+    _write_stage2(work, text="한국도 더 이상 마약청정국이 아닙니다.")
+    settings = get_settings(backend="stub", translator="stub", device="cpu", llm_verify=True, source_lang="ko", target_lang="en")
+
+    class _Wrong(StubTranslator):
+        def translate(self, text, *, source_lang, target_lang, duration_s, speaker=""):
+            return "South Korea is no longer a drug control agency."
+
+    verifier = _RepairLLM("South Korea is no longer a drug-free country.")
+    translated = run_translate(work, settings, translator=_Wrong(), llm_verifier=verifier)
+    assert verifier.calls == 1
+    assert translated[0].translated == "South Korea is no longer a drug-free country."
 
 
 def test_llm_verify_auto_ignored_on_small_vram():

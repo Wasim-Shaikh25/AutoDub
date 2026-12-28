@@ -6,6 +6,7 @@ import hashlib
 import inspect
 import logging
 import re
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -25,6 +26,24 @@ from autodub.tts.chatterbox import (
 from autodub.vram import unload
 
 logger = logging.getLogger(__name__)
+
+
+class _TokenRepetitionWatch(logging.Handler):
+    """Catch Chatterbox's forcing-EOS / token_repetition log line."""
+
+    def __init__(self) -> None:
+        super().__init__(level=logging.DEBUG)
+        self.hit = False
+
+    def emit(self, record: logging.LogRecord) -> None:
+        msg = record.getMessage().lower()
+        if "token_repetition" in msg or "forcing eos" in msg:
+            self.hit = True
+
+
+def _repetition_warned(text: str) -> bool:
+    lowered = (text or "").lower()
+    return "token_repetition" in lowered or "forcing eos" in lowered
 
 # Official Turbo sound tags. Emotion/delivery tags exist in the tokenizer but
 # the PyTorch decoder currently ignores them, so we only inject the audible set.
@@ -226,20 +245,20 @@ class ChatterboxTurboTTSBackend(TTSBackend):
                         # triggered token_repetition and garbled words.
                         call_kwargs["temperature"] = max(0.45, 0.7 - 0.08 * attempt)
                         call_kwargs = filter_turbo_generate_kwargs(generate, call_kwargs)
-                repetition = {"hit": False}
+                watch = _TokenRepetitionWatch()
+                warned = {"text": ""}
+                previous_show = warnings.showwarning
 
-                class _RepeatWatch(logging.Handler):
-                    def emit(self, record: logging.LogRecord) -> None:
-                        msg = record.getMessage().lower()
-                        if "token_repetition" in msg or "forcing eos" in msg:
-                            repetition["hit"] = True
+                def _show(message, category, filename, lineno, file=None, line=None):
+                    warned["text"] = f"{warned['text']} {message}"
+                    previous_show(message, category, filename, lineno, file=file, line=line)
 
-                watch = _RepeatWatch()
-                root = logging.getLogger("chatterbox")
-                root.addHandler(watch)
+                chat_log = logging.getLogger("chatterbox")
+                chat_log.addHandler(watch)
+                warnings.showwarning = _show
                 try:
                     wav = generate(candidate, **call_kwargs)
-                    if repetition["hit"] and attempt + 1 < CHATTERBOX_RETRY_ATTEMPTS:
+                    if (watch.hit or _repetition_warned(warned["text"])) and attempt + 1 < CHATTERBOX_RETRY_ATTEMPTS:
                         logger.warning(
                             "Chatterbox-Turbo token_repetition for %r; retrying with safer sampling",
                             candidate,
@@ -262,7 +281,8 @@ class ChatterboxTurboTTSBackend(TTSBackend):
                     if is_short_utterance(text) and _is_empty_reduction_error(exc):
                         break
                 finally:
-                    root.removeHandler(watch)
+                    chat_log.removeHandler(watch)
+                    warnings.showwarning = previous_show
             if not is_short_utterance(text):
                 break
         assert last is not None

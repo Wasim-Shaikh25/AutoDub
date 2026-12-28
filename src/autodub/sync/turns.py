@@ -21,7 +21,7 @@ MAX_TURN_WORDS = 42
 SHORT_FRAGMENT_WORDS = 4
 MAX_MERGE_START_DRIFT_S = 0.25
 MAX_MERGE_END_OVERRUN_S = 0.35
-TURN_WORDS_PER_SECOND = 3.0
+TURN_WORDS_PER_SECOND = 3.2
 
 
 @dataclass
@@ -163,8 +163,11 @@ def merge_speaker_turns(
         merged_words = sum(word_count(spoken_text(item)) for item in current) + word_count(spoken_text(seg))
         would_duration = float(seg.end) - float(merged_start)
         estimated_tts = merged_words / TURN_WORDS_PER_SECOND
-        start_drift = max(0.0, float(current[0].start) - float(merged_start))
-        end_overrun = max(0.0, estimated_tts - would_duration)
+        # Extra speech beyond the window is borrowed before the turn, which moves
+        # this cue earlier than seg.start. merged_start is always current[0].start.
+        excess = max(0.0, estimated_tts - would_duration)
+        start_drift = excess
+        end_overrun = excess
         if (
             is_continuation_cue(current[-1], seg, max_gap_s=max_gap_s)
             and would_duration <= float(max_duration_s)

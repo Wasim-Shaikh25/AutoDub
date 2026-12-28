@@ -20,7 +20,7 @@ from autodub.translate.whisper_draft import whisper_translate_segments
 from autodub.translate.factory import build_context_llm, build_llm_verifier, build_translator
 from autodub.translate.llm_budget import apply_llm_vram_guard, local_llm_allowed
 from autodub.translate.result import TranslationResult
-from autodub.translate.verify import is_suspicious_translation, verify_translation_line
+from autodub.translate.verify import is_suspicious_translation, near_paraphrase, verify_translation_line
 from autodub.vram import release_cuda_memory
 
 logger = logging.getLogger(__name__)
@@ -422,7 +422,11 @@ def _verify_suspicious_translations(
             if original_ok.ok and checked.text.strip() == current:
                 kept += 1
                 continue
-            if original_ok.ok and not original_suspicious:
+            if original_ok.ok and not original_suspicious and near_paraphrase(current, checked.text):
+                logger.info("LLM verify kept near-paraphrase %s", seg.id)
+                kept += 1
+                continue
+            if original_ok.ok and not meaning_check and not original_suspicious:
                 logger.info("LLM verify kept clean original %s", seg.id)
                 kept += 1
                 continue

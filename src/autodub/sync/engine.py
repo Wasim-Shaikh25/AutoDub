@@ -229,7 +229,7 @@ def plan_placements(
             need = tts - original_duration
             borrowed_after = min(slack_after, need)
             need -= borrowed_after
-            borrowed_before = min(slack_before, need, config.max_borrow_before_s, 0.25)
+            borrowed_before = min(slack_before, need, config.max_borrow_before_s)
             window = original_duration + borrowed_before + borrowed_after
             placed_start = clip.start - borrowed_before
 

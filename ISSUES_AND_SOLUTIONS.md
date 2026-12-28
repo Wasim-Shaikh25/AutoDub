@@ -259,13 +259,13 @@ These findings come from a real GPU measurement run (`scripts/measure_chunking.p
 
 - **Symptom:** `auto` TTS workers sized only from VRAM spawned ~11 Chatterbox-Turbo processes (~41 GB VRAM). Each worker also used ~4–5 GB host RAM. The Secure A40 cgroup hit `memory.max = 50 GB` (`oom_kill = 5`) and Stage 5 died with no traceback.
 - **Root cause:** `plan_tts_workers` ignored container RAM. A Secure RTX 4000 Ada with `AUTODUB_TTS_WORKERS=3` finished with 0 OOMs and peaked at 50.5 GiB.
-- **Fix:** Detect the effective RAM limit from cgroup v2 `memory.max`, cgroup v1 `memory.limit_in_bytes` (ignore huge sentinels above host RAM), and host RAM, then clamp `auto` workers by `min(vram, ram, cpu, pending)` with at least 1 worker. Logs print both the VRAM and RAM limits. Explicit `AUTODUB_TTS_WORKERS=N` / `--tts-workers N` still override auto. `scripts/measure_chunking.py` now accepts `--tts-workers`.
+- **Fix:** Detect the effective RAM limit from cgroup v2 `memory.max`, cgroup v1 `memory.limit_in_bytes` (ignore huge sentinels above host RAM), and host RAM. Reserve 28 GB for the parent, cached artifacts, and page cache seen in the 50.5 GiB peak, budget 6 GB per Chatterbox worker, and clamp `auto` by `min(vram, ram, cpu, pending)` (at least 1). A 50 GB cgroup plans 3 workers, not ~11. Logs print both limits. Explicit `AUTODUB_TTS_WORKERS=N` / `--tts-workers N` still override auto. `scripts/measure_chunking.py` now accepts `--tts-workers`.
 
 ### 2. Chunk `reuse_prepare=True` still redid Stages 1–3
 
 - **Symptom:** The chunked measurement created `measure/chunked/_prepare/` and then `chunk_000` wrote its own Demucs stems and re-ran Whisper. The 30 s pass burned the remaining RunPod time on chunk 0 of 4.
 - **Root cause:** The prepare seeder refused reuse when the copy-slice duration differed from the planned window by more than 0.35 s, or when the first keyframe sat a few dozen milliseconds after `format_start` (HEVC padding, AAC priming, MKV/TS offsets). Real slices routinely miss that 0.35 s gate.
-- **Fix:** Look a short distance ahead for the first keyframe, accept copy-slice padding up to a 2 s / 15% slack, and slice the prepared stems to the actual sliced duration. Per-chunk Stage 1–3 stay skipped when prepared artifacts exist.
+- **Fix:** Look a short distance ahead for the first keyframe, accept copy-slice padding up to 0.75–1.0 s (measured HEVC padding was about 0.5 s), and slice the prepared stems to the actual sliced duration. A multi-second mismatch still re-runs Stages 1–3.
 
 ### 3. `/etc/rp_environment` exported shell internals and `BASH_ENV`
 

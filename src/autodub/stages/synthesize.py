@@ -328,6 +328,7 @@ def run_synthesize(
             workers=workers,
             faults=faults,
         )
+        _retry_gender_mismatches(prepared, settings, tts_owned, cached_ids)
         _cache_finished_raw_lines(stage_dir, prepared, cached_ids)
 
         rewrite_items: list[dict] = []
@@ -343,13 +344,6 @@ def run_synthesize(
             except Exception as exc:  # noqa: BLE001
                 _fallback_line_audio(item, settings, faults, reason=f"tts_unreadable: {exc}")
                 continue
-            item["raw_duration"] = tts_dur
-            item["tts_dur"] = tts_dur
-            _retry_if_gender_mismatch(item, settings, tts_owned)
-            try:
-                tts_dur = wav_duration(raw_path)
-            except Exception:
-                pass
             item["raw_duration"] = tts_dur
             item["tts_dur"] = tts_dur
             item["candidates"] = [RewriteCandidate(text=item["text"], duration=tts_dur, attempt=0, path=str(raw_path))]
@@ -1366,41 +1360,99 @@ def _boost_emotion_from_line(
         return
 
 
-def _retry_if_gender_mismatch(item: dict, settings: Settings, tts) -> None:
-    """Re-synthesize when the take's pitch gender conflicts with the speaker."""
-    if settings.backend == "stub" or tts is None:
+def _retry_gender_mismatches(
+    prepared: list[dict],
+    settings: Settings,
+    tts,
+    cached_ids: set[str],
+) -> None:
+    if settings.backend == "stub":
         return
+    engine = tts
+    for item in prepared:
+        if item["seg"].id in cached_ids:
+            continue
+        if _retry_if_gender_mismatch(item, settings, engine):
+            engine = engine or _cached_stage5_tts(settings)
+
+
+def _synthesize_kwargs(engine, **kwargs):
+    import inspect
+
+    try:
+        params = inspect.signature(engine.synthesize).parameters
+    except (TypeError, ValueError):
+        params = {}
+    if params:
+        kwargs = {key: value for key, value in kwargs.items() if key in params}
+    return kwargs
+
+
+def _gender_matching_ref(item: dict, expected: str) -> Path | None:
+    current = Path(item["speaker_ref"]) if item.get("speaker_ref") else None
+    if current and current.exists() and same_gender_ref_ok(expected, _ref_gender(current)):
+        return current
+    raw = Path(item["raw_path"])
+    work = raw.parent.parent.parent if raw.parent.name == "raw" else raw.parent
+    stage3 = work / "stage3"
+    if stage3.is_dir():
+        for candidate in sorted(stage3.glob("*.wav")):
+            if same_gender_ref_ok(expected, _ref_gender(candidate)):
+                return candidate
+    return None
+
+
+def _retry_if_gender_mismatch(item: dict, settings: Settings, tts) -> bool:
+    """Re-synthesize into a temp file when the take's pitch gender conflicts.
+
+    Returns True when a model was needed so the caller can keep that instance.
+    """
     seg = item["seg"]
     expected = str(getattr(seg, "gender", "") or "").strip().lower()
     raw_path = Path(item["raw_path"])
     if expected not in {"male", "female"} or not raw_path.exists():
-        return
+        return tts is not None
     try:
         dubbed, _f0 = estimate_wav_gender(raw_path)
     except Exception:
-        return
+        return tts is not None
     if not genders_conflict(expected, dubbed):
-        return
+        return tts is not None
+    engine = tts or _cached_stage5_tts(settings)
+    ref = _gender_matching_ref(item, expected)
     logger.warning(
-        "Stage 5 gender mismatch on %s: speaker=%s dubbed=%s; retrying with safer sampling",
+        "Stage 5 gender mismatch on %s: speaker=%s dubbed=%s; retrying with ref %s",
         seg.id,
         expected,
         dubbed,
+        ref.name if ref else "none",
     )
+    alt = raw_path.with_name(f"{raw_path.stem}.gender.wav")
     try:
-        tts.synthesize(
+        engine.synthesize(
             item["text"],
-            raw_path,
-            language=settings.target_lang,
-            speaker_ref=Path(item["speaker_ref"]) if item.get("speaker_ref") else None,
-            exaggeration=min(0.45, float(settings.chatterbox_exaggeration or 0.5)),
-            emotion="neutral",
-            emotion_intensity=0.35,
-            emotion_ref=Path(item["emotion_ref"]) if item.get("emotion_ref") else None,
-            temperature=0.55,
+            alt,
+            **_synthesize_kwargs(
+                engine,
+                language=settings.target_lang,
+                speaker_ref=ref,
+                exaggeration=min(0.45, float(settings.chatterbox_exaggeration or 0.5)),
+                emotion="neutral",
+                emotion_intensity=0.35,
+                temperature=0.55,
+            ),
         )
+        retry_gender, _retry_f0 = estimate_wav_gender(alt)
     except Exception as exc:  # noqa: BLE001
         logger.warning("Gender-mismatch retry failed for %s (%s)", seg.id, exc)
+        alt.unlink(missing_ok=True)
+        return True
+    if genders_conflict(expected, retry_gender):
+        logger.warning("Gender retry for %s still %s; keeping the first take", seg.id, retry_gender)
+        alt.unlink(missing_ok=True)
+        return True
+    alt.replace(raw_path)
+    return True
 
 
 def _line_gender(seg: DialogueSegment, line_ref: Path | None = None, cache: _Stage5PrepCache | None = None) -> str:

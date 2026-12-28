@@ -94,6 +94,15 @@ def test_same_speaker_dramatic_silence_stays_split():
     assert len(turns) == 2
 
 
+def test_merge_refused_when_start_would_drift():
+    segs = [
+        _cue(1, 0.0, 1.0, "Wait here now and please listen", "SPEAKER_00"),
+        _cue(2, 1.1, 2.0, "to every single word I say", "SPEAKER_00"),
+    ]
+    turns, _ = merge_speaker_turns(segs)
+    assert len(turns) == 2
+
+
 def test_merge_refused_when_combined_window_would_overrun():
     segs = [
         _cue(12, 10.0, 12.2, "I sold more than Park Wang-yeol and everyone knows it.", "SPEAKER_00"),

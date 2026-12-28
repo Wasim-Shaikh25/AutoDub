@@ -38,13 +38,14 @@ LOCAL_LLM_MIN_TOTAL_GIB = 10.0
 LOCAL_LLM_MIN_FREE_GIB = 7.5
 LOCAL_LLM_FOOTPRINT_GIB = 6.5
 
-# Host RAM per spawned Stage 5 worker. RunPod Chatterbox-Turbo workers used ~4.5–5.5 GiB RSS;
-# budget 5.5 GiB (6.0 for IndexTTS2) so a short spike still fits.
-TTS_RAM_PER_WORKER_GB = 5.5
-INDEXTTS_RAM_PER_WORKER_GB = 6.0
-# Parent process, loaded/cached artifacts, page cache, and OS/cgroup headroom.
-TTS_RAM_BASE_RESERVE_GB = 12.0
-TTS_RAM_AVAILABLE_RESERVE_GB = 4.0
+# Host RSS per spawned Stage 5 worker. The trailer run peaked at 50.5 GiB with 3
+# workers on a 57.7 GiB container, so most of that peak is parent + page cache.
+TTS_RAM_PER_WORKER_GB = 6.0
+INDEXTTS_RAM_PER_WORKER_GB = 6.5
+# Leave the measured base (parent, cached artifacts, page cache) before counting workers.
+# A 50 GB cgroup then fits 3 Chatterbox workers, not the VRAM-only plan of ~11.
+TTS_RAM_BASE_RESERVE_GB = 28.0
+TTS_RAM_AVAILABLE_RESERVE_GB = 6.0
 # cgroup v1 reports this (or similar) when no limit is set.
 _CGROUP_UNLIMITED_SENTINEL = 1 << 60
 

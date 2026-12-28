@@ -57,22 +57,25 @@ def run_transcribe(
             label="whisper transcribe",
         )
 
-    segments = split_on_internal_pauses(segments, pause_s=min(float(settings.pause_split_s), 0.45))
+    segments = split_on_internal_pauses(segments, pause_s=float(settings.pause_split_s))
     audio_wav = Path(work_dir / "stage1" / "audio.wav")
-    if settings.backend == "stub":
-        transcribe_slice = lambda path, offset: _stub_gap_slice(path, offset)
-    else:
-        transcribe_slice = lambda path, offset: _transcribe_gap_slice(path, settings, source_lang, offset)
     before_recover = len(segments)
-    segments = recover_speech_gaps(
-        segments,
-        vocals,
-        audio_path=audio_wav if audio_wav.exists() else None,
-        transcribe_slice=transcribe_slice,
-    )
+    if settings.recover_speech_gaps:
+        gap_asr = None if settings.backend == "stub" else _GapAsr(settings, source_lang)
+        try:
+            transcribe_slice = _stub_gap_slice if gap_asr is None else gap_asr.transcribe
+            segments = recover_speech_gaps(
+                segments,
+                vocals,
+                audio_path=audio_wav if audio_wav.exists() else None,
+                transcribe_slice=transcribe_slice,
+            )
+        finally:
+            if gap_asr is not None:
+                gap_asr.close()
     if len(segments) != before_recover:
         logger.info("Speech-gap recovery: %s -> %s segments", before_recover, len(segments))
-        segments = split_on_internal_pauses(segments, pause_s=min(float(settings.pause_split_s), 0.45))
+        segments = split_on_internal_pauses(segments, pause_s=float(settings.pause_split_s))
     asr_before = len(segments)
     segments, dropped_hallucinations = filter_hallucinated_segments(
         segments,
@@ -369,32 +372,69 @@ def _stub_gap_slice(wav_path: Path, offset_s: float) -> list[DialogueSegment]:
     return shifted
 
 
-def _transcribe_gap_slice(
-    wav_path: Path,
-    settings: Settings,
-    source_lang: str,
-    offset_s: float,
-) -> list[DialogueSegment]:
-    """Re-transcribe one gap with VAD off and a lower no-speech gate."""
-    relaxed = settings.model_copy(deep=True)
-    relaxed.asr_max_no_speech = min(0.85, float(settings.asr_max_no_speech) + 0.15)
-    segments = _whisper_transcribe(wav_path, relaxed, source_lang, vad_filter=False)
-    shifted: list[DialogueSegment] = []
-    for seg in segments:
-        cloned = DialogueSegment.from_dict(seg.to_dict())
-        cloned.start = float(cloned.start) + float(offset_s)
-        cloned.end = float(cloned.end) + float(offset_s)
-        words = []
-        for word in cloned.words or []:
-            item = dict(word)
-            for key in ("start", "end"):
-                if item.get(key) is not None:
-                    item[key] = float(item[key]) + float(offset_s)
-            words.append(item)
-        cloned.words = words
-        if (cloned.text or "").strip():
-            shifted.append(cloned)
-    return shifted
+class _GapAsr:
+    """One faster-whisper model for every gap slice. VAD stays off."""
+
+    def __init__(self, settings: Settings, source_lang: str) -> None:
+        self.settings = settings
+        self.language = whisper_code(source_lang)
+        self._model = None
+
+    def _load(self):
+        if self._model is not None:
+            return self._model
+        from faster_whisper import WhisperModel
+
+        device = resolve_device(self.settings.device)
+        model_name = self.settings.whisper_model.replace("large-v3-turbo", "large-v3")
+        prepare_asr_cuda_runtime()
+        logger.info("Loading faster-whisper %s once for speech-gap recovery on %s", model_name, device)
+        self._model = WhisperModel(model_name, device=device, compute_type=compute_type_for(device))
+        return self._model
+
+    def transcribe(self, wav_path: Path, offset_s: float) -> list[DialogueSegment]:
+        model = self._load()
+        raw_segments, _info = model.transcribe(
+            str(wav_path),
+            language=self.language,
+            word_timestamps=True,
+            vad_filter=False,
+            no_speech_threshold=0.85,
+        )
+        shifted: list[DialogueSegment] = []
+        for seg in raw_segments:
+            text = (seg.text or "").strip()
+            if not text:
+                continue
+            words = []
+            if seg.words:
+                for word in seg.words:
+                    item = {"word": word.word}
+                    if word.start is not None:
+                        item["start"] = float(word.start) + float(offset_s)
+                    if word.end is not None:
+                        item["end"] = float(word.end) + float(offset_s)
+                    words.append(item)
+            shifted.append(
+                DialogueSegment(
+                    id="gap",
+                    start=float(seg.start) + float(offset_s),
+                    end=float(seg.end) + float(offset_s),
+                    text=text,
+                    speaker="SPEAKER_00",
+                    words=words,
+                    avg_logprob=float(getattr(seg, "avg_logprob", 0.0) or 0.0),
+                    no_speech_prob=float(getattr(seg, "no_speech_prob", 0.0) or 0.0),
+                    compression_ratio=float(getattr(seg, "compression_ratio", 0.0) or 0.0),
+                )
+            )
+        return shifted
+
+    def close(self) -> None:
+        model = self._model
+        self._model = None
+        if model is not None:
+            unload(model)
 
 
 def _whisper_transcribe(

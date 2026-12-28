@@ -104,11 +104,31 @@ def rewrite_etc_environment(path: Path, pairs: list[tuple[str, str]]) -> None:
     path.write_text("\n".join(kept) + "\n", encoding="utf-8")
 
 
+def _managed_pairs(path: Path) -> list[tuple[str, str]]:
+    if not path.exists():
+        return []
+    pairs: list[tuple[str, str]] = []
+    in_managed = False
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if line.strip() == _MANAGED_MARK:
+            in_managed = True
+            continue
+        if not in_managed or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        if len(value) >= 2 and value[0] == '"' and value[-1] == '"':
+            value = value[1:-1].replace('\\"', '"').replace("\\\\", "\\")
+        pairs.append((key, value))
+    return pairs
+
+
 def upsert_etc_environment(path: Path, key: str, value: str) -> None:
-    """Compatibility helper used by older tests; multiline values are skipped."""
+    """Update one managed key without dropping the other managed entries."""
     if _is_multiline(value) or key in _SKIP or key == "BASH_ENV":
         return
-    rewrite_etc_environment(path, [(key, value)])
+    pairs = [(name, current) for name, current in _managed_pairs(path) if name != key]
+    pairs.append((key, value))
+    rewrite_etc_environment(path, pairs)
 
 
 def main(argv: list[str]) -> int:

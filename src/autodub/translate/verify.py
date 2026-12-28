@@ -174,8 +174,6 @@ def is_suspicious_translation(
         return True, "awkward_short"
     if _looks_truncated(stripped):
         return True, "truncated"
-    if _looks_garbled_idiom(stripped, source_text):
-        return True, "garbled_idiom"
     return False, ""
 
 
@@ -191,17 +189,16 @@ def _looks_truncated(text: str) -> bool:
     return False
 
 
-def _looks_garbled_idiom(text: str, source_text: str) -> bool:
-    lowered = (text or "").lower()
-    source = source_text or ""
-    if "마약청정국" in source and "drug-free" not in lowered and "drug free" not in lowered:
-        return True
-    if "버닝썬" in source or "버닝산" in source:
-        if "burning sun" not in lowered and "burning-sun" not in lowered:
-            return True
-    if "galvanic" in lowered or "corporatised" in lowered or "corporatized" in lowered:
-        return True
-    return False
+def near_paraphrase(left: str, right: str) -> bool:
+    """True when two English lines share most of their content words."""
+    def tokens(text: str) -> set[str]:
+        stop = {"a", "an", "the", "to", "of", "and", "or", "please"}
+        return {tok for tok in re.findall(r"[a-z']+", (text or "").lower()) if tok not in stop}
+
+    a, b = tokens(left), tokens(right)
+    if not a or not b:
+        return False
+    return len(a & b) / max(len(a), len(b)) >= 0.85
 
 
 def verify_llm_response(

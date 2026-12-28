@@ -357,11 +357,17 @@ def make_prepare_seeder(
         k = max(0.0, key - video_start)
         expected = end - k
         chunk_duration = probe_duration(sliced_video)
-        # Copy-sliced containers routinely differ from the planned window by a few hundred
-        # milliseconds (AAC priming, HEVC GOP padding). The sliced file is the timeline a
-        # stages 1-3 rerun would also see, so reuse that duration unless the slice is wildly off.
-        slack = max(2.0, 0.15 * max(expected, 0.2))
-        if chunk_duration <= 0.05 or abs(chunk_duration - expected) > slack:
+        # Copy-sliced containers differ by AAC priming or one GOP (measured HEVC ~0.5 s).
+        # A multi-second miss means the slice is not this window, so stages 1-3 must run.
+        slack = max(0.75, min(1.0, 0.02 * max(expected, 0.2)))
+        delta = abs(chunk_duration - expected)
+        if delta > 0.1:
+            logger.info(
+                "Chunk slice duration differs from the prepared window by %.3fs (slack %.2fs)",
+                delta,
+                slack,
+            )
+        if chunk_duration <= 0.05 or delta > slack:
             logger.warning(
                 "Chunk slice is %.2fs but the prepared timeline expects %.2fs; running stages 1-3 for this chunk",
                 chunk_duration, expected,
