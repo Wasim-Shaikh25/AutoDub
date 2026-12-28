@@ -258,3 +258,37 @@ def test_frame_snap_overlap_guard_at_ntsc_rate_with_origin():
     assert b.placed_start >= a.placed_end + 0.05 - 1e-6
     frame = 1.0 / fps
     assert abs((b.placed_start - 0.04) / frame - round((b.placed_start - 0.04) / frame)) < 1e-6
+
+
+def test_face_only_speaker_is_named_when_two_thirds_of_frames_agree():
+    class Probe:
+        def __init__(self, ages):
+            self.ages = iter(ages)
+
+        def ages_at(self, t):
+            return [next(self.ages)]
+
+    segs = [seg(i, "A", i * 3.0, i * 3.0 + 2.0, "네") for i in range(6)]
+    # 4 of 6 frames say senior (share 0.67 -> weight 1.0), 2 say adult
+    vote = make_face_age_voter(Probe([68, 70, 66, 72, 45, 50]))("A", segs, MONO, 16000)
+    assert vote is not None and vote.group == AGE_SENIOR and vote.weight >= 1.0
+    with temporary_voters([make_face_age_voter(Probe([68, 70, 66, 72, 45, 50]))]):
+        assert fuse_all_ages({"A": segs}, MONO, 16000)["A"].group == AGE_SENIOR
+    # a face split down the middle abstains
+    assert make_face_age_voter(Probe([68, 45, 68, 45, 68, 45]))("A", segs, MONO, 16000) is None
+
+
+def test_weak_cues_for_different_groups_do_not_add_up():
+    segs = [seg(0, "A", 0, 2, "네"), seg(1, "B", 2.1, 3, "아가씨, 잠깐만요"), seg(2, "A", 5, 7, "왜요"), seg(3, "B", 7.2, 8, "학생, 이쪽으로")]
+    d = fuse_all_ages({"A": [segs[0], segs[2]], "B": [segs[1], segs[3]]}, MONO, 16000)["A"]
+    assert d.group == AGE_UNKNOWN  # 0.6 young + 0.8 teen: neither reaches 1.0 on its own
+
+
+def test_age_estimation_off_clears_stale_ages_from_a_checkpoint():
+    from autodub.audio.diarize import _fuse_genders
+
+    segs = [seg(0, "A", 0, 2, "응"), seg(1, "A", 3, 5, "응")]
+    for s in segs:
+        s.age_group = "senior"
+    _fuse_genders(segs, np.zeros(16000 * 6, dtype=np.float32), 16000, {}, estimate_age=False)
+    assert all(s.age_group == "unknown" for s in segs)

@@ -115,8 +115,10 @@ _SELF = [
     (AGE_YOUNG, 0.4, re.compile(r"(?<![가-힣])(?:선배|후배|동기|신입)(?![가-힣])")),
 ]
 ADDRESS_WINDOW_S = 3.0
-# Total vote weight needed before a group is named. One weak text cue (a single 0.8 address
-# term) is not enough to label a speaker; two cues, a strong cue or a face/neural vote are.
+# The winning group needs this much vote weight before it is named. One weak text cue (a single
+# 0.8 address term) is not enough; two cues for the same group, a strong cue (1.0), a face vote
+# where about two thirds of the sampled frames agree (1.5 * share) or a neural vote with
+# confidence >= 0.67 (1.5 * conf) are. Weak cues for different groups do not add up.
 MIN_AGE_EVIDENCE = 1.0
 
 
@@ -245,7 +247,7 @@ def make_neural_age_voter(classify, *, max_weight: float = 1.5, min_conf: float 
     return voter
 
 
-def make_face_age_voter(probe, *, samples_per_speaker: int = 12, max_weight: float = 1.0, min_frames: int = 3):
+def make_face_age_voter(probe, *, samples_per_speaker: int = 12, max_weight: float = 1.5, min_frames: int = 3):
     """Median face age over single-face frames; ``probe.ages_at(t)`` returns ages of faces at t."""
 
     def voter(speaker, segs, mono, sr):
@@ -301,7 +303,7 @@ def fuse_speaker_age(
         return AgeDecision(speaker, AGE_UNKNOWN, 0.0, False, votes)
     ranked = sorted(tally.items(), key=lambda kv: kv[1], reverse=True)
     winner, top = ranked[0]
-    if total < MIN_AGE_EVIDENCE:
+    if top < MIN_AGE_EVIDENCE:
         return AgeDecision(speaker, AGE_UNKNOWN, 0.0, False, votes)
     runner = ranked[1][1] if len(ranked) > 1 else 0.0
     confidence = top / total

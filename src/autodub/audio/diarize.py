@@ -428,6 +428,9 @@ def _fuse_genders(
     if evidence_out is not None:
         evidence_out.update({speaker: d.to_dict() for speaker, d in decisions.items()})
     if not estimate_age:
+        # "Off" means off: also clear any age left on the segments by an earlier run.
+        for seg in dubbed:
+            seg.age_group = "unknown"
         return
     from autodub.audio.speaker_age import fuse_all_ages
 
