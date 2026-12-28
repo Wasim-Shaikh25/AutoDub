@@ -1,15 +1,57 @@
+# Keep the Docker build context small. The image only needs pyproject, README,
+# constraints, src/, and scripts/. Everything else must stay out of the context
+# so local artifacts cannot leak into a layer or slow the upload.
 .git
+.gitignore
+.github
+.cursor
+.idea
+.vscode
 .venv
 venv
-__pycache__
-*.pyc
+**/__pycache__
+**/*.py[cod]
+**/*.egg-info
+.eggs
+dist
+build
 .pytest_cache
+.mypy_cache
+.ruff_cache
+.coverage
+htmlcov
+.tox
+.cache
+
+# Local / RunPod runtime data and media
 data
 models
 outputs
 work
+media
 *.mp4
 *.mkv
 *.wav
-.coverage
-htmlcov
+*.mp3
+*.srt
+*.log
+
+# Tests, docs, and unused packaging leftovers
+tests
+docs
+*.md
+!README.md
+constraints-docker.txt
+docker-compose.yml
+.env
+.env.*
+!.env.example
+ISSUES_AND_SOLUTIONS.md
+RUNPOD.md
+RUNPOD_GUIDE.md
+
+# Worktrees / editor junk
+**/.git
+**/.worktrees
+**/worktrees
+**/.DS_Store
