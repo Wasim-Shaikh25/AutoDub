@@ -14,7 +14,6 @@ const STAGE_LABELS = [
   "Translate",
   "Synthesize",
   "Mux",
-  "Lip-sync",
 ];
 
 function authHeaders(extra) {
@@ -129,6 +128,10 @@ async function startJob(event) {
   }
   const subtitle = $("subtitle");
   if (subtitle && subtitle.files && subtitle.files[0]) data.set("subtitle", subtitle.files[0]);
+  const glossary = $("glossary");
+  if (glossary && glossary.files && glossary.files[0]) data.set("glossary", glossary.files[0]);
+  const speakerOverrides = $("speaker-overrides");
+  if (speakerOverrides && speakerOverrides.files && speakerOverrides.files[0]) data.set("speaker_overrides", speakerOverrides.files[0]);
   const useSubtitles = document.querySelector('input[name="use_subtitles"]');
   data.set("use_subtitles", useSubtitles && useSubtitles.checked ? "true" : "false");
   const subtitleFirst = document.querySelector('input[name="subtitle_first"]');
@@ -144,15 +147,16 @@ async function startJob(event) {
   const audioOnly = document.querySelector('input[name="audio_only"]');
   const audioOnlyOn = Boolean(audioOnly && audioOnly.checked);
   data.set("audio_only", audioOnlyOn ? "true" : "false");
-  const lipSync = document.querySelector('input[name="lip_sync"]');
-  data.set("lip_sync", !audioOnlyOn && lipSync && lipSync.checked ? "true" : "false");
-  if (audioOnlyOn) data.set("lipsync", "none");
   const emotionRef = document.querySelector('input[name="use_line_emotion_ref"]');
   data.set("use_line_emotion_ref", emotionRef && emotionRef.checked ? "true" : "false");
   const hybridExpressive = document.querySelector('input[name="hybrid_expressive"]');
   data.set("hybrid_expressive", hybridExpressive && hybridExpressive.checked ? "true" : "false");
   const preserveBg = document.querySelector('input[name="preserve_bg_vocals"]');
   data.set("preserve_bg_vocals", preserveBg && preserveBg.checked ? "true" : "false");
+  for (const name of ["context_translate", "frame_snap", "length_from_original", "scene_cuts", "neural_gender", "face_gender", "whisper_draft", "dialogue_anchor"]) {
+    const box = document.querySelector(`input[name="${name}"]`);
+    data.set(name, box && box.checked ? "true" : "false");
+  }
   const job = await api("/api/jobs", { method: "POST", body: data });
   state.activeJob = job.id;
   await refreshJobs();
@@ -181,7 +185,7 @@ function renderJobs() {
     const pct = Math.round((job.progress || 0) * 100);
     const audioOnlyJob = Boolean(job.config && job.config.audio_only);
     const labels = audioOnlyJob
-      ? ["Extract", "Transcribe", "Speakers", "Translate", "Synthesize", "Audio", "Lip-sync skipped"]
+      ? ["Extract", "Transcribe", "Speakers", "Translate", "Synthesize", "Audio"]
       : STAGE_LABELS;
     const header = document.createElement("header");
     const idEl = document.createElement("strong");
@@ -310,25 +314,12 @@ async function openJob(jobId) {
 
 function syncAudioOnlyUi() {
   const audioOnly = document.querySelector('input[name="audio_only"]');
-  const on = Boolean(audioOnly && audioOnly.checked);
-  const lipSelect = document.querySelector('select[name="lipsync"]');
-  const lipCheck = document.querySelector('input[name="lip_sync"]');
-  const minFace = document.querySelector('input[name="min_face_px"]');
-  const lipWorkers = document.querySelector('input[name="lipsync_workers"]');
-  [lipSelect, lipCheck, minFace, lipWorkers].forEach((el) => {
-    if (el) el.disabled = on;
-  });
-  if (on) {
-    if (lipCheck) lipCheck.checked = false;
-    if (lipSelect) lipSelect.value = "none";
-  }
-  const toggle = $("lip-sync-toggle");
-  if (toggle) toggle.classList.toggle("disabled", on);
-  const help = $("lipsync-help");
+  const help = $("audio-only-help");
   if (help) {
+    const on = Boolean(audioOnly && audioOnly.checked);
     help.textContent = on
-      ? "Lip-sync is skipped while Audio only is on. The job writes the mixed dubbed audio track and does not mux or encode video."
-      : "Lip-sync is optional. Leave it off for a near-instant `-c:v copy` mux. Turn it on to run VRAM-sized MuseTalk workers and keyframe-aligned stitching.";
+      ? "Audio only: the job writes the mixed dubbed audio track and does not mux or encode video."
+      : "Dubbed audio and subtitles are muxed into the video with stream copy.";
   }
 }
 

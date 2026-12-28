@@ -22,12 +22,11 @@ def test_audio_only_defaults_off():
     assert settings.audio_only is False
 
 
-def test_cli_audio_only_flag_sets_settings_and_overrides_lipsync(tmp_data: Path, synth_video: Path, monkeypatch):
+def test_cli_audio_only_flag_sets_settings(tmp_data: Path, synth_video: Path, monkeypatch):
     captured: dict[str, object] = {}
 
     def fake_run(self, video, output, **kwargs):
         captured["audio_only"] = self.settings.audio_only
-        captured["lipsync"] = self.settings.lipsync
         out = Path(output)
         audio = out / "episode.dubbed.m4a"
         audio.write_bytes(b"fake")
@@ -41,9 +40,6 @@ def test_cli_audio_only_flag_sets_settings_and_overrides_lipsync(tmp_data: Path,
             "dub",
             str(synth_video),
             "--audio-only",
-            "--lip-sync",
-            "--lipsync",
-            "musetalk",
             "--backend",
             "stub",
             "--tts",
@@ -58,27 +54,21 @@ def test_cli_audio_only_flag_sets_settings_and_overrides_lipsync(tmp_data: Path,
     )
     assert result.exit_code == 0, result.stdout + result.stderr
     assert captured["audio_only"] is True
-    assert captured["lipsync"] == "musetalk"
     combined = (result.stdout or "") + (result.stderr or "")
     assert "audio-only" in combined.lower() or "dubbed_audio" in combined
 
 
-def test_audio_only_pipeline_skips_mux_and_lipsync(tmp_data: Path, synth_video: Path, monkeypatch, caplog):
+def test_audio_only_pipeline_skips_mux(tmp_data: Path, synth_video: Path, monkeypatch, caplog):
     def boom_mux(*_a, **_k):
         raise AssertionError("video mux must be skipped in audio-only mode")
 
-    def boom_lipsync(*_a, **_k):
-        raise AssertionError("lip-sync backend must not load in audio-only mode")
-
     monkeypatch.setattr("autodub.stages.assemble.mux_video", boom_mux)
-    monkeypatch.setattr("autodub.stages.lipsync.build_lipsync", boom_lipsync)
     settings = get_settings(
         backend="stub",
         tts="stub",
         translator="stub",
         device="cpu",
         audio_only=True,
-        lipsync="stub",
     )
     out = tmp_data / "audio_only_out"
     with caplog.at_level("INFO"):
@@ -96,12 +86,7 @@ def test_audio_only_pipeline_skips_mux_and_lipsync(tmp_data: Path, synth_video: 
     assert not list(out.glob("*.dubbed.mkv"))
     report = json.loads(Path(outputs["sync_report"]).read_text(encoding="utf-8"))
     assert report.get("audio_only") is True
-    lipsync_report = json.loads(Path(outputs["lipsync_report"]).read_text(encoding="utf-8"))
-    assert lipsync_report["skipped"] is True
-    assert lipsync_report["reason"] == "audio-only mode is active"
-    assert lipsync_report["requested_lipsync"] == "stub"
-    assert "audio-only mode is active" in caplog.text
-    assert "Lip-sync skipped because audio-only mode is active" in caplog.text
+    assert "Audio-only mode is active" in caplog.text
 
 
 def test_audio_only_chunk_merge_writes_audio_without_video(tmp_data: Path, synth_video: Path):
@@ -111,7 +96,6 @@ def test_audio_only_chunk_merge_writes_audio_without_video(tmp_data: Path, synth
         translator="stub",
         device="cpu",
         audio_only=True,
-        lipsync="stub",
     )
     out = tmp_data / "chunked_audio"
     summary = run_chunked_episode(synth_video, out, settings, chunk_seconds=3.0, workers=1, resume=False)
@@ -165,15 +149,12 @@ def test_web_ui_audio_only_job_returns_audio(tmp_data: Path, synth_video: Path):
                 "backend": "stub",
                 "device": "cpu",
                 "audio_only": "true",
-                "lip_sync": "true",
-                "lipsync": "musetalk",
             },
             files={"video": ("episode.mp4", fh, "video/mp4")},
         )
     assert res.status_code == 200, res.text
     payload = res.json()
     assert payload["config"]["audio_only"] is True
-    assert payload["config"]["lipsync"] == "none"
     job_id = payload["id"]
     deadline = time.time() + 60
     status = "queued"

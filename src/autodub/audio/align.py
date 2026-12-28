@@ -175,6 +175,12 @@ def split_segments_on_internal_gaps(
                     piece.text = " ".join(str(w.get("word") or "").strip() for w in owned).strip() or seg.text
             out.append(piece)
             next_idx += 1
+    ids = [s.id for s in out]
+    if len(set(ids)) != len(ids):
+        # A split minted ids that collide with later unsplit segments; renumber in time order.
+        out.sort(key=lambda s: (s.start, s.end))
+        for i, seg in enumerate(out):
+            seg.id = f"seg_{i:04d}"
     return out
 
 

@@ -1,4 +1,4 @@
-"""Autonomous 7-stage dubbing pipeline with checkpoint/resume and VRAM unloading."""
+"""Autonomous 6-stage dubbing pipeline with checkpoint/resume and VRAM unloading."""
 
 from __future__ import annotations
 
@@ -16,7 +16,6 @@ from autodub.models import STAGE_NAMES
 from autodub.retry import retry_call, retry_settings
 from autodub.stages.assemble import run_assemble
 from autodub.stages.extract import run_extract
-from autodub.stages.lipsync import run_lipsync
 from autodub.stages.speakers import run_speaker_refs
 from autodub.stages.synthesize import run_synthesize
 from autodub.stages.transcribe import run_transcribe
@@ -26,7 +25,7 @@ from autodub.vram import release_cuda_memory, unload
 logger = logging.getLogger(__name__)
 
 ProgressCb = Callable[[int, float, str], None]
-TOTAL_STAGES = 7
+TOTAL_STAGES = 6
 
 
 class DubPipeline:
@@ -80,6 +79,11 @@ class DubPipeline:
         work_dir = Path(work_dir) if work_dir else output_dir / _checkpoint_dirname(video, self.settings)
         work_dir.mkdir(parents=True, exist_ok=True)
         ckpt = CheckpointStore(work_dir)
+        cache_key = _checkpoint_key(video, self.settings, work_dir=work_dir)
+        stored_key = str(ckpt.load().get("cache_key") or "")
+        if resume and stored_key and stored_key != cache_key:
+            logger.info("Resume fingerprint changed; dropping stale stage checkpoints")
+            resume = False
         if not resume:
             _clear_resume_caches(work_dir)
             ckpt.save(
@@ -89,25 +93,23 @@ class DubPipeline:
                     "current_stage": 0,
                     "artifacts": {},
                     "video": str(video),
-                    "cache_key": _checkpoint_key(video, self.settings),
+                    "cache_key": cache_key,
                 }
             )
+        elif not stored_key:
+            state = ckpt.load()
+            state["cache_key"] = cache_key
+            ckpt.save(state)
 
         apply_llm_vram_guard(self.settings)
         logger.info("Dubbing %s on %s", video.name, describe_device(self.device))
         if self.settings.audio_only:
-            logger.info("Audio-only mode is active: video mux and Stage 7 lip-sync will be skipped")
-            if (self.settings.lipsync or "none") != "none":
-                logger.info(
-                    "Lip-sync skipped because audio-only mode is active (requested lipsync=%s)",
-                    self.settings.lipsync,
-                )
+            logger.info("Audio-only mode is active: video mux will be skipped")
         profile = describe_profile()
         logger.info(
-            "GPU profile: %s device(s); auto TTS workers=%s lip-sync workers=%s",
+            "GPU profile: %s device(s); auto TTS workers=%s",
             profile.get("gpu_count"),
             profile.get("tts_workers_auto"),
-            profile.get("lipsync_workers_auto"),
         )
         artifacts = dict(ckpt.load().get("artifacts") or {})
         attempts, backoff = retry_settings(self.settings)
@@ -117,22 +119,19 @@ class DubPipeline:
             (2, lambda: {"segments": [s.to_dict() for s in run_transcribe(work_dir, self.settings, self.settings.source_lang, video=video)]}),
             (3, lambda: {"refs": run_speaker_refs(work_dir, self.settings, voice_bank_dir)}),
             (4, lambda: {"translated": [s.to_dict() for s in run_translate(work_dir, self.settings)]}),
-            (5, lambda: {"sync": run_synthesize(work_dir, self.settings, media_duration=_duration(artifacts, video))}),
+            (5, lambda: {"sync": run_synthesize(work_dir, self.settings, media_duration=_duration(artifacts, video), fps=_fps(video), scene_cuts=_scene_cuts(video, work_dir, self.settings), start_time=_video_start(video))}),
             (6, lambda: run_assemble(video, work_dir, output_dir, self.settings)),
-            (7, lambda: run_lipsync(video, work_dir, output_dir, self.settings, assembled=dict(ckpt.artifact("outputs") or artifacts.get("outputs") or {}))),
         ]
 
         outputs: dict[str, str] = {}
         for stage, fn in stages:
             if resume and ckpt.is_complete(stage):
                 self.progress(stage, stage / TOTAL_STAGES, f"Skipping completed stage {stage}: {STAGE_NAMES[stage]}")
-                if stage in {6, 7}:
+                if stage == 6:
                     outputs = dict(ckpt.artifact("outputs") or outputs)
                 continue
             if stage == 6 and self.settings.audio_only:
-                self.progress(stage, (stage - 1) / TOTAL_STAGES, "Stage 6/7 assemble audio (video mux skipped)")
-            elif stage == 7 and self.settings.audio_only:
-                self.progress(stage, (stage - 1) / TOTAL_STAGES, "Skipping Stage 7 lip-sync because audio-only mode is active")
+                self.progress(stage, (stage - 1) / TOTAL_STAGES, "Stage 6/6 assemble audio (video mux skipped)")
             else:
                 self.progress(stage, (stage - 1) / TOTAL_STAGES, f"Stage {stage}/{TOTAL_STAGES} {STAGE_NAMES[stage]}")
             if stage == 5:
@@ -142,10 +141,10 @@ class DubPipeline:
                 artifacts.update({k: v for k, v in result.items() if not isinstance(v, (list, dict))})
                 if stage == 1:
                     artifacts["duration"] = result.get("duration")
-                if stage in {6, 7}:
+                if stage == 6:
                     outputs = result
                     artifacts["outputs"] = result
-            ckpt.mark_complete(stage, artifacts if stage not in {6, 7} else {**artifacts, "outputs": outputs})
+            ckpt.mark_complete(stage, artifacts if stage != 6 else {**artifacts, "outputs": outputs})
             if stage != 5:
                 unload()
             else:
@@ -153,8 +152,6 @@ class DubPipeline:
                 release_cuda_memory("pipeline after Stage 5; keeping tiny.en for QA")
             if stage == 6 and self.settings.audio_only:
                 self.progress(stage, stage / TOTAL_STAGES, "Finished stage 6: assemble audio")
-            elif stage == 7 and self.settings.audio_only:
-                self.progress(stage, stage / TOTAL_STAGES, "Skipped stage 7: lip-sync (audio-only mode)")
             else:
                 self.progress(stage, stage / TOTAL_STAGES, f"Finished stage {stage}: {STAGE_NAMES[stage]}")
             if stop_after and stage >= stop_after:
@@ -165,26 +162,92 @@ class DubPipeline:
         return outputs
 
 
-def _checkpoint_key(video: Path, settings: Settings) -> str:
-    lipsync = "none" if settings.audio_only else (settings.lipsync or "none")
+def _checkpoint_key(video: Path, settings: Settings, work_dir: Path | None = None) -> str:
     return "|".join(
         [
             Path(video).stem,
             str(settings.tts or ""),
             str(settings.target_lang or ""),
             "audio" if settings.audio_only else "video",
-            str(lipsync),
+            _settings_fingerprint(video, settings, work_dir=work_dir),
         ]
     )
 
 
 def _checkpoint_dirname(video: Path, settings: Settings) -> str:
-    lipsync = "none" if settings.audio_only else (settings.lipsync or "none")
     safe = (
         f"{Path(video).stem}__{settings.tts}__{settings.target_lang}"
-        f"__ao{int(bool(settings.audio_only))}__ls{lipsync}"
+        f"__ao{int(bool(settings.audio_only))}"
     )
-    return f".work_{safe}"
+    return f".work_{safe}__{_settings_fingerprint(video, settings)}"
+
+
+def _file_digest(path: Path | str | None) -> str:
+    if not path:
+        return ""
+    p = Path(path)
+    try:
+        import hashlib
+
+        return hashlib.sha1(p.read_bytes()).hexdigest()[:12]
+    except OSError:
+        return str(p)
+
+
+def _settings_fingerprint(video: Path, settings: Settings, work_dir: Path | None = None) -> str:
+    """Short hash of inputs that change Stage 2/4/5 output, so resume never reuses stale work."""
+    import hashlib
+
+    sub = settings.subtitle_path
+    sub_part = ""
+    if sub:
+        try:
+            stat = Path(sub).stat()
+            sub_part = f"{Path(sub).resolve()}:{stat.st_size}:{int(stat.st_mtime)}"
+        except OSError:
+            sub_part = str(sub)
+    glossary_part = _file_digest(settings.glossary_path) if settings.glossary_path else ""
+    override_parts = [_file_digest(settings.speaker_overrides) if settings.speaker_overrides else ""]
+    video_overrides = Path(video).with_name("speaker_overrides.json")
+    if video_overrides.exists():
+        override_parts.append(_file_digest(video_overrides))
+    if work_dir is not None:
+        work_overrides = Path(work_dir) / "speaker_overrides.json"
+        if work_overrides.exists():
+            override_parts.append(_file_digest(work_overrides))
+    parts = [
+        str(settings.source_lang),
+        str(settings.translator),
+        str(settings.llm_verify),
+        str(bool(settings.one_shot_llm)),
+        str(settings.llm_model),
+        str(settings.whisper_model),
+        str(settings.nllb_model),
+        str(bool(settings.use_subtitles)),
+        str(bool(settings.subtitle_first)),
+        sub_part,
+        str(settings.sync_mode),
+        str(settings.dialogue_pitch_semitones),
+        str(bool(settings.dialogue_variants)),
+        str(settings.words_per_second),
+        str(bool(settings.context_translate)),
+        str(settings.glossary_path or ""),
+        glossary_part,
+        str(settings.neural_gender_model),
+        str(settings.scene_cut_threshold),
+        str(bool(settings.crosscheck_subtitles)),
+        str(bool(settings.length_from_original)),
+        str(bool(settings.frame_snap)),
+        str(bool(settings.scene_cut_avoid)),
+        str(bool(settings.neural_gender)),
+        str(bool(settings.face_gender)),
+        str(bool(settings.whisper_draft)),
+        str(bool(settings.dialogue_anchor)),
+        str(settings.max_stretch_pct),
+        str(settings.speaker_overrides or ""),
+        "|".join(override_parts),
+    ]
+    return hashlib.sha1("|".join(parts).encode("utf-8")).hexdigest()[:8]
 
 
 def _clear_resume_caches(work_dir: Path) -> None:
@@ -192,6 +255,45 @@ def _clear_resume_caches(work_dir: Path) -> None:
         path = Path(work_dir) / name
         if path.exists():
             shutil.rmtree(path, ignore_errors=True)
+
+
+def _scene_cuts(video: Path, work_dir: Path, settings: Settings) -> list[float]:
+    if not settings.scene_cut_avoid:
+        return []
+    from autodub.sync.scenes import detect_scene_cuts
+
+    try:
+        return detect_scene_cuts(video, threshold=settings.scene_cut_threshold, cache=Path(work_dir) / "stage1" / "scene_cuts.json")
+    except Exception:  # noqa: BLE001 - cut avoidance is optional
+        return []
+
+
+def _fps(video: Path) -> float:
+    from autodub.audio.ffmpeg import probe_fps
+
+    try:
+        return float(probe_fps(video))
+    except Exception:  # noqa: BLE001 - frame snapping is optional
+        return 0.0
+
+
+def _video_start(video: Path) -> float:
+    """Container video start_time, or 0 when probing fails.
+
+    Stage 1 aligns extracted audio so the working timeline starts at the first
+    video frame. Callers that keep container timestamps can still pass this
+    origin into frame snapping.
+    """
+    from autodub.audio.ffmpeg import probe_av_timing
+
+    try:
+        start = float(probe_av_timing(video).get("video_start") or 0.0)
+    except Exception:  # noqa: BLE001 - start_time is optional
+        return 0.0
+    # Alignment already moved t=0 onto the first frame, so a non-zero container
+    # start_time must not shift snapped placement on the working timeline.
+    _ = start
+    return 0.0
 
 
 def _duration(artifacts: dict, video: Path) -> float:

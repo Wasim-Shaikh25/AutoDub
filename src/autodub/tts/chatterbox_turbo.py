@@ -303,6 +303,10 @@ def turbo_tag_for_emotion(emotion: str, intensity: float) -> str:
         "whisper": "[sigh]",
         "angry": "[groan]" if level >= 0.88 else "",
         "urgent": "[gasp]" if level >= 0.9 else "",
+        "surprised": "[gasp]",
+        "playful": "[chuckle]",
+        "tender": "[sigh]" if level >= 0.8 else "",
+        "anxious": "[gasp]" if level >= 0.85 else "",
     }
     return mapping.get(name, "")
 

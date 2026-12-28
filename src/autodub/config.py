@@ -14,7 +14,6 @@ TTSBackendName = Literal["chatterbox", "chatterbox-turbo", "indextts2", "edge", 
 TranslatorName = Literal["llm", "nllb", "stub"]
 DeviceName = Literal["auto", "cuda", "cpu"]
 BackendProfile = Literal["auto", "stub"]
-LipSyncName = Literal["none", "musetalk", "latentsync", "stub"]
 LoudnessMode = Literal["match", "fixed"]
 VerifyTtsMode = Literal["off", "suspect", "all"]
 
@@ -38,7 +37,6 @@ class Settings(BaseSettings):
     sync_mode: SyncMode = "natural"
     tts: TTSBackendName = "chatterbox"
     translator: TranslatorName = "nllb"
-    lipsync: LipSyncName = "none"
     one_shot_llm: bool = False
     # None / "auto" = verify automatically when target-language subtitles are missing.
     # True = always verify. False = explicit --no-llm-verify opt-out.
@@ -50,6 +48,13 @@ class Settings(BaseSettings):
     llm_api_key: str = ""
     llm_model: str = "Qwen/Qwen2.5-7B-Instruct"
     llm_timeout_s: float = 60.0
+    context_translate: bool = True
+    glossary_path: Path | None = None
+    crosscheck_subtitles: bool = True
+    crosscheck_model: str = "sentence-transformers/LaBSE"
+    crosscheck_min_similarity: float = 0.30
+    # Off by default: low-similarity cues stay locked; the report still flags them.
+    crosscheck_unlock_subtitles: bool = False
 
     hf_token: str = Field(default="", validation_alias="HF_TOKEN")
 
@@ -71,15 +76,20 @@ class Settings(BaseSettings):
     max_borrow_before_ms: int = 250
     max_borrow_after_ms: int = 350
     words_per_second: float = 2.5
+    length_from_original: bool = True
+    scene_cut_avoid: bool = True
+    scene_cut_threshold: float = 0.4
+    neural_gender: bool = True
+    neural_gender_model: str = "alefiury/wav2vec2-large-xlsr-53-gender-recognition-audio"
+    face_gender: bool = True
+    whisper_draft: bool = False
+    frame_snap: bool = True
     pause_split_s: float = 0.9
     vad_pad_s: float = 0.35
     vad_search_s: float = 0.70
     internal_pause_s: float = 0.25
     bleed_suppress: bool = True
     envelope_transfer: bool = True
-    face_gate_fps: float = 5.0
-    face_gate_max_width: int = 480
-    face_gate_workers: str = "auto"
 
     preserve_ambient_bed: bool = True
     preserve_bg_vocals: bool = True
@@ -97,6 +107,10 @@ class Settings(BaseSettings):
     vocal_fade_ms: int = 80
 
     duck_db: float = 4.5
+    max_duck_db: float = 8.0
+    dialogue_anchor: bool = True
+    dialogue_anchor_db: float = -20.0
+    dialogue_anchor_max_lift_db: float = 6.0
     fg_intelligibility_floor_db: float = -22.0
     bg_intelligibility_floor_db: float = -30.0
     fg_smr_db: float = 10.5
@@ -121,22 +135,15 @@ class Settings(BaseSettings):
     indextts_model_dir: Path = Path("./models/indextts2")
     indextts_cfg_path: str = ""
     indextts_fp16: bool = True
-    musetalk_dir: Path = Path("./models/musetalk")
-    latentsync_dir: Path = Path("./models/latentsync")
-    lipsync_half: bool = True
-    lipsync_batch_size: int = 16
     tts_workers: str = "auto"
-    lipsync_workers: str = "auto"
     retry_attempts: int = 3
     retry_backoff_s: float = 0.35
     tts_retry_attempts: int = 4
-    min_face_px: int = 80
-    min_av_sync: float = 0.25
-    lipsync_blend_frames: int = 4
     gpu_hourly_usd: float = 0.39
     auto_stop_pod: bool = False
     use_subtitles: bool = True
     subtitle_path: Path | None = None
+    speaker_overrides: Path | None = None
 
     host: str = "0.0.0.0"
     port: int = 7860
@@ -177,7 +184,7 @@ class Settings(BaseSettings):
             raise ValueError("verify_tts_intelligibility must be off | suspect | all")
         return aliases[text]
 
-    @field_validator("tts_workers", "lipsync_workers", "face_gate_workers", mode="before")
+    @field_validator("tts_workers", mode="before")
     @classmethod
     def _coerce_workers(cls, value: object) -> str:
         from autodub.gpu import parse_worker_setting
@@ -246,10 +253,6 @@ def apply_settings_overrides(settings: Settings, overrides: dict[str, object]) -
         cleaned["verify_tts_intelligibility"] = Settings._coerce_verify_tts(cleaned["verify_tts_intelligibility"])
     if "tts_workers" in cleaned:
         cleaned["tts_workers"] = Settings._coerce_workers(cleaned["tts_workers"])
-    if "lipsync_workers" in cleaned:
-        cleaned["lipsync_workers"] = Settings._coerce_workers(cleaned["lipsync_workers"])
-    if "face_gate_workers" in cleaned:
-        cleaned["face_gate_workers"] = Settings._coerce_workers(cleaned["face_gate_workers"])
     payload = settings.model_dump()
     payload.update(cleaned)
     validated = Settings.model_validate(payload)

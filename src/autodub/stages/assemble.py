@@ -155,6 +155,9 @@ def run_assemble(
         duck_hold_ms=getattr(settings, "duck_hold_ms", 90.0),
         bg_below_fg_db=settings.bg_below_fg_db,
         compress_foreground=True,
+        max_duck_db=settings.max_duck_db,
+        dialogue_anchor_db=settings.dialogue_anchor_db if settings.dialogue_anchor else None,
+        dialogue_anchor_max_lift_db=settings.dialogue_anchor_max_lift_db,
         drums_path=work_dir / "stage1" / "drums.wav",
         bass_path=work_dir / "stage1" / "bass.wav",
         other_path=work_dir / "stage1" / "other.wav",
@@ -202,6 +205,19 @@ def run_assemble(
 
     report["loudness_lufs"] = target_lufs
     report["loudness_mode"] = settings.loudness_mode
+    try:
+        from autodub.audio.flow import build_flow_report
+
+        flow = build_flow_report(mixed, fg_stem, bgm, [r for r in (report.get("segments") or []) if isinstance(r, dict)])
+        (stage_dir / "flow_report.json").write_text(json.dumps(flow, indent=2, ensure_ascii=False), encoding="utf-8")
+        report["flow"] = {k: flow[k] for k in ("dialogue_level_spread_db", "quiet_dialogue_minutes", "music_competes_minutes", "clicks", "ok")}
+        logger.info(
+            "Flow: dialogue spread %.1f dB, %s quiet min, %s music-heavy min, %s clicks, voice switches %s",
+            flow["dialogue_level_spread_db"], len(flow["quiet_dialogue_minutes"]), len(flow["music_competes_minutes"]),
+            len(flow["clicks"]), flow["voice"]["switches"],
+        )
+    except Exception as exc:  # noqa: BLE001 - a report must never fail the dub
+        logger.warning("Flow report skipped: %s", exc)
     if qa_result:
         report["qa"] = (qa_result.get("qa_report") or {}).get("summary") or {}
         report["qa_report"] = qa_result.get("qa_report_path")

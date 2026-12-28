@@ -1,11 +1,10 @@
 # Pre-baked AutoDub GPU image for RunPod (published to ghcr.io/wasim-shaikh25/autodub:latest).
 # Base = official RunPod PyTorch image (CUDA 12.4 / py3.11, SSH via /start.sh).
-# Main env pins torch 2.6.0 + chatterbox-tts 0.1.7; MuseTalk lives in an isolated Python 3.10 venv.
+# Main env pins torch 2.6.0 + chatterbox-tts 0.1.7.
 # Model weights are NOT baked in; they download into /workspace/models on the pod.
 FROM runpod/pytorch:2.4.0-py3.11-cuda12.4.1-devel-ubuntu22.04
 
 ARG INSTALL_INDEXTTS=false
-ARG INSTALL_MUSETALK=true
 
 ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONDONTWRITEBYTECODE=1 \
@@ -15,14 +14,8 @@ ENV DEBIAN_FRONTEND=noninteractive \
     AUTODUB_DATA_DIR=/workspace/data \
     AUTODUB_MODELS_DIR=/workspace/models \
     AUTODUB_MEDIA_ROOT=/workspace/data \
-    AUTODUB_MUSETALK_DIR=/workspace/models/musetalk \
-    AUTODUB_LATENTSYNC_DIR=/workspace/models/latentsync \
     AUTODUB_INDEXTTS_MODEL_DIR=/workspace/models/indextts2 \
-    AUTODUB_LIPSYNC=none \
     AUTODUB_LLM_MODEL=Qwen/Qwen2.5-7B-Instruct \
-    MUSETALK_ROOT=/opt/musetalk \
-    MUSETALK_DIR=/opt/musetalk \
-    MUSETALK_PYTHON=/opt/musetalk-venv/bin/python \
     HF_HOME=/workspace/models/hf \
     TORCH_HOME=/workspace/models/torch \
     TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD=1 \
@@ -182,44 +175,7 @@ print(
 )
 PY
 
-# ---- MuseTalk (isolated py3.10 venv, prebuilt OpenMMLab wheels) --------------
-RUN if [ "$INSTALL_MUSETALK" = "true" ]; then \
-        python -m pip install uv \
-        && uv venv --python 3.10 /opt/musetalk-venv \
-        && uv pip install --python /opt/musetalk-venv/bin/python pip "setuptools<81" wheel \
-        && uv pip install --python /opt/musetalk-venv/bin/python \
-            torch==2.0.1 torchvision==0.15.2 torchaudio==2.0.2 --index-url https://download.pytorch.org/whl/cu118; \
-    else \
-        echo "Skipping MuseTalk install"; \
-    fi
-
-RUN if [ "$INSTALL_MUSETALK" = "true" ]; then \
-        git clone --depth 1 https://github.com/TMElyralab/MuseTalk.git /opt/musetalk \
-        && grep -v -E "^(tensorflow|tensorboard|gradio)" /opt/musetalk/requirements.txt > /tmp/mt_req.txt \
-        && uv pip install --python /opt/musetalk-venv/bin/python -r /tmp/mt_req.txt "numpy==1.23.5" gdown "huggingface_hub[cli]" \
-        && uv pip install --python /opt/musetalk-venv/bin/python mmengine \
-        && uv pip install --python /opt/musetalk-venv/bin/python "mmcv==2.0.1" \
-            --find-links https://download.openmmlab.com/mmcv/dist/cu118/torch2.0.0/index.html --only-binary mmcv \
-        && uv pip install --python /opt/musetalk-venv/bin/python "setuptools<81" \
-        && uv pip install --python /opt/musetalk-venv/bin/python --no-build-isolation "chumpy==0.70" \
-        && uv pip install --python /opt/musetalk-venv/bin/python "mmdet==3.1.0" \
-        && uv pip install --python /opt/musetalk-venv/bin/python --no-build-isolation "mmpose==1.1.0" \
-        && uv pip install --python /opt/musetalk-venv/bin/python "numpy==1.23.5" \
-        && rm -f /tmp/mt_req.txt; \
-    fi
-
-# MuseTalk resolves ./models relative to its repo root -> shared weights on /workspace/models.
-RUN mkdir -p /workspace/models/musetalk /workspace/models/hf /workspace/models/torch /workspace/data \
-    && if [ "$INSTALL_MUSETALK" = "true" ]; then \
-        rm -rf /opt/musetalk/models \
-        && ln -s /workspace/models/musetalk /opt/musetalk/models \
-        && chmod -R a+rX /opt/musetalk /opt/musetalk-venv; \
-    fi
-
-RUN if [ "$INSTALL_MUSETALK" = "true" ]; then \
-        cd /opt/musetalk && /opt/musetalk-venv/bin/python -c "import torch, mmcv, mmdet, mmpose, numpy; print('MUSETALK OK', torch.__version__, mmcv.__version__)" \
-        && cd /opt/musetalk && /opt/musetalk-venv/bin/python -c "import diffusers, transformers, omegaconf, cv2; from musetalk.utils.utils import load_all_model; print('MUSETALK IMPORTS OK')"; \
-    fi
+RUN mkdir -p /workspace/models/hf /workspace/models/torch /workspace/data
 
 RUN if [ "$INSTALL_INDEXTTS" = "true" ]; then \
         bash /app/scripts/install_indextts2.sh; \

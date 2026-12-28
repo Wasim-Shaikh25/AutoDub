@@ -132,14 +132,13 @@ def test_protected_endpoints_require_auth_and_accept_bearer_or_cookie(
 
 def test_invalid_job_enums_return_422(tmp_data: Path, synth_video: Path):
     client = _client(tmp_data)
-    for field, value in (("tts", "foo"), ("lipsync", "xyz"), ("sync_mode", "zzz"), ("translator", "qq")):
+    for field, value in (("tts", "foo"), ("sync_mode", "zzz"), ("translator", "qq")):
         with synth_video.open("rb") as fh:
             data = {
                 "tts": "stub",
                 "translator": "stub",
                 "backend": "stub",
                 "device": "cpu",
-                "lipsync": "none",
                 "sync_mode": "natural",
             }
             data[field] = value

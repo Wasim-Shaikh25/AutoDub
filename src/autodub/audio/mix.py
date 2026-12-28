@@ -10,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from autodub.audio.buses import load_optional_stem, master_bus, recover_nonspeech_vocals
 from autodub.audio.dynamics import compress_vocals, soft_limit, speech_activity_envelope
-from autodub.audio.ffmpeg import apply_loudnorm, resample_wav
+from autodub.audio.ffmpeg import apply_loudnorm_two_pass, resample_wav
 from autodub.audio.intensity import BG_BELOW_FG_DB, dialogue_target_db, rms_to_db, slice_db
 from autodub.audio.io import load_wav, save_wav, to_mono, to_stereo
 from autodub.gpu import cpu_prep_workers
@@ -86,6 +86,9 @@ def mix_timeline(
     duck_hold_ms: float = 90.0,
     compress_foreground: bool = True,
     bg_below_fg_db: float = BG_BELOW_FG_DB,
+    max_duck_db: float = 8.0,
+    dialogue_anchor_db: float | None = None,
+    dialogue_anchor_max_lift_db: float = 6.0,
 ) -> Path:
     """DAW multi-bus mix: music, SFX/ambience, background English, foreground English."""
     if output_path is None:
@@ -117,14 +120,20 @@ def mix_timeline(
     bed = np.zeros((total_frames, 2), dtype=np.float32)
     music = load_optional_stem(bass_path, total_frames, sr)
     other = load_optional_stem(other_path, total_frames, sr)
-    if music is not None or other is not None:
+    used_split_stems = music is not None or other is not None
+    if used_split_stems:
         if music is not None:
             bed += music
         if other is not None:
             bed += other
     else:
+        # bgm.wav already contains drums when the split stems are missing.
         bed[: bgm.shape[0]] = bgm[:total_frames]
     drums = load_optional_stem(drums_path, total_frames, sr)
+    if drums is not None and used_split_stems:
+        # Percussion competes with speech too: it sits on the same ducked bus.
+        # Skip this when the bed fell back to bgm.wav, which already has drums.
+        bed = bed + drums
     foreground = np.zeros((total_frames, 2), dtype=np.float32)
     background = np.zeros((total_frames, 2), dtype=np.float32)
     mask = np.zeros(total_frames, dtype=np.float32)
@@ -150,6 +159,10 @@ def mix_timeline(
         floor_db=fg_floor_db,
         smr_db=fg_smr_db,
     )
+    if dialogue_anchor_db is not None:
+        foreground = _anchor_dialogue(
+            foreground, fg_mask, sr, float(dialogue_anchor_db), max_lift_db=float(dialogue_anchor_max_lift_db)
+        )
     background = _relevel_layer(
         background,
         bed,
@@ -181,7 +194,7 @@ def mix_timeline(
         attack_ms=duck_attack_ms,
         release_ms=duck_release_ms,
         hold_ms=duck_hold_ms,
-        max_duck_db=6.0,
+        max_duck_db=float(max_duck_db),
     )
     if np.any(bg_mask):
         ducked_bgm = _sidechain_duck(
@@ -198,8 +211,6 @@ def mix_timeline(
             max_duck_db=6.0,
         )
     mixed = ducked_bgm.copy()
-    if drums is not None:
-        mixed = mixed + drums
 
     keep_bed = bool(preserve_ambient_bed and preserve_bg_vocals)
     if keep_bed and vocals_path and Path(vocals_path).exists():
@@ -214,7 +225,8 @@ def mix_timeline(
         windows = list(speech_windows or [])
         recovered = recover_nonspeech_vocals(vocal_bed, sr, windows, fade_ms=float(vocal_fade_ms))
         mixed = mixed + recovered
-    _ = (vocal_duck_db, speech_vocal_duck_db)
+    # vocal_duck_db / speech_vocal_duck_db are kept for API compatibility only: raw vocals
+    # are never added back, so there is nothing to duck on that path.
 
     mixed = mixed + background + foreground
     mixed = master_bus(mixed, sr, ceiling=0.891)
@@ -225,7 +237,7 @@ def mix_timeline(
     if loudness_lufs is None:
         save_wav(output_path, mixed, sr)
     else:
-        apply_loudnorm(raw_mix, output_path, lufs=loudness_lufs)
+        apply_loudnorm_two_pass(raw_mix, output_path, lufs=loudness_lufs)
     return output_path
 
 
@@ -310,6 +322,45 @@ def _place_mask_only(
             mask[offset:end] = 1.0
 
 
+def _anchor_dialogue(
+    layer_audio: np.ndarray,
+    mask: np.ndarray,
+    sr: int,
+    anchor_db: float,
+    *,
+    max_lift_db: float = 6.0,
+) -> np.ndarray:
+    """Lift the whole dialogue layer when its median speech level sits under the anchor.
+
+    One shared gain keeps line-to-line dynamics (whispers stay quiet, shouts stay loud)
+    while making sure the main dialogue is not buried for the entire episode.
+    """
+    if not np.any(mask):
+        return layer_audio
+    speech = mask > 0.5
+    padded = np.concatenate([[False], speech, [False]])
+    edges = np.diff(padded.astype(np.int8))
+    starts = np.where(edges == 1)[0]
+    ends = np.where(edges == -1)[0]
+    mono = to_mono(layer_audio)
+    levels = []
+    for a, b in zip(starts, ends):
+        if b - a < int(0.2 * sr):
+            continue
+        levels.append(rms_to_db(float(np.sqrt(np.mean(np.square(mono[a:b]))))))
+    if not levels:
+        return layer_audio
+    median_db = float(np.median(levels))
+    lift = min(float(max_lift_db), float(anchor_db) - median_db)
+    if lift < 0.5:
+        return layer_audio
+    out = layer_audio * (10 ** (lift / 20.0))
+    peak = float(np.max(np.abs(out))) if out.size else 0.0
+    if peak > 0.97:
+        out = soft_limit(out, ceiling=0.95)
+    return out.astype(np.float32)
+
+
 def _relevel_layer(
     layer_audio: np.ndarray,
     bed: np.ndarray,
@@ -386,7 +437,6 @@ def _sidechain_duck(
         activity = np.concatenate([activity, pad])
     activity = activity[: bed.shape[0]]
     # Keep a little of the old mask so silent TTS pads still duck the window.
-    fade = max(1, int((max(fade_ms, attack_ms) / 1000.0) * sr))
     mask_env = _smooth_mask(mask, max(1, int(attack_ms / 1000.0 * sr)), max(1, int(release_ms / 1000.0 * sr)))
     envelope = np.maximum(activity, mask_env * 0.85)
     bed_mono = to_mono(bed)
@@ -415,21 +465,22 @@ def _sidechain_duck(
             float(max_duck_db),
             np.maximum(np.maximum(float(base_duck_db), needed), 0.0),
         )
-    duck_db = np.repeat(duck_frames, hop)[:n].astype(np.float32)
-    hold_n = max(1, int(round(hold_ms / 1000.0 * sr)))
-    if hold_n > 1 and duck_db.size:
-        held = duck_db.copy()
+    # Hold at 20 ms frame resolution (a few thousand steps) instead of per sample.
+    hold_frames = int(round(hold_ms / 1000.0 * sr / hop))
+    if hold_frames > 0 and duck_frames.size:
+        held = duck_frames.copy()
         last = 0.0
         remain = 0
-        for i, value in enumerate(duck_db):
+        for i in range(duck_frames.size):
+            value = float(duck_frames[i])
             if value > 0.05:
-                last = float(value)
-                remain = hold_n
-                held[i] = value
+                last = value
+                remain = hold_frames
             elif remain > 0:
                 held[i] = last
                 remain -= 1
-        duck_db = held
+        duck_frames = held
+    duck_db = np.repeat(duck_frames, hop)[:n].astype(np.float32)
     # Smooth the duck amount with the same attack/release so gain never jumps.
     duck_env = speech_activity_envelope(
         duck_db / max(1.0, float(np.max(duck_db) or 1.0)),
@@ -440,7 +491,6 @@ def _sidechain_duck(
     duck_db = duck_db * np.clip(np.maximum(envelope, duck_env), 0.0, 1.0)
     gain = 10 ** (-duck_db / 20.0)
     scale = 1.0 - envelope * (1.0 - gain)
-    _ = fade
     return bed * scale[:, None]
 
 

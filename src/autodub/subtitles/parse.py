@@ -76,8 +76,38 @@ def _parse_srt(raw: str) -> list[SubtitleCue]:
         if not lines or "-->" not in lines[0]:
             continue
         start_s, end_s = [p.strip() for p in lines[0].split("-->")]
-        text = " ".join(lines[1:]).strip()
-        cues.append(SubtitleCue(start=_parse_ts(start_s), end=_parse_ts(end_s), text=text, raw_text=text))
+        start, end = _parse_ts(start_s), _parse_ts(end_s)
+        cues.extend(_cues_from_lines(start, end, lines[1:]))
+    return cues
+
+
+_DASH_LINE = re.compile(r"^\s*(?:<[^>]+>|\{[^}]*\})*\s*[-\u2013\u2014]\s*\S")
+
+
+def split_dash_dialogue(lines: list[str]) -> list[str] | None:
+    """Return one string per speaker when a cue is "- A / - B" dialogue, else None."""
+    cleaned = [ln.strip() for ln in lines if ln and ln.strip()]
+    if len(cleaned) < 2 or not all(_DASH_LINE.match(ln) for ln in cleaned):
+        return None
+    return cleaned
+
+
+def _cues_from_lines(start: float, end: float, lines: list[str]) -> list[SubtitleCue]:
+    """Build cues for one SRT/VTT block; dash dialogue becomes one cue per speaker."""
+    parts = split_dash_dialogue(lines)
+    if parts is None:
+        text = " ".join(lines).strip()
+        return [SubtitleCue(start=start, end=end, text=text, raw_text=text)]
+    # Divide the display time by spoken length so each speaker keeps a plausible window.
+    weights = [max(1, len(re.sub(r"\s+", "", clean_cue_text(p)) or p)) for p in parts]
+    total = float(sum(weights))
+    span = max(0.0, end - start)
+    cues: list[SubtitleCue] = []
+    cursor = start
+    for part, weight in zip(parts, weights):
+        slot_end = cursor + span * (weight / total)
+        cues.append(SubtitleCue(start=cursor, end=slot_end, text=part, raw_text=part))
+        cursor = slot_end
     return cues
 
 
@@ -99,7 +129,8 @@ def _parse_ass(raw: str) -> list[SubtitleCue]:
         start = _parse_ts(parts[1].strip())
         end = _parse_ts(parts[2].strip())
         text = parts[9]
-        cues.append(SubtitleCue(start=start, end=end, text=text, raw_text=text))
+        pieces = re.split(r"\\N|\\n", text)
+        cues.extend(_cues_from_lines(start, end, pieces if len(pieces) > 1 else [text]))
     return cues
 
 

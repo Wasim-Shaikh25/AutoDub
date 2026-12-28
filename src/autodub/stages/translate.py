@@ -13,8 +13,11 @@ from autodub.emotion import infer_emotion_offline
 from autodub.retry import retry_call, retry_settings
 from autodub.stages.transcribe import _write_srt, load_segments
 from autodub.subtitles.meta import load_subtitle_meta
+from autodub.sync.length import line_words_per_second, speaker_median_rates
 from autodub.translate.base import Translator, condense_to_window
-from autodub.translate.factory import build_llm_verifier, build_translator
+from autodub.translate.context import load_glossary, polish_with_context
+from autodub.translate.whisper_draft import whisper_translate_segments
+from autodub.translate.factory import build_context_llm, build_llm_verifier, build_translator
 from autodub.translate.llm_budget import apply_llm_vram_guard, local_llm_allowed
 from autodub.translate.result import TranslationResult
 from autodub.translate.verify import is_suspicious_translation, verify_translation_line
@@ -30,6 +33,7 @@ def run_translate(
     llm_verifier: Translator | None = None,
 ) -> list[DialogueSegment]:
     requested_verify = settings.llm_verify
+    one_shot_requested = bool(settings.one_shot_llm or settings.translator == "llm")
     apply_llm_vram_guard(settings)
     segments = load_segments(work_dir)
     meta = load_subtitle_meta(work_dir)
@@ -53,6 +57,7 @@ def run_translate(
 
     translated: list[DialogueSegment] = []
     faults: list[dict] = []
+    pace_medians = speaker_median_rates(segments) if settings.length_from_original else {}
     attempts, backoff = retry_settings(settings)
     cache_dir = stage_dir / "cache"
     cache_dir.mkdir(parents=True, exist_ok=True)
@@ -173,7 +178,11 @@ def run_translate(
                 condensed = condense_to_window(
                     candidate,
                     seg.duration,
-                    words_per_second=settings.words_per_second,
+                    words_per_second=(
+                        line_words_per_second(seg, pace_medians, base_wps=settings.words_per_second)
+                        if settings.length_from_original
+                        else settings.words_per_second
+                    ),
                     target_lang=settings.target_lang,
                 )
                 if condensed != candidate:
@@ -202,6 +211,18 @@ def run_translate(
             translator = None
         release_cuda_memory("after Stage 4 translator")
 
+    untrusted = _untrusted_subtitle_ids(work_dir, settings)
+    locked_ids = {sid for sid in subtitle_ids if sid not in untrusted}
+    llm_verifier = _context_pass(
+        translated,
+        settings,
+        work_dir=work_dir,
+        llm_verifier=llm_verifier,
+        locked_ids=locked_ids,
+        stage_dir=stage_dir,
+        faults=faults,
+        one_shot=one_shot_requested,
+    )
     translated = _verify_suspicious_translations(
         translated,
         settings,
@@ -217,6 +238,105 @@ def run_translate(
         (stage_dir / "faults.json").write_text(json.dumps(faults, indent=2, ensure_ascii=False), encoding="utf-8")
     _write_srt(translated, stage_dir / "dubbed_draft.srt", field="translated")
     return translated
+
+
+def _untrusted_subtitle_ids(work_dir: Path, settings: Settings | None = None) -> set[str]:
+    """Subtitle lines the cross-check could not tie to the audio; they are editable.
+
+    Verified target-language subtitles stay locked unless unlocking was explicitly
+    allowed. Low-similarity warnings still live in the cross-check report.
+    """
+    path = Path(work_dir) / "stage2" / "subtitle_crosscheck.json"
+    if not path.exists():
+        return set()
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return set()
+    unlock = bool(data.get("unlock_allowed"))
+    if settings is not None:
+        unlock = unlock or bool(getattr(settings, "crosscheck_unlock_subtitles", False))
+    if not unlock:
+        return set()
+    ids = data.get("untrusted_ids") or data.get("low_similarity_ids") or []
+    return {str(x) for x in ids}
+
+
+def _context_pass(
+    segments: list[DialogueSegment],
+    settings: Settings,
+    *,
+    work_dir: Path,
+    llm_verifier: Translator | None,
+    locked_ids: set[str],
+    stage_dir: Path,
+    faults: list[dict],
+    one_shot: bool,
+) -> Translator | None:
+    """Whole-episode LLM edit of machine lines. Returns the LLM so the verify pass can reuse it."""
+    # Gate on the context-translate flag and LLM availability. Do not require
+    # llm_verify: auto mode turns verify off when target-language subtitles exist,
+    # but gap/NLLB lines still need the context pass.
+    if not settings.context_translate:
+        return llm_verifier
+    if not any(s.is_dubbed and (s.text or "").strip() for s in segments):
+        return llm_verifier
+    # In verify mode one LLM serves both passes; otherwise the context LLM is used.
+    llm = llm_verifier
+    if llm is None and settings.llm_verify is True:
+        llm = build_llm_verifier(settings)
+    if llm is None:
+        llm = build_context_llm(settings)
+    if llm is None:
+        logger.info("Context translation skipped; no LLM available")
+        return llm_verifier
+    alts: dict[str, str] = {}
+    if settings.whisper_draft:
+        from autodub.device import compute_type_for, resolve_device
+
+        device = resolve_device(settings.device)
+        alts = whisper_translate_segments(
+            Path(work_dir) / "stage1" / "vocals.wav",
+            segments,
+            source_lang=settings.source_lang,
+            model_name=settings.whisper_model,
+            device=device,
+            compute_type=compute_type_for(device),
+            skip_ids=locked_ids,
+        )
+        if alts:
+            (stage_dir / "whisper_draft.json").write_text(json.dumps(alts, indent=2, ensure_ascii=False), encoding="utf-8")
+            release_cuda_memory("after Stage 4 whisper draft")
+    try:
+        stats = polish_with_context(
+            segments,
+            llm,
+            alts=alts,
+            locked_ids=locked_ids,
+            source_lang=settings.source_lang,
+            target_lang=settings.target_lang,
+            glossary=load_glossary(settings.glossary_path),
+            base_wps=settings.words_per_second,
+            length_from_original=settings.length_from_original,
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Context translation pass failed (%s); keeping per-line translations", exc)
+        faults.append({"stage": 4, "error": str(exc), "fallback": "per_line"})
+        return llm
+    (stage_dir / "context_edits.json").write_text(
+        json.dumps(
+            {"edited": stats.edited, "kept": stats.kept, "locked": stats.locked,
+             "failed_windows": stats.failed_windows, "edits": stats.edits},
+            indent=2, ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    if settings.llm_verify is not True:
+        # No verify pass will run (one-shot mode), so release the LLM here.
+        llm.unload()
+        release_cuda_memory("after Stage 4 context pass")
+        return None
+    return llm
 
 
 def _verify_suspicious_translations(

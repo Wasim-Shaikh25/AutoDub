@@ -25,17 +25,17 @@ def test_web_ui_renders(tmp_data: Path):
     assert "Chatterbox (Standard)" in res.text
     assert 'value="chatterbox-turbo"' in res.text
     assert "Emotion" in res.text
-    assert "MuseTalk" in res.text
     assert "TTS workers" in res.text
-    assert "Lip-sync workers" in res.text
     assert "One-shot LLM" in res.text
     assert "LLM verify" in res.text
     assert "verify_tts_intelligibility" in res.text
     assert "Qwen/Qwen2.5-7B-Instruct" in res.text
-    assert "Enable lip-sync" in res.text
     assert "Audio only" in res.text
     assert "dialogue_pitch_semitones" in res.text
     assert "dialogue_variants" in res.text
+    assert "context_translate" in res.text
+    assert "frame_snap" in res.text
+    assert "dialogue_anchor" in res.text
     assert "audio_only" in res.text
     assert "audio-player" in res.text
     assert "Layer" in res.text

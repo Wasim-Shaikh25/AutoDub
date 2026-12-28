@@ -29,13 +29,15 @@ def test_dub_help_lists_core_flags():
         "--translator",
         "--resume",
         "--output",
-        "--lipsync",
         "--max-stretch-pct",
+        "--length-from-original",
+        "--frame-snap",
+        "--context-translate",
+        "--speaker-overrides",
         "--dialogue-pitch-semitones",
         "--dialogue-variants",
         "--max-variant-synths",
         "--fg-snr-db",
-        "--min-face-px",
         "--subtitle",
         "--subtitles",
         "--subtitle-first",
@@ -44,12 +46,10 @@ def test_dub_help_lists_core_flags():
         "--chunks",
         "--chunk",
         "--tts-workers",
-        "--lipsync-workers",
         "--max-rewrite-attempts",
         "--one-shot-llm",
         "--llm-verify",
         "--verify-tts",
-        "--lip-sync",
         "--audio-only",
         "--llm-model",
         "--llm-base-url",
@@ -67,7 +67,6 @@ def test_dub_help_lists_core_flags():
     batch_tts = next(param for param in typer.main.get_command(app).commands["batch"].params if "--tts" in getattr(param, "opts", []))
     assert "chatterbox-turbo" in str(dub_tts.help)
     assert "chatterbox-turbo" in str(batch_tts.help)
-    assert "musetalk" in help_text or "--lipsync" in str(typer.main.get_command(app).commands["dub"].params)
 
 
 def test_batch_help_lists_cost_flags():
@@ -75,9 +74,7 @@ def test_batch_help_lists_cost_flags():
     assert result.exit_code == 0
     help_text = (result.stdout or "") + (result.stderr or "")
     flags = (
-        "--lipsync",
         "--auto-stop-pod",
-        "--lipsync-batch-size",
         "--subtitles",
         "--audio-only",
         "--words-per-second",
@@ -85,6 +82,16 @@ def test_batch_help_lists_cost_flags():
         "--subtitle-first",
         "--cinema-blend",
         "--preserve-ambient-bed",
+        "--context-translate",
+        "--frame-snap",
+        "--length-from-original",
+        "--scene-cuts",
+        "--neural-gender",
+        "--face-gender",
+        "--whisper-draft",
+        "--glossary",
+        "--speaker-overrides",
+        "--dialogue-anchor",
     )
     missing = [flag for flag in flags if flag not in help_text]
     if missing:

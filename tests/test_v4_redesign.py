@@ -17,7 +17,6 @@ from autodub.chunks import merge_chunks, parse_chunk_spec, plan_chunks
 from autodub.config import get_settings
 from autodub.dense import find_dense_window
 from autodub.emotion import chatterbox_prosody, intensity_from_waveform
-from autodub.lipsync.encode import concat_copy, probe_keyframes, snap_to_keyframe, stitch_windows
 from autodub.models import DialogueSegment
 from autodub.pipeline import DubPipeline
 from autodub.subtitles.align import snap_cues_to_vocals
@@ -166,31 +165,8 @@ def test_dense_window_prefers_dialogue_cluster(tmp_path: Path, synth_video: Path
     assert 0.0 <= report["start"] < 6.0
 
 
-def test_keyframe_helpers_and_stream_copy_concat(tmp_path: Path, synth_video: Path):
-    keys = probe_keyframes(synth_video)
-    assert keys
-    assert snap_to_keyframe(0.5, keys, direction="before") <= 0.5 + 1e-3
-    a = tmp_path / "a.mp4"
-    b = tmp_path / "b.mp4"
-    from autodub.lipsync.encode import cut_copy
-
-    cut_copy(synth_video, a, 0.0, 2.0)
-    cut_copy(synth_video, b, 2.0, 4.0)
-    out = tmp_path / "joined.mp4"
-    concat_copy([a, b], out)
-    assert out.exists() and out.stat().st_size > 0
-
-
-def test_stitch_windows_keeps_output(tmp_path: Path, synth_video: Path):
-    from autodub.audio.ffmpeg import probe_duration
-
-    dst = tmp_path / "stitched.mp4"
-    stitch_windows(synth_video, [(0.4, 1.5, None)], dst, duration=probe_duration(synth_video), fps=25.0)
-    assert dst.exists() and dst.stat().st_size > 0
-
-
 def test_pipeline_dubbed_srt_has_no_hangul(tmp_data: Path, synth_video: Path):
-    settings = get_settings(backend="stub", tts="stub", translator="stub", device="cpu", lipsync="stub")
+    settings = get_settings(backend="stub", tts="stub", translator="stub", device="cpu")
     out = tmp_data / "clean_srt"
     outputs = DubPipeline(settings).run(synth_video, out, resume=False)
     dubbed = Path(outputs["dubbed_srt"]).read_text(encoding="utf-8")
@@ -201,7 +177,7 @@ def test_pipeline_dubbed_srt_has_no_hangul(tmp_data: Path, synth_video: Path):
 def test_chunked_stub_episode_merges(tmp_data: Path, synth_video: Path):
     from autodub.chunks import run_chunked_episode
 
-    settings = get_settings(backend="stub", tts="stub", translator="stub", device="cpu", lipsync="stub")
+    settings = get_settings(backend="stub", tts="stub", translator="stub", device="cpu")
     out = tmp_data / "chunked"
     summary = run_chunked_episode(synth_video, out, settings, chunk_seconds=3.0, workers=1, resume=False)
     assert summary["merged"]["video"]

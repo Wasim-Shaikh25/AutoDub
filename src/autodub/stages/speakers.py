@@ -20,6 +20,12 @@ from autodub.audio.diarize import (
     speaker_summary,
 )
 from autodub.audio.io import load_wav, rms, save_wav, to_mono
+from autodub.audio.speaker_evidence import (
+    EVIDENCE_FILENAME,
+    OVERRIDES_FILENAME,
+    apply_speaker_overrides,
+    load_overrides,
+)
 from concurrent.futures import ThreadPoolExecutor
 
 from autodub.config import Settings
@@ -46,15 +52,37 @@ def run_speaker_refs(
     audio, sr = load_wav(vocals)
     mono = to_mono(audio)
 
-    unique_before = {s.speaker for s in segments if s.is_dubbed}
-    segments = assign_speakers(
-        segments,
-        vocals,
-        collapsed_hint=len(unique_before) <= 1,
+    evidence_path = work_dir / "stage2" / EVIDENCE_FILENAME
+    if evidence_path.exists():
+        # Stage 2 already clustered and fused gender once; re-running would reshuffle IDs.
+        logger.info("Stage 3 reuses Stage 2 speaker assignment (no second clustering pass)")
+        evidence = json.loads(evidence_path.read_text(encoding="utf-8"))
+    else:
+        unique_before = {s.speaker for s in segments if s.is_dubbed}
+        evidence = {}
+        segments = assign_speakers(
+            segments,
+            vocals,
+            collapsed_hint=len(unique_before) <= 1,
+            evidence_out=evidence,
+        )
+    overrides = load_overrides(
+        settings.speaker_overrides if settings.speaker_overrides else work_dir / OVERRIDES_FILENAME
     )
+    forced = apply_speaker_overrides(segments, overrides)
+    for speaker, decision in forced.items():
+        evidence[speaker] = decision.to_dict()
     save_segments(work_dir, segments)
     summary = log_speaker_summary(segments)
-    (stage_dir / "speakers.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+    for row in summary:
+        info = evidence.get(row["speaker"])
+        if info:
+            row["gender_confidence"] = info.get("confidence")
+            row["gender_review"] = bool(info.get("review"))
+            row["gender_votes"] = info.get("votes") or []
+        if row["speaker"] in forced:
+            row["gender"] = forced[row["speaker"]].gender
+    (stage_dir / "speakers.json").write_text(json.dumps(summary, indent=2, ensure_ascii=False), encoding="utf-8")
 
     by_speaker: dict[str, list[DialogueSegment]] = defaultdict(list)
     speaker_gender: dict[str, str] = {row["speaker"]: row["gender"] for row in summary}

@@ -47,6 +47,9 @@ CHILD_HIGHBAND_HZ = 3000.0
 CLEAR_MALE_MAX_HZ = 155.0
 CLEAR_FEMALE_MIN_HZ = 180.0
 
+# Minority gender class needs this much speech before it may split a speaker cluster.
+MIN_SPLIT_MINORITY_S = 1.5
+MIN_SPLIT_SINGLE_LINE_S = 2.0
 MIN_VOICED_S = 0.18
 MIN_VOICED_FRAMES = 4
 # Short shouts do not carry enough clean speech to lock gender or identity.
@@ -362,6 +365,7 @@ def assign_speakers(
     vocals_path: Path | str,
     *,
     collapsed_hint: bool | None = None,
+    evidence_out: dict | None = None,
 ) -> list[DialogueSegment]:
     """Annotate gender/F0 and keep male, female, and child on distinct speakers.
 
@@ -397,8 +401,29 @@ def assign_speakers(
     _reattach_short_fragments(dubbed)
     consolidate_fragmented_speakers(dubbed, acoustics)
     lock_speaker_genders(dubbed, acoustics, mono, sr)
+    _fuse_genders(dubbed, mono, sr, evidence_out)
     _relabel_stable(dubbed)
     return segments
+
+
+def _fuse_genders(
+    dubbed: list[DialogueSegment],
+    mono: np.ndarray,
+    sr: int,
+    evidence_out: dict | None,
+) -> None:
+    """Cross-check the pitch-only gender with formant and text evidence per speaker."""
+    from autodub.audio.speaker_evidence import fuse_all_speakers
+
+    groups = _speaker_groups(dubbed)
+    f0_by_speaker: dict[str, tuple[str, float]] = {}
+    for speaker, segs in groups.items():
+        known = [_norm_gender(s.gender) for s in segs if _norm_gender(s.gender) != GENDER_UNKNOWN]
+        f0s = [float(s.median_f0_hz) for s in segs if float(s.median_f0_hz or 0.0) > 0.0]
+        f0_by_speaker[speaker] = (_majority(known) if known else GENDER_UNKNOWN, float(np.median(f0s)) if f0s else 0.0)
+    decisions = fuse_all_speakers(groups, mono, sr, f0_by_speaker=f0_by_speaker)
+    if evidence_out is not None:
+        evidence_out.update({speaker: d.to_dict() for speaker, d in decisions.items()})
 
 
 def speaker_summary(segments: list[DialogueSegment]) -> list[dict]:
@@ -694,6 +719,26 @@ def _split_mixed_gender_clusters(
         for seg in segs:
             buckets[_split_bucket(seg)].append(seg)
         present = [g for g in (GENDER_MALE, GENDER_FEMALE, GENDER_CHILD) if buckets.get(g)]
+        # A shouted or whispered line must not mint a new speaker: only split off a
+        # minority class that has real evidence (several lines or several seconds).
+        if len(present) > 1:
+            major = max(present, key=lambda g: sum(x.duration for x in buckets[g]))
+            keep = [major]
+            for g in present:
+                if g == major:
+                    continue
+                lines = buckets[g]
+                seconds = float(sum(x.duration for x in lines))
+                if (len(lines) >= 2 and seconds >= MIN_SPLIT_MINORITY_S) or seconds >= MIN_SPLIT_SINGLE_LINE_S:
+                    keep.append(g)
+                else:
+                    logger.info(
+                        "Gender guard: %s has %s weak %s line(s) (%.1fs); keeping them in the cluster",
+                        speaker, len(lines), g, seconds,
+                    )
+                    buckets[major].extend(lines)
+                    buckets[g] = []
+            present = [g for g in present if g in keep]
         if len(present) <= 1:
             continue
         logger.warning(

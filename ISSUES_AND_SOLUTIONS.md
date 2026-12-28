@@ -201,6 +201,33 @@ pytest -q tests/test_pr20_v8_fixes.py tests/test_packaging.py::test_dockerfile_h
 
 On a GPU pod, follow [RUNPOD_GUIDE.md](RUNPOD_GUIDE.md). After a 10-minute window, confirm `qa_report.json` repairs do not leave old tails, mix gaps contain no raw Korean, SFX hits remain audible, `sync_report.json` shows foreground starts on the original onsets, and child lines are no longer ~7 semitones flat.
 
+## v9 fixes
+
+Full analysis: [docs/V9_ANALYSIS_AND_PLAN.md](docs/V9_ANALYSIS_AND_PLAN.md).
+
+| Problem | Fix |
+| --- | --- |
+| Several subtitle cues in one speech window were split at the midpoint | Stage 2 passes `vocals.wav` to cue snapping; splits land in the quietest point near each cue boundary |
+| Resume reused stale Stage 2/4/5 output after changing subtitle, translator, LLM or sync options | Work-folder name and checkpoint key include a settings fingerprint |
+| Ducker hold loop ran per sample (~26M steps per call) | Per-frame hold (20 ms) |
+| `- Hi / - Hello` cues voiced as one speaker | SRT/ASS dash-dialogue cues split per speaker |
+| Gender decided by pitch alone (checks reused the same estimate) | Evidence fusion: pitch + formant (F3) + Korean address terms (오빠, 언니, 형, 누나); disagreements flagged in `speaker_evidence.json`; `--speaker-overrides` JSON to force a label or merge speakers |
+| Mixed-gender splits created phantom speakers | Minority class needs ≥2 lines and ≥1.5 s (or one line ≥2 s) |
+| Subtitle track could be shifted or for another cut | Cue offset estimate against ASR, plus a LaBSE meaning check (when `sentence-transformers` is installed); untrusted cues become editable |
+| Translation had no episode context | Whole-episode LLM pass (windows with neighbours, speaker, gender, glossary). Human subtitle lines are locked |
+| Dialogue only lifted relative to music; drums added after the duck; single-pass loudnorm | Dialogue anchor (shared gain toward -20 dB, max +6 dB), drums ducked with the bed, linear two-pass loudness |
+| Fixed 2.5 words/sec for every line | Per-line budget from the original actor's syllables per second against that speaker's median (2.0-3.4 w/s) |
+| Dubbed lines could start or end between frames | Line starts and lengths snapped to whole frames when the speed stays inside the polish band; frames recorded in `sync_report.json` |
+| Question marks were labelled urgent; only 9 emotions | Six more emotions (surprised, disgusted, tender, anxious, determined, playful); context pass tags emotion and intensity for every line |
+| No whole-episode check | `flow_report.json` data in the sync report: per-minute dialogue level, music-to-dialogue ratio, voice switches, drift, clicks |
+| Lip-sync (MuseTalk/LatentSync, ~2.3k lines) | Removed. Pipeline is 6 stages. Old stage-7 checkpoints are ignored |
+
+| Dubbed line crossing a picture cut the original did not | `ffmpeg` scene-cut detection (cached in `stage1/scene_cuts.json`); lines are pulled back to the cut or shifted up to 0.35 s; `--no-scene-cuts` to disable |
+| Pitch/formants/text could all be wrong together | Optional neural voice-gender vote (`--neural-gender`, small HF model) and optional on-screen face vote (`--face-gender`, needs InsightFace; counts only single-face frames). Both abstain when their model is missing |
+| One translation draft | `--whisper-draft`: Whisper's audio translate task as a second opinion shown to the context pass (off by default; loads Whisper large-v3 in Stage 4) |
+
+The neural, face and Whisper-draft paths are tested with fake models only. No real model weights, GPU or video have been run.
+
 ## How to verify
 
 ```bash

@@ -93,7 +93,6 @@ def health() -> dict[str, Any]:
         "media_root": str(settings.media_root.resolve()),
         "gpu": describe_profile(),
         "tts_workers": settings.tts_workers,
-        "lipsync_workers": settings.lipsync_workers,
         "auth_required": bool(_configured_token()),
     }
 
@@ -169,7 +168,6 @@ async def create_job(
     min_gap_ms: int = Form(default=150),
     max_rewrite_attempts: int = Form(default=1),
     tts_workers: str = Form(default="auto"),
-    lipsync_workers: str = Form(default="auto"),
     max_stretch_pct: float = Form(default=8.0),
     dialogue_pitch_semitones: float = Form(default=0.8),
     dialogue_variants: bool = Form(default=True),
@@ -177,20 +175,26 @@ async def create_job(
     resume: bool = Form(default=True),
     use_line_emotion_ref: bool = Form(default=True),
     hybrid_expressive: bool = Form(default=True),
-    lipsync: str = Form(default="none"),
-    lip_sync: bool = Form(default=False),
     audio_only: bool = Form(default=False),
     preserve_bg_vocals: bool = Form(default=True),
     preserve_ambient_bed: bool = Form(default=True),
     fg_snr_db: float = Form(default=8.0),
     loudness_mode: str = Form(default="match"),
     words_per_second: float = Form(default=2.5),
-    lipsync_batch_size: int = Form(default=16),
-    min_face_px: int = Form(default=80),
     use_subtitles: bool = Form(default=True),
     subtitle_first: bool = Form(default=True),
     cinema_blend: bool = Form(default=True),
     pick_dense_window: float = Form(default=0.0),
+    context_translate: bool = Form(default=True),
+    frame_snap: bool = Form(default=True),
+    length_from_original: bool = Form(default=True),
+    scene_cuts: bool = Form(default=True),
+    neural_gender: bool = Form(default=True),
+    face_gender: bool = Form(default=True),
+    whisper_draft: bool = Form(default=False),
+    dialogue_anchor: bool = Form(default=True),
+    glossary: UploadFile | None = File(default=None),
+    speaker_overrides: UploadFile | None = File(default=None),
 ) -> dict[str, Any]:
     _check_token(authorization, autodub_token)
     settings = get_settings()
@@ -226,6 +230,24 @@ async def create_job(
         await _save_upload(subtitle, dest)
         subtitle_path = str(dest)
 
+    glossary_path = ""
+    if glossary is not None and glossary.filename:
+        suffix = Path(glossary.filename).suffix.lower()
+        if suffix != ".json":
+            raise HTTPException(status_code=400, detail="Glossary must be a .json file")
+        dest = uploads / f"{os.urandom(6).hex()}_{_safe_upload_name(glossary.filename, 'glossary.json')}"
+        await _save_upload(glossary, dest)
+        glossary_path = str(dest)
+
+    speaker_overrides_path = ""
+    if speaker_overrides is not None and speaker_overrides.filename:
+        suffix = Path(speaker_overrides.filename).suffix.lower()
+        if suffix != ".json":
+            raise HTTPException(status_code=400, detail="Speaker overrides must be a .json file")
+        dest = uploads / f"{os.urandom(6).hex()}_{_safe_upload_name(speaker_overrides.filename, 'speaker_overrides.json')}"
+        await _save_upload(speaker_overrides, dest)
+        speaker_overrides_path = str(dest)
+
     resolved_url, resolved_key = _resolve_job_llm_fields(llm_base_url, llm_api_key, settings)
     config = {
         "source_lang": source_lang,
@@ -244,7 +266,6 @@ async def create_job(
         "min_gap_ms": min_gap_ms,
         "max_rewrite_attempts": max_rewrite_attempts,
         "tts_workers": tts_workers,
-        "lipsync_workers": lipsync_workers,
         "max_stretch_pct": max_stretch_pct,
         "dialogue_pitch_semitones": dialogue_pitch_semitones,
         "dialogue_variants": dialogue_variants,
@@ -253,19 +274,26 @@ async def create_job(
         "use_line_emotion_ref": use_line_emotion_ref,
         "hybrid_expressive": hybrid_expressive,
         "audio_only": bool(audio_only),
-        "lipsync": "none" if audio_only else (lipsync if lipsync not in {"", "none"} else ("musetalk" if lip_sync else "none")),
         "preserve_bg_vocals": preserve_bg_vocals,
         "preserve_ambient_bed": preserve_ambient_bed,
         "fg_snr_db": fg_snr_db,
         "loudness_mode": loudness_mode,
         "words_per_second": words_per_second,
-        "lipsync_batch_size": lipsync_batch_size,
-        "min_face_px": min_face_px,
         "use_subtitles": use_subtitles,
         "subtitle_path": subtitle_path or None,
         "subtitle_first": subtitle_first,
         "cinema_blend": cinema_blend,
         "pick_dense_window": pick_dense_window,
+        "context_translate": bool(context_translate),
+        "frame_snap": bool(frame_snap),
+        "length_from_original": bool(length_from_original),
+        "scene_cut_avoid": bool(scene_cuts),
+        "neural_gender": bool(neural_gender),
+        "face_gender": bool(face_gender),
+        "whisper_draft": bool(whisper_draft),
+        "dialogue_anchor": bool(dialogue_anchor),
+        "glossary_path": glossary_path or None,
+        "speaker_overrides": speaker_overrides_path or None,
     }
     try:
         settings_from_job_config(settings, config)

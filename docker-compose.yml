@@ -4,7 +4,6 @@ services:
       context: .
       args:
         INSTALL_INDEXTTS: ${INSTALL_INDEXTTS:-false}
-        INSTALL_MUSETALK: ${INSTALL_MUSETALK:-true}
     image: autodub:gpu
     runtime: nvidia
     environment:
@@ -15,7 +14,6 @@ services:
       AUTODUB_DATA_DIR: /data
       AUTODUB_MODELS_DIR: /workspace/models
       AUTODUB_MEDIA_ROOT: /data
-      AUTODUB_LIPSYNC: none
       HF_HOME: /workspace/models/hf
       TORCH_HOME: /workspace/models/torch
       HF_TOKEN: ${HF_TOKEN:-}
@@ -24,9 +22,7 @@ services:
       AUTODUB_LLM_MODEL: ${AUTODUB_LLM_MODEL:-Qwen/Qwen2.5-7B-Instruct}
       AUTODUB_API_TOKEN: ${AUTODUB_API_TOKEN:-}
       AUTODUB_INDEXTTS_MODEL_DIR: /workspace/models/indextts2
-      AUTODUB_MUSETALK_DIR: /workspace/models/musetalk
       INDEXTTS_ROOT: /opt/index-tts
-      MUSETALK_ROOT: /opt/musetalk
       RUNPOD_API_KEY: ${RUNPOD_API_KEY:-}
       RUNPOD_POD_ID: ${RUNPOD_POD_ID:-}
     ports:

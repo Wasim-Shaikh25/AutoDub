@@ -1,6 +1,6 @@
 # Run AutoDub on RunPod
 
-This is the practical path for a GPU pod: pick one card, cache models once, cut a clean 10-minute test clip, dub, download reports, then **terminate the pod**. Lip-sync stays off unless you pass `--lip-sync`.
+This is the practical path for a GPU pod: pick one card, cache models once, cut a clean 10-minute test clip, dub, download reports, then **terminate the pod**.
 
 Prices move. Check the live RunPod rate before you start. The numbers below are planning figures.
 
@@ -32,7 +32,6 @@ export HF_HOME=/workspace/models/hf
 export TORCH_HOME=/workspace/models/torch
 export AUTODUB_MODELS_DIR=/workspace/models
 export AUTODUB_DATA_DIR=/workspace/data
-export AUTODUB_LIPSYNC=none
 export TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD=1
 # Optional: HF_TOKEN for pyannote. Without it AutoDub still separates male/female/child voices.
 ```
@@ -54,11 +53,8 @@ You should see **one** GPU.
 ## 3. Cache models once
 
 ```bash
-# Lip-sync off (default). Skip MuseTalk weights.
-DOWNLOAD_MUSETALK=0 bash scripts/download_models.sh
+bash scripts/download_models.sh
 
-# Only if you will pass --lip-sync:
-# DOWNLOAD_MUSETALK=1 bash scripts/download_models.sh
 ```
 
 Weights land in `HF_HOME` / `TORCH_HOME` on the volume. The next pod in the same region should skip the download.
@@ -140,7 +136,7 @@ autodub dub /workspace/data/episode_10min.mp4 --tts chatterbox --target-lang en 
 Useful flags (existing names still work):
 
 ```bash
-# Audio only: skip video mux and lip-sync
+# Audio only: skip video mux
 autodub dub episode_10min.mp4 --tts chatterbox-turbo --audio-only --output ./out_audio
 
 # Local 4-bit one-shot translation
@@ -149,8 +145,6 @@ autodub dub episode_10min.mp4 --tts chatterbox-turbo --one-shot-llm --output ./o
 # Force LLM verify of suspicious NLLB lines
 autodub dub episode_10min.mp4 --tts chatterbox-turbo --llm-verify --output ./out_verify
 
-# Optional MuseTalk lip-sync
-autodub dub episode_10min.mp4 --tts chatterbox-turbo --lip-sync --output ./out_lipsync
 
 # Turn hybrid routing off and keep every line on Turbo
 autodub dub episode_10min.mp4 --tts chatterbox-turbo --no-hybrid-expressive --output ./out_turbo_only
@@ -208,7 +202,7 @@ Idle pods still bill. When the download finishes:
 
 ### Cost sketch: 12 × 60-minute episodes under $2
 
-Assumptions: models already cached, lip-sync off, community GPU, one card.
+Assumptions: models already cached, community GPU, one card.
 
 | Item | RTX 4000 Ada @ $0.24/hr | RTX 3090 @ $0.22/hr |
 | --- | --- | --- |
@@ -218,7 +212,7 @@ Assumptions: models already cached, lip-sync off, community GPU, one card.
 
 To stay under **$2** for the season:
 
-- Cache models first (`DOWNLOAD_MUSETALK=0`) so the billed window is dub time only.
+- Cache models first so the billed window is dub time only.
 - Prefer RTX 4000 Ada / 3090 community rates, not the $0.59 A40, unless those cards are gone.
 - Target **under 10 minutes of GPU time per 10-minute clip** (v8 speed work). A 60-minute episode then lands near 35–50 minutes if stages stay warm, which is ~$0.15–$0.20 on a $0.22–$0.24 card.
 - 12 × 45 min = 9.0 GPU hours × $0.22/hr ≈ **$1.98**.

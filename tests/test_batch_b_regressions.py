@@ -22,7 +22,6 @@ from autodub.audio.mix import _load_clip, _smooth_mask, mix_timeline
 from autodub.audio.qa import measure_clarity, repair_segment_mix
 from autodub.audio.vad import SpeechRegion, uncovered_speech_regions
 from autodub.config import get_settings
-from autodub.lipsync.musetalk import _find_output
 from autodub.models import DialogueSegment
 from autodub.pipeline import DubPipeline, _checkpoint_dirname
 from autodub.stages.extract import run_extract
@@ -364,18 +363,6 @@ def test_verify_accepts_dramatic_dialogue():
     assert not loop.ok
 
 
-def test_musetalk_find_output_does_not_return_other_window(tmp_path: Path):
-    result_dir = tmp_path / "results"
-    version = result_dir / "v15"
-    version.mkdir(parents=True)
-    (version / "autodub_out_0000.mp4").write_bytes(b"win0")
-    (version / "other_newest.mp4").write_bytes(b"other")
-    found = _find_output(result_dir, "v15", "autodub_out_0001.mp4")
-    assert found is None
-    hit = _find_output(result_dir, "v15", "autodub_out_0000.mp4")
-    assert hit is not None and hit.name == "autodub_out_0000.mp4"
-
-
 def test_sliced_sidecar_offsets_and_discovery(tmp_path: Path):
     video = tmp_path / "episode.mp4"
     video.write_bytes(b"fake")
@@ -403,7 +390,7 @@ def test_sliced_sidecar_offsets_and_discovery(tmp_path: Path):
     assert all(cue.end <= 6.05 for cue in found.cues)
 
 
-def test_checkpoint_dir_includes_tts_lang_audio_lipsync(tmp_path: Path):
+def test_checkpoint_dir_includes_tts_lang_audio(tmp_path: Path):
     settings = get_settings(backend="stub", tts="stub", translator="stub", device="cpu", target_lang="en", audio_only=True)
     name = _checkpoint_dirname(tmp_path / "episode.mp4", settings)
     assert "episode" in name

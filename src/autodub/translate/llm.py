@@ -21,7 +21,7 @@ from autodub.translate.verify import verify_llm_response, verify_translation_lin
 
 logger = logging.getLogger(__name__)
 
-_EMOTION_LIST = "neutral, angry, sad, happy, excited, fearful, whisper, sarcastic, urgent"
+from autodub.emotion import EMOTION_LIST as _EMOTION_LIST  # noqa: E402
 
 
 class LLMTranslator(Translator):
