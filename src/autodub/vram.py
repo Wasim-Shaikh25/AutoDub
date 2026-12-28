@@ -62,10 +62,19 @@ def release_cuda_memory(reason: str = "") -> dict[str, float]:
 
 
 def unload(*objects: Any) -> None:
-    """Drop model references and free CUDA cache between pipeline stages."""
+    """Free CUDA memory held by ``objects`` between pipeline stages.
+
+    ``del`` on a parameter only drops this function's own reference, so it never freed anything while
+    the caller still held the model. What can be done from here: move torch modules to the CPU in place
+    (their GPU weights are released even if the caller keeps the object), then collect and empty the CUDA
+    cache. A caller that wants the host copy gone too must also drop its own references.
+    """
     for obj in objects:
         try:
-            del obj
-        except Exception:
+            import torch
+
+            if isinstance(obj, torch.nn.Module):
+                obj.cpu()
+        except Exception:  # noqa: BLE001 - best effort; the cache release below still runs
             pass
     release_cuda_memory("unload")
