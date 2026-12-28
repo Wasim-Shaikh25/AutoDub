@@ -184,15 +184,22 @@ def line_fits_window(
 ) -> bool:
     """True when TTS can sit in `window` without another rewrite.
 
-    Natural mode prefers human timing: a short line is accepted as-is, and a
-    longer line is accepted when it still fits the original window plus any
-    safe adjacent silence (within the polish band). Exact mode still uses the
-    bidirectional polish-band check against the original window.
+    Natural mode prefers human timing: a slightly short line is accepted, but a
+    take that finishes about 1.5s early is rewritten fuller instead of left
+    hanging. A longer line is accepted when it still fits the original window
+    plus any safe adjacent silence (within the polish band). Exact mode still
+    uses the bidirectional polish-band check against the original window.
     """
     if window <= 0:
         return False
+    tts_duration = float(tts_duration)
+    window = float(window)
     if config.mode == "natural":
-        return float(tts_duration) <= float(window) * config.max_speed + 1e-9
+        if tts_duration > window * config.max_speed + 1e-9:
+            return False
+        if window - tts_duration >= 1.5 and tts_duration < window * 0.80:
+            return False
+        return True
     return not needs_rewrite(tts_duration, window, config)
 
 

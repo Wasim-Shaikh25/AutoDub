@@ -21,8 +21,11 @@ def test_web_ui_renders(tmp_data: Path):
     assert "AutoDub" in res.text
     assert "Dialogue timing audit" in res.text
     assert "IndexTTS2" in res.text
-    assert "Chatterbox Turbo (Fastest)" in res.text
-    assert "Chatterbox (Standard)" in res.text
+    assert "Chatterbox Turbo (Fastest" in res.text
+    assert "Chatterbox Multilingual" in res.text
+    assert "Hindi" in res.text
+    assert "fill_uncovered_speech" in res.text
+    assert "smart_chunking" in res.text
     assert 'value="chatterbox-turbo"' in res.text
     assert "Emotion" in res.text
     assert "TTS workers" in res.text

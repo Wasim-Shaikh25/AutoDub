@@ -36,9 +36,9 @@ def _settings_from_flags(**kwargs):
 def dub(
     video: Path = typer.Argument(..., exists=True, readable=True, help="Episode video file"),
     source_lang: str = typer.Option("ko", "--source-lang"),
-    target_lang: str = typer.Option("en", "--target-lang"),
+    target_lang: str = typer.Option("en", "--target-lang", help="Any Chatterbox Multilingual language code (en uses Turbo)"),
     sync_mode: str = typer.Option("natural", "--sync-mode", help="natural | exact"),
-    tts: str = typer.Option("chatterbox", "--tts", help="chatterbox-turbo | chatterbox | indextts2 | edge | stub"),
+    tts: str = typer.Option("chatterbox-turbo", "--tts", help="chatterbox-turbo | chatterbox | indextts2 | edge | stub"),
     translator: str = typer.Option("nllb", "--translator", help="nllb | llm | stub"),
     audio_only: bool = typer.Option(False, "--audio-only/--no-audio-only", help="Write only the dubbed audio track; skip video mux"),
     one_shot_llm: bool = typer.Option(False, "--one-shot-llm/--no-one-shot-llm", help="Opt in to local 4-bit one-shot translation and duration sizing"),
@@ -64,6 +64,7 @@ def dub(
     length_from_original: bool = typer.Option(True, "--length-from-original/--no-length-from-original", help="Size each line's word budget from the original actor's pace"),
     frame_snap: bool = typer.Option(True, "--frame-snap/--no-frame-snap", help="Snap dubbed line starts and ends to video frames"),
     recover_speech_gaps: bool = typer.Option(True, "--recover-speech-gaps/--no-recover-speech-gaps", help="Re-transcribe long gaps where vocals still contain speech"),
+    fill_uncovered_speech: bool = typer.Option(True, "--fill-uncovered-speech/--no-fill-uncovered-speech", help="When subtitles are used, ASR and dub speech outside subtitle windows"),
     context_translate: bool = typer.Option(True, "--context-translate/--no-context-translate", help="Whole-episode LLM pass for context, gender and emotion (needs the LLM)"),
     scene_cuts: bool = typer.Option(True, "--scene-cuts/--no-scene-cuts", help="Keep dubbed lines from crossing a picture cut the original line did not cross"),
     neural_gender: bool = typer.Option(True, "--neural-gender/--no-neural-gender", help="Extra neural voice-gender vote (downloads a small model; abstains if unavailable)"),
@@ -84,10 +85,13 @@ def dub(
     subtitle_first: bool = typer.Option(True, "--subtitle-first/--no-subtitle-first", help="Anchor dialogue to embedded/sidecar target subtitles"),
     cinema_blend: bool = typer.Option(True, "--cinema-blend/--no-cinema-blend", help="Match dubbed voices to the original scene acoustics"),
     pick_dense_window: Optional[float] = typer.Option(None, "--pick-dense-window", help="Dub only the densest N-second dialogue window"),
-    chunks: bool = typer.Option(False, "--chunks/--no-chunks", help="Split the episode into silence-snapped chunks"),
-    chunk_seconds: float = typer.Option(300.0, "--chunk-seconds"),
+    chunks: Optional[bool] = typer.Option(None, "--chunks/--no-chunks", help="Split the episode into silence-snapped chunks. Default: auto on episodes longer than 12 minutes"),
+    chunk_seconds: float = typer.Option(240.0, "--chunk-seconds", help="Target smart-chunk length in seconds (clamped to 180-300 when smart chunking is on)"),
+    smart_chunking: bool = typer.Option(True, "--smart-chunking/--no-smart-chunking", help="Snap chunk cuts to silence and keep a 3-5 minute target"),
     reuse_prepare: bool = typer.Option(True, "--reuse-prepare/--no-reuse-prepare", help="Chunk mode: reuse the shared prepare pass (Demucs, transcript, speakers) instead of redoing stages 1-3 per chunk"),
-    workers: int = typer.Option(1, "--workers", help="Local parallel chunk workers (stub/CPU)"),
+    workers: str = typer.Option("auto", "--workers", help="Chunk workers: auto or integer >= 1. GPU runs stay sequential so models remain loaded; stub/CPU may run chunks in parallel"),
+    keep_models_loaded: bool = typer.Option(True, "--keep-models/--no-keep-models", help="Reuse Demucs/Whisper/TTS/back-ASR across chunks"),
+    mux_once: bool = typer.Option(True, "--mux-once/--no-mux-once", help="Concatenate dubbed chunk audio and mux the original video once"),
     chunk: Optional[str] = typer.Option(None, "--chunk", help="Process only chunk i/N after a shared voice bank is prepared"),
     tts_workers: str = typer.Option("auto", "--tts-workers", help="Stage 5 TTS workers: auto or integer >= 1"),
     retry_attempts: int = typer.Option(3, "--retry-attempts", help="Bounded retries for transient stage/FFmpeg/GPU errors"),
@@ -123,6 +127,7 @@ def dub(
         length_from_original=length_from_original,
         frame_snap=frame_snap,
         recover_speech_gaps=recover_speech_gaps,
+        fill_uncovered_speech=fill_uncovered_speech,
         context_translate=context_translate,
         scene_cut_avoid=scene_cuts,
         neural_gender=neural_gender,
@@ -144,11 +149,21 @@ def dub(
         cinema_blend=cinema_blend,
         chunk_seconds=chunk_seconds,
         chunk_workers=workers,
+        smart_chunking=smart_chunking,
+        keep_models_loaded=keep_models_loaded,
+        mux_once=mux_once,
         tts_workers=tts_workers,
         retry_attempts=retry_attempts,
         ffmpeg_timeout_s=ffmpeg_timeout_s,
     )
     output.mkdir(parents=True, exist_ok=True)
+    if chunks is None and not chunk:
+        try:
+            from autodub.audio.ffmpeg import probe_duration
+
+            chunks = float(probe_duration(video)) >= float(settings.auto_chunk_after_s)
+        except Exception:
+            chunks = False
     if chunks or chunk:
         summary = run_chunked_episode(
             video,
@@ -207,7 +222,7 @@ def batch(
     source_lang: str = typer.Option("ko", "--source-lang"),
     target_lang: str = typer.Option("en", "--target-lang"),
     sync_mode: str = typer.Option("natural", "--sync-mode"),
-    tts: str = typer.Option("chatterbox", "--tts", help="chatterbox-turbo | chatterbox | indextts2 | edge | stub"),
+    tts: str = typer.Option("chatterbox-turbo", "--tts", help="chatterbox-turbo | chatterbox | indextts2 | edge | stub"),
     translator: str = typer.Option("nllb", "--translator"),
     audio_only: bool = typer.Option(False, "--audio-only/--no-audio-only", help="Write only the dubbed audio track; skip video mux"),
     one_shot_llm: bool = typer.Option(False, "--one-shot-llm/--no-one-shot-llm", help="Opt in to local 4-bit one-shot translation and duration sizing"),
@@ -231,6 +246,7 @@ def batch(
     length_from_original: bool = typer.Option(True, "--length-from-original/--no-length-from-original", help="Size each line's word budget from the original actor's pace"),
     frame_snap: bool = typer.Option(True, "--frame-snap/--no-frame-snap", help="Snap dubbed line starts and ends to video frames"),
     recover_speech_gaps: bool = typer.Option(True, "--recover-speech-gaps/--no-recover-speech-gaps", help="Re-transcribe long gaps where vocals still contain speech"),
+    fill_uncovered_speech: bool = typer.Option(True, "--fill-uncovered-speech/--no-fill-uncovered-speech", help="When subtitles are used, ASR and dub speech outside subtitle windows"),
     context_translate: bool = typer.Option(True, "--context-translate/--no-context-translate", help="Whole-episode LLM pass for context, gender and emotion (needs the LLM)"),
     scene_cuts: bool = typer.Option(True, "--scene-cuts/--no-scene-cuts", help="Keep dubbed lines from crossing a picture cut the original line did not cross"),
     neural_gender: bool = typer.Option(True, "--neural-gender/--no-neural-gender", help="Extra neural voice-gender vote (downloads a small model; abstains if unavailable)"),
@@ -283,6 +299,7 @@ def batch(
         length_from_original=length_from_original,
         frame_snap=frame_snap,
         recover_speech_gaps=recover_speech_gaps,
+        fill_uncovered_speech=fill_uncovered_speech,
         context_translate=context_translate,
         scene_cut_avoid=scene_cuts,
         neural_gender=neural_gender,

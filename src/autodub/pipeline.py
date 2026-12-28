@@ -8,8 +8,11 @@ import shutil
 from pathlib import Path
 from typing import Callable
 
+import time
+
 from autodub.checkpoint import CheckpointStore
 from autodub.config import Settings
+from autodub.model_pool import keep_models
 from autodub.device import describe_device, resolve_device
 from autodub.gpu import describe_profile
 from autodub.translate.llm_budget import apply_llm_vram_guard
@@ -158,6 +161,9 @@ class DubPipeline:
         ]
 
         outputs: dict[str, str] = {}
+        stage_times: dict[str, float] = {}
+        run_started = time.time()
+        keep = bool(getattr(self.settings, "keep_models_loaded", True)) and keep_models()
         for stage, fn in stages:
             if (resume or (seeded and stage <= 4)) and ckpt.is_complete(stage):
                 self.progress(stage, stage / TOTAL_STAGES, f"Skipping completed stage {stage}: {STAGE_NAMES[stage]}")
@@ -170,6 +176,7 @@ class DubPipeline:
                 self.progress(stage, (stage - 1) / TOTAL_STAGES, f"Stage {stage}/{TOTAL_STAGES} {STAGE_NAMES[stage]}")
             if stage == 5:
                 release_cuda_memory("pipeline before Stage 5 after LLM unload")
+            stage_started = time.time()
             # ffmpeg already retried inside the stage; a second whole-stage retry would repeat it (3 x 3).
             result = retry_call(
                 fn,
@@ -177,6 +184,14 @@ class DubPipeline:
                 backoff_s=backoff,
                 no_retry=STAGE_NO_RETRY,
                 label=f"stage {stage} {STAGE_NAMES[stage]}",
+            )
+            stage_elapsed = time.time() - stage_started
+            stage_times[STAGE_NAMES[stage]] = round(stage_elapsed, 2)
+            logger.info(
+                "Stage %s %s finished in %.1fs",
+                stage,
+                STAGE_NAMES[stage],
+                stage_elapsed,
             )
             if isinstance(result, dict):
                 artifacts.update({k: v for k, v in result.items() if not isinstance(v, (list, dict))})
@@ -186,7 +201,10 @@ class DubPipeline:
                     outputs = result
                     artifacts["outputs"] = result
             ckpt.mark_complete(stage, artifacts if stage != 6 else {**artifacts, "outputs": outputs})
-            if stage != 5:
+            if keep and stage in {5, 6}:
+                # Keep TTS and back-ASR warm for the next chunk on this GPU.
+                release_cuda_memory("pipeline keeping TTS/back-ASR warm across chunks")
+            elif stage != 5:
                 unload()
             else:
                 # Keep the tiny.en intelligibility model warm for Stage 6 QA.
@@ -198,8 +216,26 @@ class DubPipeline:
             if stop_after and stage >= stop_after:
                 break
 
+        total_elapsed = time.time() - run_started
+        logger.info(
+            "Pipeline wall clock %.1fs | stages %s",
+            total_elapsed,
+            ", ".join(f"{name}={secs:.1f}s" for name, secs in stage_times.items()) or "none",
+        )
         if not outputs:
             outputs = dict(ckpt.artifact("outputs") or {})
+        outputs = dict(outputs)
+        outputs["elapsed_s"] = f"{total_elapsed:.2f}"
+        outputs["stage_times"] = json.dumps(stage_times)
+        try:
+            timing_path = Path(output_dir) / f"{Path(video).stem}.timing.json"
+            timing_path.write_text(
+                json.dumps({"elapsed_s": round(total_elapsed, 2), "stages": stage_times}, indent=2),
+                encoding="utf-8",
+            )
+            outputs["timing"] = str(timing_path)
+        except OSError:
+            pass
         return outputs
 
 

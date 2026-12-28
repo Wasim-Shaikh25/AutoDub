@@ -163,13 +163,99 @@ def sync_config_from_settings(settings: Settings) -> SyncConfig:
     )
 
 
+def _prepare_native_anchors(work_dir: Path, settings: Settings) -> None:
+    from autodub.tts.routing import uses_native_target_anchors
+
+    if settings.backend == "stub" or not bool(getattr(settings, "use_native_anchors", True)):
+        return
+    if not uses_native_target_anchors(settings.source_lang, settings.target_lang):
+        return
+    try:
+        from autodub.tts.anchors import ensure_native_anchors
+
+        ensure_native_anchors(work_dir, settings.target_lang, sample_rate=settings.sample_rate)
+    except Exception as exc:  # noqa: BLE001
+        logger.info("Native target-language anchors skipped (%s)", exc)
+
+
+def _maybe_native_anchor(
+    work_dir: Path,
+    seg: DialogueSegment,
+    settings: Settings,
+    speaker_ref: Path | None,
+) -> Path | None:
+    from autodub.tts.routing import uses_native_target_anchors
+
+    if settings.backend == "stub" or not bool(getattr(settings, "use_native_anchors", True)):
+        return speaker_ref
+    if not uses_native_target_anchors(settings.source_lang, settings.target_lang):
+        return speaker_ref
+    try:
+        from autodub.tts.anchors import load_anchor_index, pick_native_anchor
+
+        anchors = load_anchor_index(work_dir, settings.target_lang)
+        picked = pick_native_anchor(
+            anchors,
+            gender=str(seg.gender or "unknown"),
+            age_group=str(seg.age_group or "unknown"),
+            orig_f0_hz=float(seg.median_f0_hz or 0.0),
+        )
+        if picked is not None and Path(picked).exists():
+            return Path(picked)
+    except Exception as exc:  # noqa: BLE001
+        logger.info("Native anchor fallback to speaker ref (%s)", exc)
+    return speaker_ref
+
+
+def _maybe_distance_eq(path: Path, seg: DialogueSegment, segments: list[DialogueSegment]) -> None:
+    """Gentle presence cut when uncovered speech is much quieter than foreground."""
+    fg_dbs = [
+        float(item.original_db)
+        for item in segments
+        if item.is_foreground and item.original_db
+    ]
+    if not fg_dbs or not seg.original_db:
+        return
+    median_fg = sorted(fg_dbs)[len(fg_dbs) // 2]
+    if float(seg.original_db) > median_fg - 8.0:
+        return
+    try:
+        from autodub.audio.ffmpeg import run_ffmpeg
+
+        tmp = Path(path).with_suffix(".distance.wav")
+        run_ffmpeg(
+            [
+                "-i",
+                str(path),
+                "-af",
+                "highpass=f=120,lowpass=f=6500,equalizer=f=3000:t=q:w=1.0:g=-1.5",
+                str(tmp),
+            ]
+        )
+        if tmp.exists():
+            tmp.replace(path)
+    except Exception as exc:  # noqa: BLE001
+        logger.info("Distance EQ skipped for %s (%s)", seg.id, exc)
+
+
+def _chunk_workers_int(settings: Settings) -> int:
+    raw = getattr(settings, "chunk_workers", 1)
+    text = str(raw or "1").strip().lower()
+    if text in {"", "auto"}:
+        return 1
+    try:
+        return max(1, int(text))
+    except (TypeError, ValueError):
+        return 1
+
+
 def resolve_tts_workers(settings: Settings, pending: int | None = None) -> int:
     device = resolve_device(settings.device)
     backend = "stub" if settings.backend == "stub" else settings.tts
     plan = plan_tts_workers(
         backend=backend,
         device=device,
-        chunk_workers=settings.chunk_workers,
+        chunk_workers=_chunk_workers_int(settings),
         pending=pending,
     )
     log_worker_plan(plan, stage="Stage 5 TTS")
@@ -193,6 +279,7 @@ def run_synthesize(
     start_time: float = 0.0,
 ) -> dict:
     apply_llm_vram_guard(settings)
+    _prepare_native_anchors(work_dir, settings)
     all_segments = sanitize_segments(load_translated(work_dir))
     from autodub.stages.qa import repair_translations_before_tts
 
@@ -401,8 +488,11 @@ def run_synthesize(
                     if line_fits_window(tts_dur, window, config):
                         continue
                     direction = rewrite_direction(tts_dur, window, config.max_stretch_pct)
-                    if config.mode == "natural" and direction != "shorter":
+                    too_early = (float(window) - float(tts_dur)) >= 1.5
+                    if config.mode == "natural" and direction != "shorter" and not too_early:
                         continue
+                    if too_early:
+                        direction = "fuller"
                     rewritten = _rewrite_line(
                         translator,
                         settings,
@@ -607,13 +697,21 @@ def run_synthesize(
             seg.translated = text
             seg.rewrite_count = rewrite_count
     finally:
-        if tts_owned is not None:
-            tts_owned.unload()
-        release_stage5_models()
-        if translator is not None:
-            translator.unload()
-        # Keep tiny.en cached for Stage 6 QA; only TTS/LLM leave VRAM here.
-        release_cuda_memory("after Stage 5 TTS")
+        from autodub.model_pool import keep_models
+
+        keep = bool(getattr(settings, "keep_models_loaded", True)) and keep_models()
+        if not keep:
+            if tts_owned is not None:
+                tts_owned.unload()
+            release_stage5_models()
+            if translator is not None:
+                translator.unload()
+            # Keep tiny.en cached for Stage 6 QA; only TTS/LLM leave VRAM here.
+            release_cuda_memory("after Stage 5 TTS")
+        else:
+            logger.info("Keeping Stage 5 TTS and back-ASR loaded for the next chunk")
+            if translator is not None:
+                translator.unload()
 
     decisions = plan_placements(clips, media_duration=media_duration, config=config)
     # Snap to frames first so scene-cut avoidance is the last timing edit and
@@ -681,19 +779,26 @@ def run_synthesize(
                 backoff_s=backoff,
                 label=f"stretch {decision.segment_id}",
             )
-            target_db = dialogue_target_db(
-                seg.layer,
-                seg.original_db if seg.original_db else (seg.target_db or -22.0),
-                fg_floor_db=settings.fg_intelligibility_floor_db,
-                bg_floor_db=settings.bg_intelligibility_floor_db,
-                fg_smr_db=settings.fg_smr_db,
-                bg_smr_db=settings.bg_smr_db,
-            )
+            if getattr(seg, "origin", "") == "uncovered" and seg.original_db:
+                # Uncovered speech keeps its own measured RMS: a loud side
+                # character stays foreground-strong, a quiet talker stays quiet.
+                target_db = float(seg.original_db)
+            else:
+                target_db = dialogue_target_db(
+                    seg.layer,
+                    seg.original_db if seg.original_db else (seg.target_db or -22.0),
+                    fg_floor_db=settings.fg_intelligibility_floor_db,
+                    bg_floor_db=settings.bg_intelligibility_floor_db,
+                    fg_smr_db=settings.fg_smr_db,
+                    bg_smr_db=settings.bg_smr_db,
+                )
             _rms, matched_db = match_intensity(
                 stretched,
                 fit_path,
                 target_db=target_db,
             )
+            if getattr(seg, "origin", "") == "uncovered":
+                _maybe_distance_eq(fit_path, seg, segments)
             if settings.envelope_transfer and vocals_path.exists():
                 try:
                     if vocals_mono is not None and vocals_sr:
@@ -768,9 +873,26 @@ def run_synthesize(
             expanded = dict(row)
             expanded.update(cue_row)
             expanded["original_duration"] = max(0.04, cue_row["original_end"] - cue_row["original_start"])
+            cue = next((c for c in turn.cues if c.id == cue_row["segment_id"]), None)
+            if cue is not None:
+                expanded["split_group"] = cue.split_group
             expanded_segments.append(expanded)
     if expanded_segments:
         report_segments = expanded_segments
+    from autodub.subtitles.multispeaker import remerge_speaker_turns
+
+    for row in report_segments:
+        seg = by_id.get(row.get("segment_id"))
+        if seg is not None and getattr(seg, "split_group", ""):
+            row["split_group"] = seg.split_group
+            row.setdefault("original_start", seg.start)
+            row.setdefault("original_end", seg.end)
+    report_segments = remerge_speaker_turns(report_segments)
+    placed_by_id = {row.get("segment_id"): row for row in report_segments}
+    for item in fitted:
+        row = placed_by_id.get(item.get("segment_id"))
+        if row and row.get("split_group"):
+            item["start"] = float(row["placed_start"])
 
     ambient = [s.to_dict() for s in all_segments if s.is_ambient_bed]
     subtitle_meta = load_subtitle_meta(work_dir)
@@ -988,7 +1110,17 @@ def _prepare_stage5_line(
     )
     if not seg.original_translated:
         seg.original_translated = text
-    budget = target_word_budget(seg.duration, settings.words_per_second)
+    pause_s = 0.0
+    for pause in list(getattr(prosody, "pauses", None) or []):
+        pause_s += float(getattr(pause, "duration", 0.0) or 0.0)
+    from autodub.sync.length import original_rate
+    from autodub.translate.base import spoken_budget_seconds
+
+    pace = settings.words_per_second
+    measured = original_rate(seg)
+    if measured > 0:
+        pace = max(2.0, min(3.4, measured if measured < 8 else settings.words_per_second))
+    budget = target_word_budget(spoken_budget_seconds(seg.duration, pause_s), pace)
     logger.info(
         "Line %s layer=%s window=%.2fs budget~%s words original_db=%.1f",
         seg.id,
@@ -998,6 +1130,7 @@ def _prepare_stage5_line(
         seg.original_db,
     )
     speaker_ref, emotion_ref = _select_line_refs(work_dir, refs, seg, prosody, settings, cache=cache)
+    speaker_ref = _maybe_native_anchor(work_dir, seg, settings, speaker_ref)
     mapped = map_prosody_to_tts_params(
         prosody,
         seg.emotion,
@@ -1074,9 +1207,12 @@ def _cache_finished_raw_lines(stage_dir: Path, prepared: list[dict], cached_ids:
 
 
 def _tts_job(item: dict, text: str, output: Path, settings: Settings, job_id: str | None = None) -> dict:
+    from autodub.tts.names import normalize_tts_names
+
+    spoken = normalize_tts_names(text)
     return {
         "id": job_id or item["seg"].id,
-        "text": text,
+        "text": spoken,
         "output": str(output),
         "language": settings.target_lang,
         "speaker_ref": str(item["speaker_ref"]) if item.get("speaker_ref") else "",
@@ -2083,6 +2219,7 @@ def _guard_unintelligible_takes(
 ) -> TTSBackend | None:
     mode = str(getattr(settings, "verify_tts_intelligibility", "suspect") or "suspect")
     if mode == "off":
+        _apply_pitch_fidelity_pass(prepared, settings)
         return tts
     retries = MAX_INTELLIGIBILITY_RETRIES
     fallback_tts = None
@@ -2105,7 +2242,10 @@ def _guard_unintelligible_takes(
                 continue
             if not should_verify_clip(mode, text, duration, window):
                 continue
-            first = check_intelligibility(raw_path, text, transcribe_fn=transcribe_fn)
+            first = check_intelligibility(
+                raw_path, text, transcribe_fn=transcribe_fn, language=settings.target_lang
+            )
+            first = _gate_with_pitch(first, raw_path, item["seg"])
             takes: list[tuple] = [(first, str(raw_path), text, 0)]
             item["tts_intelligibility"] = {
                 "segment_id": item["seg"].id,
@@ -2156,7 +2296,10 @@ def _guard_unintelligible_takes(
                         tts=retry_tts,
                     )
                     _trim_wav_path(retry_path, item, settings)
-                    scored = check_intelligibility(retry_path, text, transcribe_fn=transcribe_fn)
+                    scored = check_intelligibility(
+                        retry_path, text, transcribe_fn=transcribe_fn, language=settings.target_lang
+                    )
+                    scored = _gate_with_pitch(scored, retry_path, item["seg"])
                     takes.append((scored, str(retry_path), text, attempt))
                     item["tts_intelligibility"]["retries"] = attempt
                     if scored.ok:
@@ -2193,10 +2336,58 @@ def _guard_unintelligible_takes(
                 chosen_score.wer,
             )
             item["needs_intel_recheck"] = False
+        _apply_pitch_fidelity_pass(prepared, settings)
     finally:
         # Keep tiny.en and fallback TTS loaded for the rest of Stage 5.
         pass
     return tts
+
+
+def _gate_with_pitch(result, wav_path: Path, seg) -> object:
+    from autodub.audio.io import load_wav
+    from autodub.audio.pitch import median_voiced_f0
+    from autodub.audio.pitch_fidelity import detect_pitch_drift
+
+    try:
+        audio, sr = load_wav(wav_path)
+        dub_f0 = median_voiced_f0(audio, sr)
+        drift = detect_pitch_drift(
+            dub_f0,
+            float(getattr(seg, "median_f0_hz", 0.0) or 0.0),
+            gender=str(getattr(seg, "gender", "") or ""),
+            age_group=str(getattr(seg, "age_group", "") or ""),
+        )
+        result.extra = dict(getattr(result, "extra", None) or {})
+        result.extra["pitch_drift"] = drift
+        if drift.get("drifted"):
+            result.ok = False
+            reason = result.reason or ""
+            result.reason = ",".join([part for part in (reason, "pitch_drift") if part])
+    except Exception:
+        return result
+    return result
+
+
+def _apply_pitch_fidelity_pass(prepared: list[dict], settings: Settings) -> None:
+    from autodub.audio.pitch_fidelity import apply_pitch_fidelity
+
+    for item in prepared:
+        raw_path = Path(item.get("raw_path") or "")
+        if not raw_path.exists():
+            continue
+        seg = item.get("seg")
+        if seg is None:
+            continue
+        try:
+            report = apply_pitch_fidelity(
+                raw_path,
+                orig_f0_hz=float(getattr(seg, "median_f0_hz", 0.0) or 0.0),
+                gender=str(getattr(seg, "gender", "") or ""),
+                age_group=str(getattr(seg, "age_group", "") or ""),
+            )
+            item["pitch_fidelity"] = report
+        except Exception as exc:  # noqa: BLE001
+            logger.info("Pitch fidelity skipped for %s (%s)", getattr(seg, "id", "?"), exc)
 
 
 def _guard_single_intelligibility(item: dict, settings: Settings, window_by_id: dict, faults: list[dict]) -> None:

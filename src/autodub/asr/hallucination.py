@@ -45,7 +45,10 @@ _CREDIT_RE = re.compile(
     re.I,
 )
 _REPEAT_SYLLABLE_RE = re.compile(r"^(.)\1{2,}$")
-_TOKEN_RE = re.compile(r"[A-Za-zÀ-ÿ0-9'\uac00-\ud7af\u3040-\u30ff\u4e00-\u9fff]+")
+_TOKEN_RE = re.compile(
+    r"[A-Za-zÀ-ÿ0-9'\uac00-\ud7af\u3040-\u30ff\u4e00-\u9fff"
+    r"\u0400-\u04ff\u0600-\u06ff\u0900-\u097f\u0590-\u05ff\u0370-\u03ff\u0e00-\u0e7f]+"
+)
 _HANGUL_RE = re.compile(r"[\uac00-\ud7af]")
 _KANA_RE = re.compile(r"[\u3040-\u30ff]")
 _HAN_RE = re.compile(r"[\u4e00-\u9fff]")

@@ -12,7 +12,8 @@ from autodub.models import LAYER_BACKGROUND_SPEECH, LAYER_FOREGROUND
 
 # Dialogue must stay intelligible even when Demucs stems or padded windows
 # report a quiet original_db. Cinema beds often sit near -25 dB RMS.
-FG_FLOOR_DB = -22.0
+FG_FLOOR_DB = -17.0
+FG_CLARITY_FLOOR_DB = -17.0
 BG_FLOOR_DB = -30.0
 FG_SMR_DB = 10.5
 BG_SMR_DB = 4.0
@@ -106,9 +107,11 @@ def match_intensity(
     target_db: float | None = None,
     peak_limit: float = 0.99,
 ) -> tuple[float, float]:
-    """Scale a clip so its RMS matches the original layer intensity."""
+    """Scale a clip so its active-speech RMS matches the original layer intensity."""
     audio, sr = load_wav(src)
-    current = rms(audio)
+    current = active_speech_rms(to_mono(audio), sr)
+    if current <= 1e-8:
+        current = rms(audio)
     if target_rms is None:
         if target_db is None:
             save_wav(dst, audio, sr)
@@ -123,7 +126,9 @@ def match_intensity(
     if peak > peak_limit:
         scaled *= peak_limit / peak
     save_wav(dst, scaled, sr)
-    out_rms = rms(scaled)
+    out_rms = active_speech_rms(to_mono(scaled), sr)
+    if out_rms <= 1e-8:
+        out_rms = rms(scaled)
     return out_rms, rms_to_db(out_rms)
 
 

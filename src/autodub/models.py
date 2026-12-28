@@ -47,6 +47,8 @@ class DialogueSegment:
     gender: str = "unknown"
     median_f0_hz: float = 0.0
     age_group: str = "unknown"
+    origin: str = "asr"
+    split_group: str = ""
 
     @property
     def duration(self) -> float:
@@ -96,6 +98,11 @@ class DialogueSegment:
             known["median_f0_hz"] = float(known.get("median_f0_hz") or data.get("median_f0_hz") or 0.0)
         except (TypeError, ValueError):
             known["median_f0_hz"] = 0.0
+        origin = str(known.get("origin") or data.get("origin") or "asr").strip().lower()
+        if origin not in {"asr", "subtitle", "uncovered"}:
+            origin = "asr"
+        known["origin"] = origin
+        known["split_group"] = str(known.get("split_group") or data.get("split_group") or "")
         return cls(**known)
 
 

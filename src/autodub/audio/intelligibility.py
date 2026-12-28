@@ -17,12 +17,24 @@ logger = logging.getLogger(__name__)
 
 WER_FAIL = 0.55
 NEAR_ZERO_OVERLAP = 0.20
+STRICT_OVERLAP = 0.70
 SHORT_LINE_WORDS = 4
 BORDERLINE_RATIO_LOW = 0.55
 BORDERLINE_RATIO_HIGH = 1.45
 MAX_INTELLIGIBILITY_RETRIES = 2
 
-_WORD_RE = re.compile(r"[A-Za-zÀ-ÿ0-9']+")
+_WORD_RE = re.compile(
+    r"[A-Za-zÀ-ÿ0-9']+"
+    r"|[\u0400-\u04ff]+"
+    r"|[\u0600-\u06ff]+"
+    r"|[\u0900-\u097f]+"
+    r"|[\u0590-\u05ff]+"
+    r"|[\u0370-\u03ff]+"
+    r"|[\u0e00-\u0e7f]+"
+    r"|[\u3040-\u30ff]+"
+    r"|[\u4e00-\u9fff]+"
+    r"|[\uac00-\ud7af]+"
+)
 
 TranscribeFn = Callable[[Path], str]
 
@@ -127,12 +139,13 @@ def check_intelligibility(
     *,
     transcribe_fn: TranscribeFn | None = None,
     wer_fail: float = WER_FAIL,
+    language: str = "en",
 ) -> IntelligibilityResult:
-    """Verify a synthesized clip against its target English text.
+    """Verify a synthesized clip against its target-language text.
 
     Prefers a caller-supplied transcriber (tests), then faster-whisper
-    ``tiny.en`` / ``base.en`` when installed, then a signal-level fallback
-    that never downloads a model.
+    ``small.en`` for English or multilingual ``small`` otherwise, then a
+    signal-level fallback that never downloads a model.
     """
     path = Path(wav_path)
     target = (target_text or "").strip()
@@ -148,7 +161,7 @@ def check_intelligibility(
             method = "signal"
     elif _whisper_available():
         try:
-            transcript = _whisper_transcribe(path)
+            transcript = _whisper_transcribe(path, language=language)
             method = "whisper"
         except Exception as exc:  # noqa: BLE001
             logger.info("faster-whisper intelligibility check unavailable (%s); using signal fallback", exc)
@@ -189,6 +202,8 @@ def _score_transcript(
         reasons.append("wer")
     if len(words) >= 2 and overlap <= NEAR_ZERO_OVERLAP:
         reasons.append("near_zero_overlap")
+    if len(words) >= 2 and overlap < STRICT_OVERLAP:
+        reasons.append("low_overlap")
     ok = not reasons
     score = max(0.0, 1.0 - wer) * 0.7 + overlap * 0.3
     if not ok:
@@ -260,6 +275,7 @@ def _whisper_available() -> bool:
 
 
 _WHISPER_MODEL = None
+_WHISPER_MODEL_KEY = ""
 _WHISPER_LOAD_COUNT = 0
 _WHISPER_LOCK = threading.Lock()
 
@@ -281,23 +297,40 @@ def intelligibility_whisper_device(requested: str = "auto") -> tuple[str, str]:
     return device, compute_type_for(device)
 
 
-def _load_whisper_model_locked() -> None:
-    global _WHISPER_MODEL, _WHISPER_LOAD_COUNT
-    if _WHISPER_MODEL is not None:
+def _load_whisper_model_locked(language: str = "en") -> None:
+    global _WHISPER_MODEL, _WHISPER_LOAD_COUNT, _WHISPER_MODEL_KEY
+    from autodub.languages import back_asr_model_for
+
+    model_name, lang = back_asr_model_for(language)
+    key = f"{model_name}:{lang}"
+    if _WHISPER_MODEL is not None and _WHISPER_MODEL_KEY == key:
         return
+    if _WHISPER_MODEL is not None:
+        stale = _WHISPER_MODEL
+        _WHISPER_MODEL = None
+        _WHISPER_MODEL_KEY = ""
+        try:
+            from autodub.vram import unload
+
+            unload(stale)
+        except Exception:
+            pass
     from faster_whisper import WhisperModel
 
     last_error: Exception | None = None
     device, compute_type = intelligibility_whisper_device()
-    for name in ("tiny.en", "base.en"):
+    fallbacks = (model_name, "tiny.en", "base.en") if lang == "en" else (model_name, "tiny", "base")
+    for name in fallbacks:
         try:
             _WHISPER_MODEL = WhisperModel(name, device=device, compute_type=compute_type)
+            _WHISPER_MODEL_KEY = key
             _WHISPER_LOAD_COUNT += 1
             logger.info(
-                "Loaded faster-whisper %s for TTS intelligibility checks on %s (%s)",
+                "Loaded faster-whisper %s for TTS intelligibility checks on %s (%s, lang=%s)",
                 name,
                 device,
                 compute_type,
+                lang,
             )
             return
         except Exception as exc:  # noqa: BLE001
@@ -308,25 +341,30 @@ def _load_whisper_model_locked() -> None:
                 device, compute_type = "cpu", "int8"
                 try:
                     _WHISPER_MODEL = WhisperModel(name, device=device, compute_type=compute_type)
+                    _WHISPER_MODEL_KEY = key
                     _WHISPER_LOAD_COUNT += 1
                     logger.info(
-                        "Loaded faster-whisper %s for TTS intelligibility checks on %s (%s)",
+                        "Loaded faster-whisper %s for TTS intelligibility checks on %s (%s, lang=%s)",
                         name,
                         device,
                         compute_type,
+                        lang,
                     )
                     return
                 except Exception as cpu_exc:  # noqa: BLE001
                     last_error = cpu_exc
                     _WHISPER_MODEL = None
-    raise RuntimeError(f"could not load tiny.en/base.en ({last_error})")
+    raise RuntimeError(f"could not load back-ASR model {model_name} ({last_error})")
 
 
-def _whisper_transcribe(wav_path: Path) -> str:
+def _whisper_transcribe(wav_path: Path, language: str = "en") -> str:
+    from autodub.languages import back_asr_model_for
+
+    _model, lang = back_asr_model_for(language)
     with _WHISPER_LOCK:
-        _load_whisper_model_locked()
+        _load_whisper_model_locked(language)
         model = _WHISPER_MODEL
-        segments, _info = model.transcribe(str(wav_path), language="en", vad_filter=False)
+        segments, _info = model.transcribe(str(wav_path), language=lang, vad_filter=False)
         parts = [str(getattr(seg, "text", "") or "").strip() for seg in segments]
         return " ".join(part for part in parts if part).strip()
 
@@ -336,10 +374,11 @@ def intelligibility_model_loaded() -> bool:
 
 
 def unload_intelligibility_model() -> None:
-    global _WHISPER_MODEL
+    global _WHISPER_MODEL, _WHISPER_MODEL_KEY
     with _WHISPER_LOCK:
         model = _WHISPER_MODEL
         _WHISPER_MODEL = None
+        _WHISPER_MODEL_KEY = ""
     if model is None:
         return
     try:

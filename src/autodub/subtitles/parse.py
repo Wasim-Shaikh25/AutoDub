@@ -53,7 +53,16 @@ def parse_subtitle_file(path: Path | str) -> list[SubtitleCue]:
         text = clean_cue_text(cue.text)
         if not text:
             continue
-        cleaned.append(SubtitleCue(start=cue.start, end=cue.end, text=text, raw_text=cue.text, index=i))
+        cleaned.append(
+            SubtitleCue(
+                start=cue.start,
+                end=cue.end,
+                text=text,
+                raw_text=cue.text,
+                index=i,
+                split_group=cue.split_group,
+            )
+        )
     return cleaned
 
 
@@ -82,12 +91,16 @@ def _parse_srt(raw: str) -> list[SubtitleCue]:
 
 
 _DASH_LINE = re.compile(r"^\s*(?:<[^>]+>|\{[^}]*\})*\s*[-\u2013\u2014]\s*\S")
+# Allow "-Is she" as well as "- Is she".
+_DASH_LINE_TIGHT = re.compile(r"^\s*(?:<[^>]+>|\{[^}]*\})*\s*[-\u2013\u2014]\S")
 
 
 def split_dash_dialogue(lines: list[str]) -> list[str] | None:
     """Return one string per speaker when a cue is "- A / - B" dialogue, else None."""
     cleaned = [ln.strip() for ln in lines if ln and ln.strip()]
-    if len(cleaned) < 2 or not all(_DASH_LINE.match(ln) for ln in cleaned):
+    if len(cleaned) < 2:
+        return None
+    if not all(_DASH_LINE.match(ln) or _DASH_LINE_TIGHT.match(ln) for ln in cleaned):
         return None
     return cleaned
 
@@ -98,16 +111,21 @@ def _cues_from_lines(start: float, end: float, lines: list[str]) -> list[Subtitl
     if parts is None:
         text = " ".join(lines).strip()
         return [SubtitleCue(start=start, end=end, text=text, raw_text=text)]
-    # Divide the display time by spoken length so each speaker keeps a plausible window.
+    from autodub.subtitles.multispeaker import proportional_windows
+
     weights = [max(1, len(re.sub(r"\s+", "", clean_cue_text(p)) or p)) for p in parts]
-    total = float(sum(weights))
-    span = max(0.0, end - start)
+    group = f"ms_{start:.3f}_{end:.3f}"
     cues: list[SubtitleCue] = []
-    cursor = start
-    for part, weight in zip(parts, weights):
-        slot_end = cursor + span * (weight / total)
-        cues.append(SubtitleCue(start=cursor, end=slot_end, text=part, raw_text=part))
-        cursor = slot_end
+    for part, (slot_start, slot_end) in zip(parts, proportional_windows(start, end, weights)):
+        cues.append(
+            SubtitleCue(
+                start=slot_start,
+                end=slot_end,
+                text=part,
+                raw_text=part,
+                split_group=group,
+            )
+        )
     return cues
 
 

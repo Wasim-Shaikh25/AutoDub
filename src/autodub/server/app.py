@@ -15,6 +15,7 @@ from pydantic import BaseModel, ValidationError
 from autodub.config import get_settings
 from autodub.device import describe_device, resolve_device
 from autodub.gpu import describe_profile
+from autodub.languages import supported_target_languages
 from autodub.server.jobs import get_store, public_job_dict, resolve_job_llm_credentials, settings_from_job_config
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -108,6 +109,7 @@ def health() -> dict[str, Any]:
         "gpu": describe_profile(),
         "tts_workers": settings.tts_workers,
         "auth_required": bool(_configured_token()),
+        "target_languages": [{"code": code, "name": name} for code, name in supported_target_languages()],
     }
 
 
@@ -169,7 +171,7 @@ async def create_job(
     source_lang: str = Form(default="ko"),
     target_lang: str = Form(default="en"),
     sync_mode: str = Form(default="natural"),
-    tts: str = Form(default="chatterbox"),
+    tts: str = Form(default="chatterbox-turbo"),
     translator: str = Form(default="nllb"),
     one_shot_llm: bool = Form(default=False),
     llm_verify: str = Form(default="auto"),
@@ -202,6 +204,13 @@ async def create_job(
     context_translate: bool = Form(default=True),
     frame_snap: bool = Form(default=True),
     recover_speech_gaps: bool = Form(default=True),
+    fill_uncovered_speech: bool = Form(default=True),
+    chunks: bool = Form(default=False),
+    chunk_seconds: float = Form(default=240.0),
+    chunk_workers: str = Form(default="auto"),
+    smart_chunking: bool = Form(default=True),
+    keep_models_loaded: bool = Form(default=True),
+    mux_once: bool = Form(default=True),
     length_from_original: bool = Form(default=True),
     scene_cuts: bool = Form(default=True),
     neural_gender: bool = Form(default=True),
@@ -304,6 +313,13 @@ async def create_job(
         "context_translate": bool(context_translate),
         "frame_snap": bool(frame_snap),
         "recover_speech_gaps": bool(recover_speech_gaps),
+        "fill_uncovered_speech": bool(fill_uncovered_speech),
+        "chunks": bool(chunks),
+        "chunk_seconds": float(chunk_seconds),
+        "chunk_workers": chunk_workers or "auto",
+        "smart_chunking": bool(smart_chunking),
+        "keep_models_loaded": bool(keep_models_loaded),
+        "mux_once": bool(mux_once),
         "length_from_original": bool(length_from_original),
         "scene_cut_avoid": bool(scene_cuts),
         "neural_gender": bool(neural_gender),

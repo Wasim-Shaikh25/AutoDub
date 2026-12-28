@@ -59,11 +59,30 @@
             </select>
           </label>
           <label>Target language
-            <select name="target_lang">
+            <select name="target_lang" id="target-lang">
               <option value="en" selected>English</option>
-              <option value="ko">Korean</option>
+              <option value="ar">Arabic</option>
+              <option value="zh">Chinese</option>
+              <option value="da">Danish</option>
+              <option value="nl">Dutch</option>
+              <option value="fi">Finnish</option>
+              <option value="fr">French</option>
+              <option value="de">German</option>
+              <option value="el">Greek</option>
+              <option value="he">Hebrew</option>
+              <option value="hi">Hindi</option>
+              <option value="it">Italian</option>
               <option value="ja">Japanese</option>
+              <option value="ko">Korean</option>
+              <option value="ms">Malay</option>
+              <option value="no">Norwegian</option>
+              <option value="pl">Polish</option>
+              <option value="pt">Portuguese</option>
+              <option value="ru">Russian</option>
               <option value="es">Spanish</option>
+              <option value="sw">Swahili</option>
+              <option value="sv">Swedish</option>
+              <option value="tr">Turkish</option>
             </select>
           </label>
         </div>
@@ -76,8 +95,8 @@
           </label>
           <label>TTS backend
             <select name="tts">
-              <option value="chatterbox-turbo">Chatterbox Turbo (Fastest)</option>
-              <option value="chatterbox" selected>Chatterbox (Standard)</option>
+              <option value="chatterbox-turbo" selected>Chatterbox Turbo (Fastest, English)</option>
+              <option value="chatterbox">Chatterbox Multilingual</option>
               <option value="indextts2">IndexTTS2 (clone + emotion + duration)</option>
               <option value="edge">Edge-TTS (CPU)</option>
               <option value="stub">Stub (test)</option>
@@ -197,6 +216,34 @@
         <label class="check">
           <input name="recover_speech_gaps" type="checkbox" value="true" checked />
           Recover speech gaps: re-transcribe long silences that still contain speech
+        </label>
+        <label class="check">
+          <input name="fill_uncovered_speech" type="checkbox" value="true" checked />
+          Fill uncovered speech: when subtitles are used, dub clear speech outside subtitle windows and keep murmur as a soft crowd bed
+        </label>
+        <label class="check">
+          <input name="chunks" type="checkbox" value="true" />
+          Smart chunking: split long episodes on silence (auto for episodes longer than 12 minutes)
+        </label>
+        <div class="row">
+          <label>Chunk length (seconds)
+            <input name="chunk_seconds" type="number" value="240" min="60" max="600" />
+          </label>
+          <label>Chunk workers
+            <input name="chunk_workers" value="auto" placeholder="auto or 1+" />
+          </label>
+        </div>
+        <label class="check">
+          <input name="smart_chunking" type="checkbox" value="true" checked />
+          Smart chunking: keep 3–5 minute silence-snapped chunks
+        </label>
+        <label class="check">
+          <input name="keep_models_loaded" type="checkbox" value="true" checked />
+          Keep TTS and back-ASR models loaded across chunks
+        </label>
+        <label class="check">
+          <input name="mux_once" type="checkbox" value="true" checked />
+          Mux once: concatenate dubbed chunk audio, then mux the original video a single time
         </label>
         <label class="check">
           <input name="length_from_original" type="checkbox" value="true" checked />

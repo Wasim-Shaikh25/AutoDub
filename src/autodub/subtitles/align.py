@@ -87,6 +87,8 @@ def snap_cues_to_vocals(
             else:
                 seg.text = cue.text
                 seg.translated = ""
+            seg.origin = "subtitle"
+            seg.split_group = str(getattr(cue, "split_group", "") or "")
             snapped.append(seg)
             next_idx += 1
 
@@ -102,6 +104,8 @@ def snap_cues_to_vocals(
             if discovery.is_target:
                 seg.translated = cue.text
                 seg.original_translated = cue.text
+            seg.origin = "subtitle"
+            seg.split_group = str(getattr(cue, "split_group", "") or "")
             snapped.append(seg)
             next_idx += 1
     else:
@@ -120,6 +124,8 @@ def snap_cues_to_vocals(
             else:
                 seg.text = cue.text
                 seg.translated = ""
+            seg.origin = "subtitle"
+            seg.split_group = str(getattr(cue, "split_group", "") or "")
             snapped.append(seg)
             next_idx += 1
 

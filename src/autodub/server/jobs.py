@@ -56,6 +56,14 @@ JOB_SETTING_KEYS = (
     "context_translate",
     "frame_snap",
     "recover_speech_gaps",
+    "fill_uncovered_speech",
+    "smart_chunking",
+    "chunk_seconds",
+    "chunk_workers",
+    "keep_models_loaded",
+    "mux_once",
+    "use_native_anchors",
+    "chunks",
     "length_from_original",
     "scene_cut_avoid",
     "neural_gender",
@@ -215,14 +223,36 @@ class JobStore:
             self._update(job_id, stage=stage, progress=pct, message=message, stage_name=message)
 
         try:
-            pipeline = DubPipeline(settings, progress=on_progress)
             dense = float(cfg.get("pick_dense_window") or 0.0)
-            outputs = pipeline.run(
-                Path(job.video_path),
-                Path(job.output_dir),
-                resume=bool(cfg.get("resume", True)),
-                pick_dense_window=dense if dense > 0 else None,
-            )
+            use_chunks = bool(cfg.get("chunks"))
+            if not use_chunks and dense <= 0:
+                try:
+                    from autodub.audio.ffmpeg import probe_duration
+
+                    use_chunks = float(probe_duration(Path(job.video_path))) >= float(settings.auto_chunk_after_s)
+                except Exception:
+                    use_chunks = False
+            if use_chunks and dense <= 0:
+                from autodub.chunks import run_chunked_episode
+
+                summary = run_chunked_episode(
+                    Path(job.video_path),
+                    Path(job.output_dir),
+                    settings,
+                    chunk_seconds=float(cfg.get("chunk_seconds") or settings.chunk_seconds),
+                    workers=cfg.get("chunk_workers") or settings.chunk_workers,
+                    resume=bool(cfg.get("resume", True)),
+                )
+                outputs = dict(summary.get("merged") or {})
+                outputs["chunk_summary"] = str(Path(job.output_dir) / "chunk_summary.json")
+            else:
+                pipeline = DubPipeline(settings, progress=on_progress)
+                outputs = pipeline.run(
+                    Path(job.video_path),
+                    Path(job.output_dir),
+                    resume=bool(cfg.get("resume", True)),
+                    pick_dense_window=dense if dense > 0 else None,
+                )
             self._update(
                 job_id,
                 status="completed",

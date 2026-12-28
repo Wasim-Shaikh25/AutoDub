@@ -153,7 +153,7 @@ async function startJob(event) {
   data.set("hybrid_expressive", hybridExpressive && hybridExpressive.checked ? "true" : "false");
   const preserveBg = document.querySelector('input[name="preserve_bg_vocals"]');
   data.set("preserve_bg_vocals", preserveBg && preserveBg.checked ? "true" : "false");
-  for (const name of ["context_translate", "frame_snap", "recover_speech_gaps", "length_from_original", "scene_cuts", "neural_gender", "face_gender", "age_estimation", "whisper_draft", "dialogue_anchor"]) {
+  for (const name of ["context_translate", "frame_snap", "recover_speech_gaps", "fill_uncovered_speech", "length_from_original", "scene_cuts", "neural_gender", "face_gender", "age_estimation", "whisper_draft", "dialogue_anchor", "chunks", "smart_chunking", "keep_models_loaded", "mux_once"]) {
     const box = document.querySelector(`input[name="${name}"]`);
     data.set(name, box && box.checked ? "true" : "false");
   }

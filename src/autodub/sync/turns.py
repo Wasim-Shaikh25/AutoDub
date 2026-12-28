@@ -70,6 +70,9 @@ class SpeakerTurn:
             seg.rms = first.rms
             seg.rms_db = first.rms_db
             seg.snr_db = first.snr_db
+            seg.origin = first.origin
+            seg.split_group = first.split_group
+            seg.age_group = first.age_group
             words: list[dict] = []
             for cue in self.cues:
                 words.extend(list(cue.words or []))
@@ -119,6 +122,11 @@ def is_continuation_cue(
     # Different speaker IDs never share a turn, even when diarization shattered
     # a sentence. Cross-speaker merges (v8 seg_0009) mixed two voices into one TTS job.
     if not same_speaker:
+        return False
+    prev_group = str(getattr(previous, "split_group", "") or "")
+    curr_group = str(getattr(current, "split_group", "") or "")
+    if prev_group and prev_group == curr_group:
+        # Dash-dialogue siblings are two people in one subtitle block.
         return False
     # Long dramatic silences stay split even for the same speaker.
     if gap > DRAMATIC_SILENCE_S:

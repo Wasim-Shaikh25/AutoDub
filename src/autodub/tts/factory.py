@@ -6,6 +6,7 @@ from autodub.config import Settings
 from autodub.device import resolve_device
 from autodub.tts.base import TTSBackend
 from autodub.tts.edge import EdgeTTSBackend
+from autodub.tts.routing import resolve_tts_backend
 from autodub.tts.stub import StubTTS
 
 logger = logging.getLogger(__name__)
@@ -14,9 +15,10 @@ logger = logging.getLogger(__name__)
 def build_tts(settings: Settings) -> TTSBackend:
     if settings.backend == "stub" or settings.tts == "stub":
         return StubTTS(sample_rate=settings.sample_rate)
-    if settings.tts == "edge":
+    routed = resolve_tts_backend(settings.tts, settings.target_lang)
+    if routed == "edge":
         return EdgeTTSBackend(voice=settings.edge_voice, sample_rate=settings.sample_rate)
-    if settings.tts == "indextts2":
+    if routed == "indextts2":
         from autodub.tts.indextts2 import IndexTTS2Backend
 
         model_dir = settings.indextts_model_dir
@@ -29,7 +31,7 @@ def build_tts(settings: Settings) -> TTSBackend:
             sample_rate=settings.sample_rate,
             use_fp16=settings.indextts_fp16,
         )
-    if settings.tts == "chatterbox-turbo":
+    if routed == "chatterbox-turbo":
         try:
             from autodub.tts.chatterbox_turbo import ChatterboxTurboTTSBackend
 

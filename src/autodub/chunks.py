@@ -8,6 +8,7 @@ import logging
 import math
 import shutil
 import subprocess
+import time
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
 
@@ -17,6 +18,8 @@ from autodub.audio.ffmpeg import encode_audio, extract_audio, probe_av_timing, p
 from autodub.audio.io import load_wav, load_wav_slice, save_wav, to_mono
 from autodub.audio.loudness import resolve_target_lufs
 from autodub.config import Settings
+from autodub.device import resolve_device
+from autodub.gpu import plan_chunk_workers
 from autodub.pipeline import DubPipeline
 from autodub.proc import set_long_timeout
 from autodub.stages.extract import run_extract
@@ -37,6 +40,9 @@ def plan_chunks(
     """Split a timeline into chunks whose boundaries sit in non-speech gaps."""
     duration = max(0.2, float(duration))
     target = max(15.0, float(chunk_seconds))
+    # Smart chunking prefers a 3–5 minute window around the requested length.
+    if 180.0 <= target <= 300.0 or target >= 180.0:
+        target = min(300.0, max(180.0, target)) if target <= 360.0 else target
     if duration <= target * 1.15:
         return [{"index": 0, "start": 0.0, "end": duration, "count": 1}]
 
@@ -45,8 +51,14 @@ def plan_chunks(
     cursor = target
     while cursor < duration - target * 0.4:
         snap = _nearest_gap_mid(cursor, gaps, search=min(45.0, target * 0.25))
-        if snap <= cuts[-1] + 8.0:
-            snap = cursor
+        if snap <= cuts[-1] + 8.0 or not _cut_in_gap(snap, gaps):
+            snap = _nearest_gap_mid(cursor, gaps, search=min(90.0, target * 0.45))
+        if snap <= cuts[-1] + 8.0 or not _cut_in_gap(snap, gaps):
+            # Never cut through an active utterance: wait for the next silence.
+            later = [((a + b) / 2.0) for a, b in gaps if a >= cuts[-1] + 8.0 and _cut_in_gap((a + b) / 2.0, gaps)]
+            snap = later[0] if later else duration
+        if snap >= duration - 1e-3:
+            break
         cuts.append(snap)
         cursor = snap + target
     cuts.append(duration)
@@ -496,6 +508,9 @@ def run_chunk(
         # One target for the whole episode instead of each chunk matching its own five minutes.
         chunk_settings.loudness_mode = "fixed"
         chunk_settings.loudness_lufs = shared_target
+    if bool(getattr(settings, "mux_once", True)):
+        # Mix this window only; the episode video is muxed once after the audio concat.
+        chunk_settings.audio_only = True
     pipeline = DubPipeline(chunk_settings)
     seeder = None
     if reuse_prepared is not None:
@@ -538,22 +553,31 @@ def run_chunked_episode(
     output_dir: Path,
     settings: Settings,
     *,
-    chunk_seconds: float = 300.0,
-    workers: int = 1,
+    chunk_seconds: float = 240.0,
+    workers: int | str = "auto",
     resume: bool = True,
     chunk_spec: str | None = None,
     reuse_prepare: bool = True,
 ) -> dict:
     """Prepare a shared voice bank, dub chunks, then merge unless a single chunk was requested."""
+    t0 = time.time()
     video = Path(video).resolve()
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
+    from autodub.model_pool import release_all, set_keep_models
+
+    keep = bool(getattr(settings, "keep_models_loaded", True))
+    if keep:
+        set_keep_models(True)
     prep_dir = output_dir / "_prepare"
     bank = output_dir / "voice_bank"
     prepared = prepare_shared_voice_bank(video, prep_dir, settings, voice_bank_dir=bank, translate=reuse_prepare)
     duration = float(prepared["duration"])
     spans = _speech_spans_from_prepare(prep_dir)
-    chunks = plan_chunks(duration, chunk_seconds=chunk_seconds, speech_spans=spans)
+    target_seconds = float(chunk_seconds or settings.chunk_seconds or 240.0)
+    if bool(getattr(settings, "smart_chunking", True)):
+        target_seconds = min(300.0, max(180.0, target_seconds)) if target_seconds <= 360.0 else target_seconds
+    chunks = plan_chunks(duration, chunk_seconds=target_seconds, speech_spans=spans)
     chunks = snap_cuts_to_keyframes(
         video, chunks, format_start=float(prepared.get("format_start") or 0.0), speech_spans=spans
     )
@@ -568,9 +592,32 @@ def run_chunked_episode(
         if not selected:
             raise ValueError(f"chunk index {index} is outside 0..{len(chunks) - 1}")
 
+    requested = workers if workers not in {None, ""} else getattr(settings, "chunk_workers", "auto")
+    plan = plan_chunk_workers(
+        device=resolve_device(settings.device),
+        backend="stub" if settings.backend == "stub" else settings.tts,
+        requested=requested,
+        pending=len(selected),
+        include_llm=bool(settings.one_shot_llm or settings.translator == "llm"),
+    )
+    worker_count = int(plan.clamped)
+    settings = settings.model_copy(update={"chunk_workers": str(worker_count)})
+    logger.info(
+        "Chunk worker plan: workers=%s sequential=%s reason=%s vram_workers=%s ram_workers=%s",
+        worker_count,
+        plan.sequential,
+        plan.reason,
+        plan.vram_workers,
+        plan.ram_workers,
+    )
+
     results = []
-    if workers > 1 and len(selected) > 1 and settings.backend == "stub":
-        with ProcessPoolExecutor(max_workers=workers) as pool:
+    # GPU chunks stay in-process so Demucs/Whisper/TTS/back-ASR remain loaded.
+    # Stage 5 still fans lines across RAM/VRAM-sized TTS workers on cuda:0.
+    # Stub/CPU can still run chunk processes in parallel.
+    allow_chunk_procs = settings.backend == "stub" or resolve_device(settings.device) == "cpu"
+    if worker_count > 1 and len(selected) > 1 and allow_chunk_procs:
+        with ProcessPoolExecutor(max_workers=worker_count) as pool:
             futs = [
                 pool.submit(
                     _chunk_worker,
@@ -604,15 +651,85 @@ def run_chunked_episode(
                 )
             )
 
-    summary = {"prepared": prepared, "chunks": results, "planned": chunks}
-    if chunk_spec:
-        summary["partial"] = True
+    elapsed = round(time.time() - t0, 2)
+    summary = {
+        "prepared": prepared,
+        "chunks": results,
+        "planned": chunks,
+        "worker_plan": plan.to_dict(),
+        "elapsed_s": elapsed,
+        "chunk_seconds": target_seconds,
+    }
+    logger.info("Chunked episode finished in %.1fs (%s chunks, %s workers)", elapsed, len(chunks), worker_count)
+    try:
+        if chunk_spec:
+            summary["partial"] = True
+            (output_dir / "chunk_summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+            return summary
+        mux_once = bool(getattr(settings, "mux_once", True))
+        merged = merge_chunks(
+            output_dir,
+            video.stem,
+            duration=duration,
+            audio_only=True if mux_once else bool(settings.audio_only),
+        )
+        if mux_once and not settings.audio_only:
+            merged = _mux_episode_once(video, output_dir, video.stem, merged)
+        summary["merged"] = merged
+        summary["elapsed_s"] = round(time.time() - t0, 2)
+        summary["stage_times"] = _collect_chunk_stage_times(results)
+        logger.info(
+            "Episode wall clock %.1fs (target < 1800s for a 60-64 min episode) | %s",
+            summary["elapsed_s"],
+            summary["stage_times"],
+        )
         (output_dir / "chunk_summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+        (output_dir / f"{video.stem}.timing.json").write_text(
+            json.dumps(
+                {
+                    "elapsed_s": summary["elapsed_s"],
+                    "chunk_seconds": target_seconds,
+                    "workers": worker_count,
+                    "stages": summary["stage_times"],
+                    "target_s": 1800,
+                },
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
         return summary
-    merged = merge_chunks(output_dir, video.stem, duration=duration, audio_only=bool(settings.audio_only))
-    summary["merged"] = merged
-    (output_dir / "chunk_summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
-    return summary
+    finally:
+        if keep:
+            release_all()
+
+
+def _collect_chunk_stage_times(results: list[dict]) -> dict[str, float]:
+    totals: dict[str, float] = {}
+    for meta in results:
+        raw = (meta.get("outputs") or {}).get("stage_times")
+        if not raw:
+            continue
+        try:
+            parsed = json.loads(raw) if isinstance(raw, str) else dict(raw)
+        except (TypeError, ValueError):
+            continue
+        for name, secs in parsed.items():
+            totals[name] = round(totals.get(name, 0.0) + float(secs), 2)
+    return totals
+
+
+def _mux_episode_once(video: Path, output_dir: Path, stem: str, merged: dict[str, str]) -> dict[str, str]:
+    from autodub.audio.ffmpeg import mux_video
+
+    wav = Path(merged.get("mixed_wav") or merged.get("dubbed_audio") or "")
+    if not wav.is_file():
+        return merged
+    dubbed = Path(output_dir) / f"{stem}.dubbed{Path(video).suffix or '.mp4'}"
+    mux_video(video, wav, dubbed)
+    merged = dict(merged)
+    merged["video"] = str(dubbed)
+    logger.info("Muxed the original picture once with the concatenated dubbed audio -> %s", dubbed.name)
+    return merged
 
 
 def merge_chunks(
@@ -779,7 +896,11 @@ def _speech_spans_from_prepare(prep_dir: Path) -> list[tuple[float, float]]:
         segments = load_segments(prep_dir)
     except Exception:
         return []
-    return [(s.start, s.end) for s in segments if s.is_dubbed]
+    spans = [(s.start, s.end) for s in segments if s.is_dubbed]
+    # Keep ambient uncovered speech out of cut points too, so a chunk never
+    # starts or ends inside a spoken region.
+    spans.extend((s.start, s.end) for s in segments if getattr(s, "origin", "") == "uncovered")
+    return spans
 
 
 def _silence_gaps(
@@ -800,6 +921,10 @@ def _silence_gaps(
     if duration - cursor >= min_silence_s:
         gaps.append((cursor, duration))
     return gaps
+
+
+def _cut_in_gap(cut: float, gaps: list[tuple[float, float]], *, margin: float = 0.05) -> bool:
+    return any(a + margin <= cut <= b - margin for a, b in gaps)
 
 
 def _nearest_gap_mid(target: float, gaps: list[tuple[float, float]], *, search: float) -> float:

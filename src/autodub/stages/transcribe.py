@@ -15,6 +15,7 @@ from autodub.asr.cuda_runtime import (
 )
 from autodub.asr.gap_recovery import recover_speech_gaps
 from autodub.asr.hallucination import filter_hallucinated_segments, is_hallucinated_segment
+from autodub.asr.uncovered import apply_uncovered_loudness, fill_uncovered_speech
 from autodub.audio.align import align_segments_to_vocals, save_alignment_meta, speech_windows_for_bleed
 from autodub.audio.diarize import assign_speakers
 from autodub.audio.speaker_evidence import build_optional_voters, temporary_voters
@@ -154,6 +155,13 @@ def run_transcribe(
                 vocals_mono=vocals_mono,
                 sample_rate=vocals_sr,
             )
+            from autodub.subtitles.multispeaker import refine_multispeaker_segments
+
+            segments = refine_multispeaker_segments(
+                segments,
+                mono=vocals_mono,
+                sr=vocals_sr,
+            )
             segments = classify_vocal_layers(
                 segments,
                 vocals,
@@ -164,6 +172,10 @@ def run_transcribe(
             )
             # Target-language cues already carry the human translation.
             # Unmatched ASR lines keep translated="" so Stage 4 actually translates them.
+            if discovery.usable:
+                for seg in segments:
+                    if seg.is_dubbed:
+                        seg.origin = "subtitle"
             if discovery.is_target:
                 for seg in segments:
                     if not seg.is_dubbed:
@@ -180,6 +192,43 @@ def run_transcribe(
             discovery_meta["subtitle_offset_s"] = (crosscheck_report.get("offset") or {}).get("offset", 0.0)
             discovery_meta["cue_count"] = len(discovery.cues)
             discovery_meta["subtitle_first"] = subtitle_first
+            fill_enabled = bool(getattr(settings, "fill_uncovered_speech", True))
+            if fill_enabled:
+                gap_asr = None if settings.backend == "stub" else _GapAsr(settings, source_lang)
+                try:
+                    transcribe_slice = _stub_gap_slice if gap_asr is None else gap_asr.transcribe
+                    before_fill = len(segments)
+                    segments = fill_uncovered_speech(
+                        segments,
+                        vocals,
+                        transcribe_slice=transcribe_slice,
+                        pad_s=float(getattr(settings, "uncovered_pad_s", 0.25) or 0.25),
+                        work_dir=stage_dir,
+                    )
+                    if len(segments) != before_fill:
+                        logger.info(
+                            "Uncovered-speech fill: %s -> %s segments",
+                            before_fill,
+                            len(segments),
+                        )
+                        segments = classify_vocal_layers(
+                            segments,
+                            vocals,
+                            fg_snr_db=settings.fg_snr_db,
+                            bg_speech_snr_db=settings.bg_speech_snr_db,
+                            asr_min_logprob=settings.asr_min_logprob,
+                            asr_max_no_speech=settings.asr_max_no_speech,
+                        )
+                        segments = apply_uncovered_loudness(segments)
+                    discovery_meta["uncovered_fill"] = True
+                    discovery_meta["uncovered_segments"] = sum(
+                        1 for s in segments if getattr(s, "origin", "") == "uncovered"
+                    )
+                finally:
+                    if gap_asr is not None:
+                        gap_asr.close()
+            else:
+                discovery_meta["uncovered_fill"] = False
             discovery_meta["language_check"] = dict(discovery.language_check or {})
             logger.info(
                 "Using %s subtitles (%s cues) from %s; language check: %s",
@@ -273,6 +322,14 @@ def run_transcribe(
         len(unique_after),
         len(unique_before) or 1,
     )
+    try:
+        from autodub.audio.io import load_wav, to_mono
+        from autodub.subtitles.multispeaker import assign_multispeaker_voices
+
+        vocals_audio, vocals_sr = load_wav(vocals)
+        segments = assign_multispeaker_voices(segments, mono=to_mono(vocals_audio), sr=vocals_sr)
+    except Exception as exc:  # noqa: BLE001
+        logger.info("Multi-speaker voice assignment skipped (%s)", exc)
 
     save_segments(work_dir, segments)
     _write_srt(segments, stage_dir / "original.srt", field="text")

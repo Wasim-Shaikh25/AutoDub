@@ -34,6 +34,7 @@ class SubtitleCue:
     text: str
     raw_text: str = ""
     index: int = 0
+    split_group: str = ""
 
     @property
     def duration(self) -> float:

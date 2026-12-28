@@ -208,13 +208,10 @@ def _is_empty_reduction_error(exc: BaseException) -> bool:
 
 
 def _chatterbox_lang(language: str) -> str:
-    mapping = {
-        "en": "en",
-        "ko": "ko",
-        "ja": "ja",
-        "zh": "zh",
-        "es": "es",
-        "fr": "fr",
-        "de": "de",
-    }
-    return mapping.get((language or "en").lower(), "en")
+    from autodub.languages import chatterbox_language_id, is_supported_target_language, normalize_lang
+
+    code = normalize_lang(language, default="en")
+    if is_supported_target_language(code):
+        return chatterbox_language_id(code)
+    logger.warning("Unsupported Chatterbox language %r; using English language_id", language)
+    return "en"

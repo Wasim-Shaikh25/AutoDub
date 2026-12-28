@@ -545,7 +545,7 @@ def plan_tts_workers(
     *,
     backend: str = "chatterbox",
     device: str = "cuda",
-    chunk_workers: int = 1,
+    chunk_workers: int | str = 1,
     cpu_count: int | None = None,
     pending: int | None = None,
     ram_limit_gb: float | None = None,
@@ -637,7 +637,7 @@ def auto_tts_workers(
     *,
     backend: str = "chatterbox",
     device: str = "cuda",
-    chunk_workers: int = 1,
+    chunk_workers: int | str = 1,
     cpu_count: int | None = None,
     pending: int | None = None,
     ram_limit_gb: float | None = None,
@@ -655,11 +655,124 @@ def auto_tts_workers(
     ).clamped
 
 
-def _share_with_chunks(workers: int, chunk_workers: int) -> int:
-    chunks = max(1, int(chunk_workers or 1))
+def _share_with_chunks(workers: int, chunk_workers: int | str) -> int:
+    try:
+        chunks = int(chunk_workers)
+    except (TypeError, ValueError):
+        chunks = 1
+    chunks = max(1, chunks)
     if chunks <= 1:
         return max(1, workers)
     return max(1, workers // chunks)
+
+
+# Per-chunk process footprints used to decide how many chunks can share one GPU.
+CHUNK_VRAM_PER_WORKER_GB = 10.0
+CHUNK_VRAM_RESERVE_GB = 3.0
+CHUNK_RAM_PER_WORKER_GB = 10.0
+CHUNK_RAM_RESERVE_GB = 8.0
+CHUNK_MAX_WORKERS = 4
+DEMUCS_VRAM_GB = 4.0
+WHISPER_VRAM_GB = 3.5
+LLM_VRAM_GB = LOCAL_LLM_FOOTPRINT_GIB
+
+
+@dataclass
+class ChunkWorkerPlan:
+    computed: int
+    clamped: int
+    sequential: bool
+    vram_workers: int = 1
+    ram_workers: int = 1
+    reason: str = ""
+    gpu: dict = field(default_factory=dict)
+    ram_available_gb: float | None = None
+
+    def to_dict(self) -> dict:
+        return {
+            "computed": self.computed,
+            "clamped": self.clamped,
+            "sequential": self.sequential,
+            "vram_workers": self.vram_workers,
+            "ram_workers": self.ram_workers,
+            "reason": self.reason,
+            "gpu": dict(self.gpu),
+            "ram_available_gb": self.ram_available_gb,
+        }
+
+
+def plan_chunk_workers(
+    gpus: Sequence[GpuInfo] | None = None,
+    *,
+    device: str = "cuda",
+    backend: str = "chatterbox",
+    requested: object = "auto",
+    pending: int | None = None,
+    cpu_count: int | None = None,
+    ram_available_gb: float | None = None,
+    include_llm: bool = False,
+    single_gpu: bool = True,
+) -> ChunkWorkerPlan:
+    """Safe chunk concurrency from live RAM and the single active GPU's VRAM."""
+    _ = single_gpu  # AutoDub never splits a job across multiple GPUs.
+    requested_text = str(requested if requested is not None else "auto").strip().lower()
+    if ram_available_gb is None:
+        ram_available_gb = _bytes_to_gb(effective_available_ram_bytes())
+    gpu = primary_gpu(gpus)
+    ram_workers = 1
+    if ram_available_gb is not None:
+        usable = max(0.0, float(ram_available_gb) - CHUNK_RAM_RESERVE_GB)
+        ram_workers = max(1, int(usable // CHUNK_RAM_PER_WORKER_GB) or 1)
+    ram_workers = min(CHUNK_MAX_WORKERS, ram_workers)
+
+    vram_workers = 1
+    reason = "sequential: not enough free memory for a second chunk process"
+    if (device or "cpu").lower() == "cpu" or backend in {"stub", "edge"}:
+        vram_workers = ram_workers
+        reason = "cpu/stub: RAM-sized chunk workers"
+    elif gpu is None:
+        vram_workers = 1
+        reason = "no CUDA device; one chunk at a time"
+    else:
+        budget = gpu.budget_gb()
+        peak = CHUNK_VRAM_PER_WORKER_GB
+        if include_llm:
+            peak += LLM_VRAM_GB
+        usable = max(0.0, budget - CHUNK_VRAM_RESERVE_GB)
+        fitted = int(usable // peak) if peak > 0 else 1
+        vram_workers = max(1, fitted)
+        vram_workers = min(CHUNK_MAX_WORKERS, vram_workers)
+        if vram_workers <= 1:
+            reason = (
+                f"sequential: {budget:.1f} GiB VRAM cannot hold two "
+                f"{peak:.1f} GiB chunk footprints"
+            )
+        else:
+            reason = f"parallel: {vram_workers} chunk processes fit in {budget:.1f} GiB VRAM"
+
+    computed = max(1, min(vram_workers, ram_workers))
+    if requested_text not in {"", "auto"}:
+        try:
+            computed = max(1, int(requested_text))
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"chunk workers must be 'auto' or an integer >= 1, got {requested!r}") from exc
+        computed = min(computed, max(vram_workers, 1) if (device or "").lower() == "cuda" and backend not in {"stub", "edge"} else computed)
+        # Honour an explicit request, but never exceed the live RAM/VRAM plan on GPU.
+        computed = min(computed, max(1, min(vram_workers, ram_workers)))
+        reason = f"requested {requested_text}; clamped to {computed} by RAM/VRAM"
+    clamped = clamp_worker_count(computed, cpu_count=cpu_count, pending=pending, max_workers=CHUNK_MAX_WORKERS)
+    if pending is not None:
+        clamped = min(clamped, max(1, int(pending)))
+    return ChunkWorkerPlan(
+        computed=computed,
+        clamped=max(1, clamped),
+        sequential=clamped <= 1,
+        vram_workers=vram_workers,
+        ram_workers=ram_workers,
+        reason=reason,
+        gpu=gpu.to_dict() if gpu is not None else {},
+        ram_available_gb=ram_available_gb,
+    )
 
 
 def parse_worker_setting(value: object) -> str:

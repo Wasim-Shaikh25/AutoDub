@@ -43,6 +43,17 @@ def run_assemble(
     bgm = work_dir / "stage1" / "bgm.wav"
     vocals = work_dir / "stage1" / "vocals.wav"
     duration = probe_duration(video)
+    audio_stem = work_dir / "stage1" / "audio.wav"
+    if audio_stem.exists():
+        try:
+            from autodub.audio.io import duration_seconds, load_wav
+
+            stem_audio, stem_sr = load_wav(audio_stem)
+            stem_dur = float(duration_seconds(stem_audio, stem_sr))
+            if stem_dur > 0.05:
+                duration = stem_dur
+        except Exception:
+            pass
     logger.info("Stage 6 assemble start for %s (%.2fs)", video.name, duration)
     mixed = stage_dir / "mixed.wav"
     speech_windows = load_bleed_windows(work_dir)

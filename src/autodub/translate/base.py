@@ -250,6 +250,11 @@ def target_word_budget(duration_s: float, words_per_second: float = 2.5) -> int:
     return max(1, int(round(max(0.3, duration_s) * words_per_second)))
 
 
+def spoken_budget_seconds(duration_s: float, pause_s: float = 0.0) -> float:
+    """Voiced seconds inside a line after removing preserved breath pauses."""
+    return max(0.3, float(duration_s) - max(0.0, float(pause_s)))
+
+
 def target_char_budget(duration_s: float, words_per_second: float = UPFRONT_WORDS_PER_SECOND) -> int:
     words = target_word_budget(duration_s, clamp_upfront_rate(words_per_second))
     return max(4, int(round(words * _CHARS_PER_WORD)))

@@ -35,7 +35,7 @@ class Settings(BaseSettings):
     source_lang: str = "ko"
     target_lang: str = "en"
     sync_mode: SyncMode = "natural"
-    tts: TTSBackendName = "chatterbox"
+    tts: TTSBackendName = "chatterbox-turbo"
     translator: TranslatorName = "nllb"
     one_shot_llm: bool = False
     # None / "auto" = verify automatically when target-language subtitles are missing.
@@ -86,6 +86,8 @@ class Settings(BaseSettings):
     frame_snap: bool = True
     pause_split_s: float = 0.45
     recover_speech_gaps: bool = True
+    fill_uncovered_speech: bool = True
+    uncovered_pad_s: float = 0.25
     vad_pad_s: float = 0.35
     vad_search_s: float = 0.70
     internal_pause_s: float = 0.25
@@ -102,8 +104,13 @@ class Settings(BaseSettings):
     subtitle_first: bool = True
     cinema_blend: bool = True
     cinema_fade_ms: int = 40
-    chunk_seconds: float = 300.0
-    chunk_workers: int = 1
+    chunk_seconds: float = 240.0
+    chunk_workers: str = "auto"
+    smart_chunking: bool = True
+    use_native_anchors: bool = True
+    keep_models_loaded: bool = True
+    mux_once: bool = True
+    auto_chunk_after_s: float = 720.0
     vocal_fade_ms: int = 80
 
     duck_db: float = 4.5
@@ -111,7 +118,7 @@ class Settings(BaseSettings):
     dialogue_anchor: bool = True
     dialogue_anchor_db: float = -20.0
     dialogue_anchor_max_lift_db: float = 6.0
-    fg_intelligibility_floor_db: float = -22.0
+    fg_intelligibility_floor_db: float = -17.0
     bg_intelligibility_floor_db: float = -30.0
     fg_smr_db: float = 10.5
     bg_smr_db: float = 4.0
@@ -192,6 +199,31 @@ class Settings(BaseSettings):
 
         return parse_worker_setting(value)
 
+    @field_validator("chunk_workers", mode="before")
+    @classmethod
+    def _coerce_chunk_workers(cls, value: object) -> str:
+        from autodub.gpu import parse_worker_setting
+
+        if value is None or value == "":
+            return "auto"
+        if isinstance(value, int):
+            return parse_worker_setting(value)
+        return parse_worker_setting(value)
+
+    @field_validator("source_lang", mode="before")
+    @classmethod
+    def _coerce_source_lang(cls, value: object) -> str:
+        from autodub.languages import normalize_lang
+
+        return normalize_lang(str(value or "ko"), default="ko")
+
+    @field_validator("target_lang", mode="before")
+    @classmethod
+    def _coerce_target_lang(cls, value: object) -> str:
+        from autodub.languages import normalize_lang
+
+        return normalize_lang(str(value or "en"), default="en")
+
     @model_validator(mode="after")
     def _openai_env_fallbacks(self) -> "Settings":
         import os
@@ -211,6 +243,15 @@ class Settings(BaseSettings):
             self.llm_model = os.environ.get("AUTODUB_LLM_MODEL", "") or "Qwen/Qwen2.5-7B-Instruct"
         if self.one_shot_llm and self.translator == "nllb":
             self.translator = "llm"
+        from autodub.languages import is_supported_target_language
+        from autodub.tts.routing import resolve_tts_backend
+
+        if self.backend != "stub" and self.tts not in {"stub", "edge", "indextts2"}:
+            if not is_supported_target_language(self.target_lang):
+                raise ValueError(
+                    f"Unsupported target language {self.target_lang!r} for Chatterbox Multilingual"
+                )
+            self.tts = resolve_tts_backend(self.tts, self.target_lang)
         return self
 
     @property
@@ -292,6 +333,8 @@ def apply_settings_overrides(settings: Settings, overrides: dict[str, object]) -
         cleaned["verify_tts_intelligibility"] = Settings._coerce_verify_tts(cleaned["verify_tts_intelligibility"])
     if "tts_workers" in cleaned:
         cleaned["tts_workers"] = Settings._coerce_workers(cleaned["tts_workers"])
+    if "chunk_workers" in cleaned:
+        cleaned["chunk_workers"] = Settings._coerce_chunk_workers(cleaned["chunk_workers"])
     payload = settings.model_dump()
     payload.update(cleaned)
     validated = Settings.model_validate(payload)

@@ -132,7 +132,10 @@ def _asr_intelligible(
     if seg.avg_logprob and seg.avg_logprob < asr_min_logprob:
         return False
     words = [w for w in text.split() if w.strip(".,!?")]
-    return len(words) >= 1
+    if words:
+        return True
+    # CJK and other unspaced scripts still count as intelligible text.
+    return len(text) >= 2
 
 
 def _noise_floor(mono: np.ndarray, sr: int) -> float:
