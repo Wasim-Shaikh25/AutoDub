@@ -89,9 +89,17 @@ class ChatterboxTurboTTSBackend(TTSBackend):
         self._line_fallback: ChatterboxTTSBackend | None = None
         self._using_fallback = False
 
+    def _release_line_fallback(self) -> None:
+        fallback = self._line_fallback
+        self._line_fallback = None
+        if fallback is not None:
+            fallback.unload()
+
     def _load(self) -> None:
         if self._model is not None or self._fallback is not None:
             return
+        # A previous failed line may have left standard Chatterbox resident.
+        self._release_line_fallback()
         logger.info("Loading Chatterbox-Turbo on %s", self.device)
         try:
             from chatterbox.tts_turbo import ChatterboxTurboTTS

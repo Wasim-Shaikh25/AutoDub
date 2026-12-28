@@ -112,6 +112,7 @@ class HybridExpressiveTTSBackend(TTSBackend):
     ) -> Path:
         expressive = force_expressive or is_high_emotion(emotion, emotion_intensity)
         if not expressive:
+            self._release_expressive()
             return self.turbo.synthesize(
                 text,
                 output_wav,
@@ -153,6 +154,16 @@ class HybridExpressiveTTSBackend(TTSBackend):
             target_duration=target_duration,
             temperature=temperature,
         )
+
+    def _release_expressive(self) -> None:
+        expressive = self._expressive
+        self._expressive = None
+        self._expressive_name = ""
+        if expressive is not None:
+            try:
+                expressive.unload()
+            except Exception:
+                pass
 
     def unload(self) -> None:
         expressive = self._expressive

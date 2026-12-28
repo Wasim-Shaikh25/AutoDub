@@ -23,8 +23,8 @@ from autodub.vram import (
 
 logger = logging.getLogger(__name__)
 
-# Chatterbox workers can hold Turbo plus a standard fallback. Budget 6.5 GiB
-# per worker so a 24 GB card does not spawn an OOM cascade.
+# Chatterbox workers swap models instead of holding Turbo and a fallback together.
+# Budget 6.5 GiB per worker so a 24 GB card does not spawn an OOM cascade.
 TTS_VRAM_PER_WORKER_GB = 6.5
 TTS_HEADROOM_GB = 3.5
 TTS_MAX_WORKERS = 16

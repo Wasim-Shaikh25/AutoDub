@@ -404,7 +404,7 @@ def assign_speakers(
     lock_speaker_genders(dubbed, acoustics, mono, sr)
     locked = _confident_f0_locks(dubbed)
     _fuse_genders(dubbed, mono, sr, evidence_out, estimate_age=estimate_age)
-    preserve_f0_gender_locks(dubbed, locked)
+    preserve_f0_gender_locks(dubbed, locked, evidence=evidence_out)
     _relabel_stable(dubbed)
     return segments
 
@@ -602,7 +602,8 @@ def _confident_f0_locks(dubbed: list[DialogueSegment]) -> dict[str, str]:
         if not f0s:
             continue
         median = float(np.median(f0s))
-        if any((s.gender or "") == "child" for s in segs):
+        child_lines = sum(1 for s in segs if (s.gender or "") == "child")
+        if child_lines and child_lines >= max(1, (len(segs) + 1) // 2):
             locks[speaker] = "child"
         elif median >= 185.0:
             locks[speaker] = "female"
@@ -611,11 +612,37 @@ def _confident_f0_locks(dubbed: list[DialogueSegment]) -> dict[str, str]:
     return locks
 
 
-def preserve_f0_gender_locks(segments: list[DialogueSegment], locks: dict[str, str] | None = None) -> None:
-    """Keep a confident Stage 2 F0 gender lock instead of a later male/female flip."""
+def preserve_f0_gender_locks(
+    segments: list[DialogueSegment],
+    locks: dict[str, str] | None = None,
+    evidence: dict | None = None,
+) -> None:
+    """Restore an F0 lock only when fusion is unsure or already agrees with it."""
     chosen = locks if locks is not None else _confident_f0_locks([s for s in segments if s.is_dubbed])
+    applied: dict[str, str] = {}
+    for speaker, gender in chosen.items():
+        info = (evidence or {}).get(speaker) or {}
+        fused = str(info.get("gender") or "").strip().lower()
+        confidence = float(info.get("confidence") or 0.0)
+        if fused and fused != gender and confidence >= 0.8 and not info.get("review"):
+            logger.info(
+                "Keeping fused gender %s for %s; F0 lock %s was not applied (confidence %.2f)",
+                fused,
+                speaker,
+                gender,
+                confidence,
+            )
+            continue
+        if fused and fused != gender:
+            logger.info("F0 lock overrode low-confidence fusion for %s: %s -> %s", speaker, fused, gender)
+            if evidence is not None:
+                updated = dict(info)
+                updated["gender"] = gender
+                updated["f0_lock"] = gender
+                evidence[speaker] = updated
+        applied[speaker] = gender
     for seg in segments:
-        gender = chosen.get(seg.speaker or "")
+        gender = applied.get(seg.speaker or "")
         if not gender or not seg.is_dubbed:
             continue
         if (seg.gender or "") == "child" and gender == "female":

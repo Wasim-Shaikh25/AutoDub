@@ -50,7 +50,13 @@ def run_speaker_refs(
     segments = load_segments(work_dir)
     from autodub.audio.diarize import preserve_f0_gender_locks
 
-    preserve_f0_gender_locks(segments)
+    evidence_path = work_dir / "stage2" / EVIDENCE_FILENAME
+    evidence = {}
+    if evidence_path.exists():
+        evidence = json.loads(evidence_path.read_text(encoding="utf-8"))
+    preserve_f0_gender_locks(segments, evidence=evidence)
+    if evidence_path.exists() and evidence:
+        evidence_path.write_text(json.dumps(evidence, indent=2, ensure_ascii=False), encoding="utf-8")
     stage_dir = work_dir / "stage3"
     stage_dir.mkdir(parents=True, exist_ok=True)
     audio, sr = load_wav(vocals)

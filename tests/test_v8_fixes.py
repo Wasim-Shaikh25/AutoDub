@@ -217,6 +217,9 @@ def test_hybrid_routes_calm_to_turbo_and_anger_to_expressive(tmp_path: Path):
     calm_out = tmp_path / "calm.wav"
     angry_out = tmp_path / "angry.wav"
     hybrid.synthesize("Hello there.", calm_out, language="en", emotion="neutral", emotion_intensity=0.32)
+    assert hybrid._expressive is None
+    hybrid._expressive = expr
+    hybrid._expressive_name = "chatterbox"
     hybrid.synthesize("Get out!", angry_out, language="en", emotion="angry", emotion_intensity=0.88)
     assert turbo.calls and turbo.calls[0][0] == "turbo"
     assert expr.calls and expr.calls[0][0] == "expr"

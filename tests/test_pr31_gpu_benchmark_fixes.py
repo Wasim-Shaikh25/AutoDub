@@ -102,6 +102,7 @@ def test_chunk_seed_drops_segments_with_tiny_overlap(tmp_path: Path, monkeypatch
     rows = [
         {"id": "inside", "start": 1.0, "end": 2.0, "text": "hello", "layer": "foreground"},
         {"id": "edge", "start": 58.78, "end": 62.0, "text": "late", "layer": "background_speech"},
+        {"id": "straddle", "start": 58.4, "end": 60.4, "text": "across the cut", "layer": "foreground"},
     ]
     (prep / "stage2" / "segments.json").write_text(json.dumps(rows), encoding="utf-8")
     (prep / "stage3" / "refs.json").write_text("{}", encoding="utf-8")
@@ -122,6 +123,93 @@ def test_chunk_seed_drops_segments_with_tiny_overlap(tmp_path: Path, monkeypatch
     assert seed(work, _Ckpt()) is True
     kept = json.loads((work / "stage2" / "segments.json").read_text(encoding="utf-8"))
     assert [row["id"] for row in kept] == ["inside"]
+
+
+def test_turbo_unloads_line_fallback_before_the_next_turbo_load(monkeypatch):
+    backend = ChatterboxTurboTTSBackend(device="cpu")
+    state = {"fallback": True, "turbo": False}
+
+    class _Fallback:
+        def unload(self) -> None:
+            state["fallback"] = False
+
+    backend._line_fallback = _Fallback()
+    backend._model = None
+
+    class _Turbo:
+        @staticmethod
+        def from_pretrained(device="cpu"):
+            assert state["fallback"] is False
+            state["turbo"] = True
+            return object()
+
+    import sys
+    import types
+
+    pkg = types.ModuleType("chatterbox")
+    turbo_mod = types.ModuleType("chatterbox.tts_turbo")
+    turbo_mod.ChatterboxTurboTTS = _Turbo
+    monkeypatch.setitem(sys.modules, "chatterbox", pkg)
+    monkeypatch.setitem(sys.modules, "chatterbox.tts_turbo", turbo_mod)
+    backend._load()
+    assert state == {"fallback": False, "turbo": True}
+    assert backend._line_fallback is None
+    assert backend._model is not None
+
+
+def test_hybrid_unloads_expressive_before_the_next_calm_line(tmp_path: Path, monkeypatch):
+    turbo = ChatterboxTurboTTSBackend(device="cpu")
+    settings = get_settings(backend="stub", tts="stub", device="cpu")
+    hybrid = HybridExpressiveTTSBackend(turbo, settings)
+    resident = {"turbo": True, "expressive": False}
+
+    class _Expressive:
+        def unload(self) -> None:
+            resident["expressive"] = False
+
+        def synthesize(self, text, output_wav, **_kwargs):
+            Path(output_wav).write_bytes(b"wav")
+            return output_wav
+
+    def fake_turbo(text, output_wav, **_kwargs):
+        assert resident["expressive"] is False
+        resident["turbo"] = True
+        Path(output_wav).write_bytes(b"wav")
+        return output_wav
+
+    def fake_load():
+        resident["turbo"] = False
+        resident["expressive"] = True
+        hybrid._expressive = _Expressive()
+        return hybrid._expressive
+
+    monkeypatch.setattr(turbo, "synthesize", fake_turbo)
+    monkeypatch.setattr(hybrid, "_load_expressive", fake_load)
+    hybrid.synthesize("angry", tmp_path / "a.wav", language="en", emotion="angry", emotion_intensity=0.9)
+    assert resident["expressive"] is True
+    hybrid.synthesize("calm", tmp_path / "b.wav", language="en", emotion="neutral", emotion_intensity=0.1)
+    assert resident["expressive"] is False
+    assert hybrid._expressive is None
+
+
+def test_confident_fusion_is_not_overridden_by_f0():
+    segments = [
+        DialogueSegment("a", 0.0, 1.2, "shout", speaker="SPEAKER_09", gender="male", median_f0_hz=196.0),
+    ]
+    evidence = {"SPEAKER_09": {"gender": "male", "confidence": 0.91, "review": False}}
+    preserve_f0_gender_locks(segments, evidence=evidence)
+    assert segments[0].gender == "male"
+    assert evidence["SPEAKER_09"]["gender"] == "male"
+
+
+def test_low_confidence_fusion_yields_to_a_female_f0_lock():
+    segments = [
+        DialogueSegment("a", 0.0, 1.2, "hello", speaker="SPEAKER_17", gender="male", median_f0_hz=227.2),
+    ]
+    evidence = {"SPEAKER_17": {"gender": "male", "confidence": 0.55, "review": True}}
+    preserve_f0_gender_locks(segments, evidence=evidence)
+    assert segments[0].gender == "female"
+    assert evidence["SPEAKER_17"]["gender"] == "female"
 
 
 def test_stage3_keeps_confident_female_f0_locks():
