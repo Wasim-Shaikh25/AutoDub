@@ -96,13 +96,37 @@ def _run_tts_job(job: dict[str, Any]) -> dict[str, Any]:
         return {"id": job.get("id"), "ok": False, "error": str(exc), "oom": oom}
 
 
+def _hybrid_grouping(settings: Settings) -> bool:
+    return (settings.tts or "").replace("_", "-") == "chatterbox-turbo" and bool(getattr(settings, "hybrid_expressive", True))
+
+
+def _group_jobs_by_emotion(jobs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    from autodub.emotion import is_high_emotion
+
+    calm = []
+    expressive = []
+    for job in jobs:
+        if is_high_emotion(job.get("emotion") or "neutral", float(job.get("emotion_intensity") or 0.4)):
+            expressive.append(job)
+        else:
+            calm.append(job)
+    return calm + expressive
+
+
+def _group_jobs_by_route(jobs: list[dict[str, Any]], tts: TTSBackend) -> list[dict[str, Any]]:
+    """Run calm Hybrid lines together, then expressive lines, so a worker swaps models once."""
+    if not callable(getattr(tts, "route_name", None)):
+        return list(jobs)
+    return _group_jobs_by_emotion(jobs)
+
+
 def synthesize_jobs_inprocess(
     jobs: list[dict[str, Any]],
     tts: TTSBackend,
     on_complete: Callable[[dict[str, Any]], None] | None = None,
 ) -> list[dict[str, Any]]:
     results = []
-    for job in jobs:
+    for job in _group_jobs_by_route(jobs, tts):
         output = Path(job["output"])
         output.parent.mkdir(parents=True, exist_ok=True)
         speaker_ref = Path(job["speaker_ref"]) if job.get("speaker_ref") else None
@@ -124,7 +148,8 @@ def synthesize_jobs_inprocess(
         results.append(row)
         if on_complete is not None:
             on_complete(row)
-    return results
+    by_id = {str(row["id"]): row for row in results}
+    return [by_id[str(job["id"])] for job in jobs]
 
 
 def synthesize_jobs_parallel(
@@ -147,7 +172,7 @@ def synthesize_jobs_parallel(
             if tts is None:
                 owned.unload()
 
-    remaining = list(jobs)
+    remaining = _group_jobs_by_emotion(list(jobs)) if _hybrid_grouping(settings) else list(jobs)
     collected: dict[str, dict[str, Any]] = {}
     last_error = ""
     gpus = probe_gpus() if (settings.device or "auto") != "cpu" else []

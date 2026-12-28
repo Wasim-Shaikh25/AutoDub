@@ -103,6 +103,8 @@ def test_chunk_seed_drops_segments_with_tiny_overlap(tmp_path: Path, monkeypatch
         {"id": "inside", "start": 1.0, "end": 2.0, "text": "hello", "layer": "foreground"},
         {"id": "edge", "start": 58.78, "end": 62.0, "text": "late", "layer": "background_speech"},
         {"id": "straddle", "start": 58.4, "end": 60.4, "text": "across the cut", "layer": "foreground"},
+        {"id": "half", "start": 57.8, "end": 59.8, "text": "half", "layer": "foreground"},
+        {"id": "hey", "start": 58.7, "end": 58.9, "text": "Hey!", "layer": "foreground"},
     ]
     (prep / "stage2" / "segments.json").write_text(json.dumps(rows), encoding="utf-8")
     (prep / "stage3" / "refs.json").write_text("{}", encoding="utf-8")
@@ -122,6 +124,7 @@ def test_chunk_seed_drops_segments_with_tiny_overlap(tmp_path: Path, monkeypatch
 
     assert seed(work, _Ckpt()) is True
     kept = json.loads((work / "stage2" / "segments.json").read_text(encoding="utf-8"))
+    # Midpoint 58.8 belongs to the next chunk's half-open range, so the 50/50 line is kept once.
     assert [row["id"] for row in kept] == ["inside"]
 
 
@@ -190,6 +193,38 @@ def test_hybrid_unloads_expressive_before_the_next_calm_line(tmp_path: Path, mon
     hybrid.synthesize("calm", tmp_path / "b.wav", language="en", emotion="neutral", emotion_intensity=0.1)
     assert resident["expressive"] is False
     assert hybrid._expressive is None
+
+
+def test_hybrid_groups_calm_and_angry_lines_into_one_swap():
+    from autodub.tts.parallel import _group_jobs_by_emotion
+
+    jobs = [
+        {"id": "1", "emotion": "neutral", "emotion_intensity": 0.2},
+        {"id": "2", "emotion": "angry", "emotion_intensity": 0.9},
+        {"id": "3", "emotion": "neutral", "emotion_intensity": 0.2},
+        {"id": "4", "emotion": "angry", "emotion_intensity": 0.9},
+    ]
+    grouped = [job["id"] for job in _group_jobs_by_emotion(jobs)]
+    assert grouped == ["1", "3", "2", "4"]
+    routes = ["calm" if job_id in {"1", "3"} else "angry" for job_id in grouped]
+    swaps = sum(1 for left, right in zip(routes, routes[1:]) if left != right)
+    assert swaps == 1
+
+
+def test_child_lock_needs_a_majority_of_the_speakers_lines():
+    from autodub.audio.diarize import _confident_f0_locks
+
+    mixed = [
+        DialogueSegment("a", 0.0, 1.0, "one", speaker="SPEAKER_03", gender="child", median_f0_hz=280.0),
+        DialogueSegment("b", 1.0, 2.0, "two", speaker="SPEAKER_03", gender="female", median_f0_hz=220.0),
+        DialogueSegment("c", 2.0, 3.0, "three", speaker="SPEAKER_03", gender="female", median_f0_hz=220.0),
+    ]
+    assert _confident_f0_locks(mixed).get("SPEAKER_03") == "female"
+    child = [
+        DialogueSegment("d", 0.0, 1.0, "one", speaker="SPEAKER_04", gender="child", median_f0_hz=280.0),
+        DialogueSegment("e", 1.0, 2.0, "two", speaker="SPEAKER_04", gender="child", median_f0_hz=275.0),
+    ]
+    assert _confident_f0_locks(child).get("SPEAKER_04") == "child"
 
 
 def test_confident_fusion_is_not_overridden_by_f0():

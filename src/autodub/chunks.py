@@ -411,10 +411,9 @@ def make_prepare_seeder(
         rows = []
         for item in json.loads((stage2 / "segments.json").read_text(encoding="utf-8")):
             a, b = float(item.get("start", 0.0)), float(item.get("end", 0.0))
-            overlap = min(b, window_end) - max(a, k)
-            # Keep a line only when most of it sits in this chunk, so a boundary
-            # sliver is not dubbed twice and squeezed into a fraction of a second.
-            if overlap < max(0.15, 0.5 * max(0.0, b - a)):
+            mid = (a + b) / 2.0
+            # One owner per line: the planned half-open cut, not the keyframe overlap.
+            if not (float(start) <= mid < float(end)):
                 continue
             moved = _shift_row(item, k, chunk_duration)
             if moved is None:

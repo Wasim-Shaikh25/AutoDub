@@ -162,21 +162,21 @@ class HybridExpressiveTTSBackend(TTSBackend):
         if expressive is not None:
             try:
                 expressive.unload()
-            except Exception:
-                pass
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Hybrid TTS: failed to unload %s: %s", "expressive", exc)
 
     def unload(self) -> None:
         expressive = self._expressive
         self._expressive = None
         try:
             self.turbo.unload()
-        except Exception:
-            pass
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Hybrid TTS: failed to unload turbo: %s", exc)
         if expressive is not None:
             try:
                 expressive.unload()
-            except Exception:
-                pass
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Hybrid TTS: failed to unload expressive: %s", exc)
 
 
 def build_expressive_tts(settings: Settings) -> TTSBackend:

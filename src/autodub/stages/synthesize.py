@@ -1238,7 +1238,9 @@ def _synthesize_remaining_serial(jobs: list[dict], settings: Settings, tts: TTSB
     owned = tts or build_tts(settings)
     attempts, backoff = retry_settings(settings)
     try:
-        for job in jobs:
+        from autodub.tts.parallel import _group_jobs_by_route
+
+        for job in _group_jobs_by_route(jobs, owned):
             output = Path(job["output"])
             if output.exists() and output.stat().st_size > 0:
                 continue

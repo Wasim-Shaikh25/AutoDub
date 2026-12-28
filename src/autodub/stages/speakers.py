@@ -54,19 +54,18 @@ def run_speaker_refs(
     evidence = {}
     if evidence_path.exists():
         evidence = json.loads(evidence_path.read_text(encoding="utf-8"))
+    before = json.dumps(evidence, sort_keys=True, ensure_ascii=False)
     preserve_f0_gender_locks(segments, evidence=evidence)
-    if evidence_path.exists() and evidence:
+    if evidence_path.exists() and json.dumps(evidence, sort_keys=True, ensure_ascii=False) != before:
         evidence_path.write_text(json.dumps(evidence, indent=2, ensure_ascii=False), encoding="utf-8")
     stage_dir = work_dir / "stage3"
     stage_dir.mkdir(parents=True, exist_ok=True)
     audio, sr = load_wav(vocals)
     mono = to_mono(audio)
 
-    evidence_path = work_dir / "stage2" / EVIDENCE_FILENAME
-    if evidence_path.exists():
+    if evidence:
         # Stage 2 already clustered and fused gender once; re-running would reshuffle IDs.
         logger.info("Stage 3 reuses Stage 2 speaker assignment (no second clustering pass)")
-        evidence = json.loads(evidence_path.read_text(encoding="utf-8"))
     else:
         unique_before = {s.speaker for s in segments if s.is_dubbed}
         evidence = {}
