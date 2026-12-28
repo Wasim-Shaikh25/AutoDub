@@ -106,7 +106,7 @@ AUTODUB_API_TOKEN=change-me autodub serve --host 0.0.0.0 --port 7860   # network
 
 `autodub serve` listens on 127.0.0.1 and refuses a network interface (`--host 0.0.0.0`) unless `AUTODUB_API_TOKEN` is set (`--allow-open` overrides, not recommended).
 
-More `dub` / `batch` options (defaults in parentheses):
+More `dub` options (defaults in parentheses). `batch` accepts all of them except the three marked *dub only*:
 
 | Option | What it does |
 | --- | --- |
@@ -116,9 +116,9 @@ More `dub` / `batch` options (defaults in parentheses):
 | `--words-per-second N` | Starting speaking-pace estimate; the per-line budget adjusts it per speaker (2.5) |
 | `--dialogue-pitch-semitones N` | Formant-preserving dialogue lift, 0 disables (0.8) |
 | `--max-variant-synths N` | TTS variants tried per mismatched line (2) |
-| `--voice-bank DIR` | Reuse speaker voices across episodes |
-| `--fg-snr-db` / `--bg-speech-snr-db` | Thresholds that sort lines into foreground and background speech (8 / 3) |
-| `--retry-attempts N` | Bounded retries for transient stage, FFmpeg and GPU errors (3) |
+| `--voice-bank DIR` (*dub only*) | Reuse speaker voices across episodes; `batch` always uses `<out>/voice_bank` |
+| `--fg-snr-db` / `--bg-speech-snr-db` (*dub only*) | Thresholds that sort lines into foreground and background speech (8 / 3); `batch` has `--fg-snr-db` only |
+| `--retry-attempts N` (*dub only*) | Bounded retries for transient stage, FFmpeg and GPU errors (3) |
 | `--ffmpeg-timeout-s N` | Stop a whole-episode ffmpeg step that runs longer than this (28800) |
 | `--device auto\|cuda\|cpu` | Compute device (auto) |
 | `--llm-api-key KEY` | Key for `--llm-base-url`. The key in `OPENAI_API_KEY` / `AUTODUB_LLM_API_KEY` is only sent to the default endpoint, `AUTODUB_LLM_BASE_URL` or api.openai.com |
@@ -166,10 +166,10 @@ Tests cover rewrite-first sync, 3-layer gating and mix, loudness matching, TTS s
 | `AUTODUB_LLM_API_KEY` / `OPENAI_API_KEY` | LLM key, sent only to the default endpoint, `AUTODUB_LLM_BASE_URL` or api.openai.com |
 | `AUTODUB_API_TOKEN` | Web UI token; required to serve on a network interface |
 | `AUTODUB_ALLOW_OPEN` | `1` lets `autodub serve` listen on a network interface without a token |
-| `AUTODUB_FFMPEG_TIMEOUT_S` | Limit for whole-episode ffmpeg steps (default 28800) |
-| `AUTODUB_NEURAL_AGE_MODEL` | Optional age-label model (off) |
+| `AUTODUB_FFMPEG_TIMEOUT_S` | Limit for whole-episode ffmpeg steps (default 28800). Web UI and Python API only; the CLI always passes `--ffmpeg-timeout-s` |
+| `AUTODUB_NEURAL_AGE_MODEL` | Optional age-label model (off). Web UI and Python API only; on the CLI use `--neural-age-model` |
 | `AUTODUB_BACKEND` | `auto` or `stub` |
-| `AUTODUB_TTS_WORKERS` | `auto` or Stage 5 worker count |
+| `AUTODUB_TTS_WORKERS` | `auto` or Stage 5 worker count. Web UI and Python API only; on the CLI use `--tts-workers` |
 | `AUTODUB_MAX_REWRITE_ATTEMPTS` | Rewrite cap after the first TTS take (default 1) |
 | `AUTODUB_RETRY_ATTEMPTS` | Bounded retries for transient stage errors |
 | `RUNPOD_API_KEY` / `RUNPOD_POD_ID` | Used by `autodub batch --auto-stop-pod` |
