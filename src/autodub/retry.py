@@ -16,6 +16,18 @@ T = TypeVar("T")
 DEFAULT_ATTEMPTS = 3
 DEFAULT_BACKOFF_S = 0.35
 
+# Errors that will fail the same way on every attempt (missing file, no permission, missing
+# package, unimplemented path). Retrying them only repeats the failure, and when retries are
+# nested (stage retry around an ffmpeg retry) the repeats multiply.
+NEVER_RETRY: tuple[type[BaseException], ...] = (
+    FileNotFoundError,
+    PermissionError,
+    IsADirectoryError,
+    NotADirectoryError,
+    ImportError,
+    NotImplementedError,
+)
+
 
 def retry_call(
     fn: Callable[[], T],
@@ -23,16 +35,22 @@ def retry_call(
     attempts: int = DEFAULT_ATTEMPTS,
     backoff_s: float = DEFAULT_BACKOFF_S,
     retry_on: tuple[type[BaseException], ...] = (Exception,),
+    no_retry: tuple[type[BaseException], ...] = NEVER_RETRY,
     label: str = "operation",
     cleanup_cuda: bool = True,
 ) -> T:
-    """Run `fn` up to `attempts` times. GPU errors clear the CUDA cache between tries."""
+    """Run `fn` up to `attempts` times. GPU errors clear the CUDA cache between tries.
+
+    Exceptions in ``no_retry`` (deterministic by default, see ``NEVER_RETRY``) are raised at once.
+    """
     tries = max(1, int(attempts))
     delay = max(0.0, float(backoff_s))
     last: BaseException | None = None
     for attempt in range(tries):
         try:
             return fn()
+        except no_retry:
+            raise
         except retry_on as exc:
             last = exc
             gpu_error = is_cuda_oom(exc) or "cuda" in str(exc).lower()

@@ -13,7 +13,8 @@ from autodub.device import describe_device, resolve_device
 from autodub.gpu import describe_profile
 from autodub.translate.llm_budget import apply_llm_vram_guard
 from autodub.models import STAGE_NAMES
-from autodub.retry import retry_call, retry_settings
+from autodub.audio.ffmpeg import FFmpegError
+from autodub.retry import NEVER_RETRY, retry_call, retry_settings
 from autodub.stages.assemble import run_assemble
 from autodub.stages.extract import run_extract
 from autodub.stages.speakers import run_speaker_refs
@@ -136,7 +137,14 @@ class DubPipeline:
                 self.progress(stage, (stage - 1) / TOTAL_STAGES, f"Stage {stage}/{TOTAL_STAGES} {STAGE_NAMES[stage]}")
             if stage == 5:
                 release_cuda_memory("pipeline before Stage 5 after LLM unload")
-            result = retry_call(fn, attempts=attempts, backoff_s=backoff, label=f"stage {stage} {STAGE_NAMES[stage]}")
+            # ffmpeg already retried inside the stage; a second whole-stage retry would repeat it (3 x 3).
+            result = retry_call(
+                fn,
+                attempts=attempts,
+                backoff_s=backoff,
+                no_retry=(*NEVER_RETRY, FFmpegError),
+                label=f"stage {stage} {STAGE_NAMES[stage]}",
+            )
             if isinstance(result, dict):
                 artifacts.update({k: v for k, v in result.items() if not isinstance(v, (list, dict))})
                 if stage == 1:
