@@ -318,9 +318,13 @@ def test_five_frame_face_vote_needs_four_agreeing_frames_to_decide_alone():
     vote = make_face_age_voter(Probe([68, 70, 66, 72, 45]))("A", segs, MONO, 16000)
     assert vote is not None and vote.group == AGE_SENIOR and vote.weight == 1.2
     with temporary_voters([make_face_age_voter(Probe([68, 70, 66, 72, 45]))]):
-        assert fuse_all_ages({"A": segs}, MONO, 16000)["A"].group == AGE_SENIOR
+        decision = fuse_all_ages({"A": segs}, MONO, 16000)["A"]
+        assert decision.group == AGE_SENIOR
+        assert any(v.name == "face_age" and v.weight == 1.2 for v in decision.votes)
     # 3 senior + 2 adult: share 0.6 passes the share floor, weight 0.9 stays unknown
     vote = make_face_age_voter(Probe([68, 70, 66, 45, 50]))("A", segs, MONO, 16000)
     assert vote is not None and vote.group == AGE_SENIOR and vote.weight == 0.9
     with temporary_voters([make_face_age_voter(Probe([68, 70, 66, 45, 50]))]):
-        assert fuse_all_ages({"A": segs}, MONO, 16000)["A"].group == AGE_UNKNOWN
+        decision = fuse_all_ages({"A": segs}, MONO, 16000)["A"]
+        assert decision.group == AGE_UNKNOWN
+        assert any(v.name == "face_age" and v.weight == 0.9 for v in decision.votes)
