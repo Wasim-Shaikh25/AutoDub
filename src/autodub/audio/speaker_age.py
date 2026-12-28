@@ -117,7 +117,9 @@ _SELF = [
 ADDRESS_WINDOW_S = 3.0
 # The winning group needs this much vote weight before it is named. One weak text cue (a single
 # 0.8 address term) is not enough; two cues for the same group, a strong cue (1.0), a face vote
-# where about two thirds of the sampled frames agree (1.5 * share) or a neural vote with
+# (min_frames=5: fewer than 5 single-face frames abstain; at exactly 5 frames, 4 of 5 must agree
+# to decide alone because 1.5 * 4/5 = 1.2, while 3 of 5 only reaches 0.9; with 6 or more frames
+# about two thirds agreement, 1.5 * share, reaches this bar) or a neural vote with
 # confidence >= 0.67 (1.5 * conf) are. Weak cues for different groups do not add up.
 MIN_AGE_EVIDENCE = 1.0
 
@@ -247,8 +249,15 @@ def make_neural_age_voter(classify, *, max_weight: float = 1.5, min_conf: float 
     return voter
 
 
-def make_face_age_voter(probe, *, samples_per_speaker: int = 12, max_weight: float = 1.5, min_frames: int = 3):
-    """Median face age over single-face frames; ``probe.ages_at(t)`` returns ages of faces at t."""
+def make_face_age_voter(probe, *, samples_per_speaker: int = 12, max_weight: float = 1.5, min_frames: int = 5):
+    """Median face age over single-face frames; ``probe.ages_at(t)`` returns ages of faces at t.
+
+    Samples one midpoint frame per segment (the longest ``samples_per_speaker`` segments).
+    Needs ``min_frames=5`` usable single-face frames, so speakers with fewer than
+    ``min_frames`` usable segments always abstain. At exactly 5 frames, 4 of 5 must agree
+    on the median group for the vote to reach ``MIN_AGE_EVIDENCE`` alone
+    (weight is ``max_weight * share``).
+    """
 
     def voter(speaker, segs, mono, sr):
         ages: list[float] = []

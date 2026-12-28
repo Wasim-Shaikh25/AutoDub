@@ -184,7 +184,7 @@ def test_face_age_voter_and_temporary_routing():
             return [68]
 
     voter = make_face_age_voter(Probe())
-    segs = [seg(i, "A", i * 3.0, i * 3.0 + 2.0, "네") for i in range(4)]
+    segs = [seg(i, "A", i * 3.0, i * 3.0 + 2.0, "네") for i in range(5)]
     vote = voter("A", segs, MONO, 16000)
     assert vote.group == AGE_SENIOR
     with temporary_voters([voter]):
@@ -292,3 +292,39 @@ def test_age_estimation_off_clears_stale_ages_from_a_checkpoint():
         s.age_group = "senior"
     _fuse_genders(segs, np.zeros(16000 * 6, dtype=np.float32), 16000, {}, estimate_age=False)
     assert all(s.age_group == "unknown" for s in segs)
+
+
+def test_face_vote_needs_five_single_face_frames_to_decide():
+    class Probe:
+        def ages_at(self, t):
+            return [70]
+
+    few = [seg(i, "A", i * 3.0, i * 3.0 + 2.0, "네") for i in range(4)]
+    assert make_face_age_voter(Probe())("A", few, MONO, 16000) is None  # 4 frames: too few
+    five = [seg(i, "A", i * 3.0, i * 3.0 + 2.0, "네") for i in range(5)]
+    assert make_face_age_voter(Probe())("A", five, MONO, 16000).group == AGE_SENIOR
+
+
+def test_five_frame_face_vote_needs_four_agreeing_frames_to_decide_alone():
+    class Probe:
+        def __init__(self, ages):
+            self.ages = iter(ages)
+
+        def ages_at(self, t):
+            return [next(self.ages)]
+
+    segs = [seg(i, "A", i * 3.0, i * 3.0 + 2.0, "네") for i in range(5)]
+    # 4 senior + 1 adult: share 0.8, weight 1.2, names senior alone
+    vote = make_face_age_voter(Probe([68, 70, 66, 72, 45]))("A", segs, MONO, 16000)
+    assert vote is not None and vote.group == AGE_SENIOR and vote.weight == 1.2
+    with temporary_voters([make_face_age_voter(Probe([68, 70, 66, 72, 45]))]):
+        decision = fuse_all_ages({"A": segs}, MONO, 16000)["A"]
+        assert decision.group == AGE_SENIOR
+        assert any(v.name == "face_age" and v.weight == 1.2 for v in decision.votes)
+    # 3 senior + 2 adult: share 0.6 passes the share floor, weight 0.9 stays unknown
+    vote = make_face_age_voter(Probe([68, 70, 66, 45, 50]))("A", segs, MONO, 16000)
+    assert vote is not None and vote.group == AGE_SENIOR and vote.weight == 0.9
+    with temporary_voters([make_face_age_voter(Probe([68, 70, 66, 45, 50]))]):
+        decision = fuse_all_ages({"A": segs}, MONO, 16000)["A"]
+        assert decision.group == AGE_UNKNOWN
+        assert any(v.name == "face_age" and v.weight == 0.9 for v in decision.votes)
