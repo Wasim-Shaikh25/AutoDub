@@ -424,6 +424,12 @@ def _fuse_genders(
     decisions = fuse_all_speakers(groups, mono, sr, f0_by_speaker=f0_by_speaker)
     if evidence_out is not None:
         evidence_out.update({speaker: d.to_dict() for speaker, d in decisions.items()})
+    from autodub.audio.speaker_age import fuse_all_ages
+
+    ages = fuse_all_ages(groups, mono, sr)
+    if evidence_out is not None:
+        for speaker, decision in ages.items():
+            evidence_out.setdefault(speaker, {})["age"] = decision.to_dict()
 
 
 def speaker_summary(segments: list[DialogueSegment]) -> list[dict]:

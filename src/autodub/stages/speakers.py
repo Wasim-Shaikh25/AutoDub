@@ -74,9 +74,18 @@ def run_speaker_refs(
         evidence[speaker] = decision.to_dict()
     save_segments(work_dir, segments)
     summary = log_speaker_summary(segments)
+    seg_age = {s.speaker: s.age_group for s in segments if s.is_dubbed and s.age_group != "unknown"}
     for row in summary:
+        if row["speaker"] in seg_age:
+            row["age_group"] = seg_age[row["speaker"]]
         info = evidence.get(row["speaker"])
         if info:
+            age_info = info.get("age") or {}
+            if age_info:
+                row.setdefault("age_group", age_info.get("group", "unknown"))
+                row["age_confidence"] = age_info.get("confidence")
+                row["age_review"] = bool(age_info.get("review"))
+                row["age_votes"] = age_info.get("votes") or []
             row["gender_confidence"] = info.get("confidence")
             row["gender_review"] = bool(info.get("review"))
             row["gender_votes"] = info.get("votes") or []

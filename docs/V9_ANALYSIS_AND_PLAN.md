@@ -117,3 +117,9 @@ Each step needs a real GPU run on a 10 minute window to confirm; the unit tests 
 Implemented on branch `fix/v9-small-fixes`: N1 cue splitting, resume key, ducker, dash dialogue, gender evidence fusion with overrides, subtitle offset and meaning cross-check, whole-episode context translation with emotion, dialogue anchor and drum ducking, two-pass loudness, per-line length budget, frame snapping, flow report, lip-sync removal (see ISSUES_AND_SOLUTIONS.md, "v9 fixes").
 
 Also implemented: scene-cut-aware placement, optional neural and face gender voters, Whisper-translate second draft. All three optional model paths are tested with fakes only; none has run against real weights, a GPU or real video.
+
+## 6. Age groups and accuracy check (follow-up)
+
+* `audio/speaker_age.py` fuses an age group per speaker (child, teen, young_adult, adult, senior) from: the next speaker's address term (할아버지, 아저씨, 학생, 꼬마 ...), self-reference cues in the speaker's own lines, the existing child pitch rule, optional face age (InsightFace, same probe and cache as the gender vote) and an optional neural voice-age model (`AUTODUB_NEURAL_AGE_MODEL`, off by default). Result is in `stage2/speaker_evidence.json` under `age`, in `stage3/speakers.json`, and in the context-translation prompt as `SPEAKER_01 (female, young adult)`. `speaker_overrides.json` accepts `"age": "senior"`.
+* Text cues are weak and most dialogue has none, so many speakers will stay `unknown` (treated as adult). The acoustic side of age is only the child rule unless a neural model is configured. Nothing here has been measured on real footage.
+* `python -m autodub.audio.speaker_eval --work-dir <work> --cast cast.json` scores gender and age against a cast list you write (`{"SPEAKER_00": {"gender": "female", "age": "young_adult"}}`) and reports per-voter agreement, so thresholds and voters can be tuned on a real episode.

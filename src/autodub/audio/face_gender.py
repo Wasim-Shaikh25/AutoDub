@@ -37,19 +37,36 @@ class _FaceProbe:
         return bool(self._cap is not None and self._cap.isOpened())
 
     def __call__(self, t: float) -> list:
+        return self._detect(t)[0]
+
+    def ages_at(self, t: float) -> list:
+        """Estimated ages of the faces at ``t`` (same frame and cache as the gender probe)."""
+        return self._detect(t)[1]
+
+    def _detect(self, t: float) -> tuple[list, list]:
+        cache = self.__dict__.setdefault("_cache", {})
+        key = int(round(float(t) * 100.0))
+        if key not in cache:
+            cache[key] = self._detect_uncached(t)
+        return cache[key]
+
+    def _detect_uncached(self, t: float) -> tuple[list, list]:
         if self._cap is None or not self._cap.isOpened():
-            return []
+            return [], []
         # Stage 1 aligns audio so t=0 is the first video frame. OpenCV's
         # CAP_PROP_POS_MSEC is also relative to that first frame, even when the
         # container start_time is non-zero, so seek with t directly.
         self._cap.set(self._cv2.CAP_PROP_POS_MSEC, float(t) * 1000.0)
         ok, frame = self._cap.read()
         if not ok:
-            return []
+            return [], []
         h, w = frame.shape[:2]
         if w > self._max_width:
             frame = self._cv2.resize(frame, (self._max_width, int(h * self._max_width / w)))
-        return ["male" if int(getattr(f, "gender", 1)) == 1 else "female" for f in self._app.get(frame)]
+        faces = self._app.get(frame)
+        genders = ["male" if int(getattr(f, "gender", 1)) == 1 else "female" for f in faces]
+        ages = [int(getattr(f, "age", 0) or 0) for f in faces]
+        return genders, ages
 
     def close(self) -> None:
         cap = getattr(self, "_cap", None)

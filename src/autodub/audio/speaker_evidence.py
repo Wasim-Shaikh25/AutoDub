@@ -77,12 +77,19 @@ def register_voter(voter: Voter) -> None:
 @contextmanager
 def temporary_voters(voters: list):
     """Use extra voters for one block only, so settings never leak between runs."""
+    from autodub.audio import speaker_age
+
     before = list(_EXTRA_VOTERS)
-    _EXTRA_VOTERS.extend(v for v in voters if v is not None)
+    before_age = list(speaker_age._AGE_VOTERS)
+    for v in voters:
+        if v is None:
+            continue
+        (speaker_age._AGE_VOTERS if getattr(v, "is_age_voter", False) else _EXTRA_VOTERS).append(v)
     try:
         yield
     finally:
         _EXTRA_VOTERS[:] = before
+        speaker_age._AGE_VOTERS[:] = before_age
 
 
 def build_optional_voters(settings, video=None) -> list:
@@ -108,6 +115,21 @@ def build_optional_voters(settings, video=None) -> list:
         probe = load_insightface_probe(video)
         if probe is not None:
             voters.append(make_face_voter(probe))
+            if getattr(settings, "age_estimation", True):
+                from autodub.audio.speaker_age import make_face_age_voter
+
+                voters.append(make_face_age_voter(probe))
+    age_model = str(getattr(settings, "neural_age_model", "") or "")
+    if age_model and getattr(settings, "age_estimation", True):
+        from autodub.audio.speaker_age import load_hf_age_classifier, make_neural_age_voter
+
+        classify = load_hf_age_classifier(
+            age_model,
+            device="cuda" if str(getattr(settings, "device", "auto")) == "cuda" else "cpu",
+            cache_dir=str(settings.models_dir / "hf"),
+        )
+        if classify is not None:
+            voters.append(make_neural_age_voter(classify))
     return voters
 
 
@@ -351,6 +373,14 @@ def apply_speaker_overrides(segments: list[DialogueSegment], overrides: dict) ->
     for speaker, spec in overrides.items():
         if speaker == "merge" or not isinstance(spec, dict):
             continue
+        from autodub.audio.speaker_age import AGE_UNKNOWN, norm_age_group
+
+        age = norm_age_group(spec.get("age") or spec.get("age_group"))
+        if age != AGE_UNKNOWN:
+            for seg in segments:
+                if seg.speaker == speaker and seg.is_dubbed:
+                    seg.age_group = age
+            logger.info("Speaker override: %s age forced to %s", speaker, age)
         gender = _norm_gender(str(spec.get("gender") or ""))
         if gender == GENDER_UNKNOWN:
             continue

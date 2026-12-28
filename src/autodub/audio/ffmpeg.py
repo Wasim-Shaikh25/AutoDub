@@ -363,6 +363,9 @@ def apply_loudnorm(src: Path, dst: Path, lufs: float = -23.0) -> Path:
     return dst
 
 
+MAX_BLIND_GAIN_DB = 3.0
+
+
 def apply_loudnorm_two_pass(src: Path, dst: Path, lufs: float = -23.0) -> Path:
     """Measure once (ebur128), then apply one linear gain so the mix balance is untouched.
 
@@ -378,8 +381,13 @@ def apply_loudnorm_two_pass(src: Path, dst: Path, lufs: float = -23.0) -> Path:
     if measured is None:
         return apply_loudnorm(src, dst, lufs=lufs)
     gain = float(lufs) - float(measured)
-    if peak_db is not None and gain > 0.0:
-        gain = min(gain, -1.0 - peak_db)
+    if gain > 0.0:
+        if peak_db is not None:
+            gain = min(gain, -1.0 - peak_db)
+        else:
+            # No parsable true peak: do not lift blindly, a clipped final mix is worse than a quiet one.
+            gain = min(gain, MAX_BLIND_GAIN_DB)
+            logger.warning("true peak unavailable; limiting loudness gain to %.1f dB", gain)
     run_ffmpeg(["-i", str(src), "-af", f"volume={gain:.3f}dB", "-ar", "44100", str(dst)])
     return dst
 

@@ -82,6 +82,8 @@ class Settings(BaseSettings):
     neural_gender: bool = True
     neural_gender_model: str = "alefiury/wav2vec2-large-xlsr-53-gender-recognition-audio"
     face_gender: bool = True
+    age_estimation: bool = True
+    neural_age_model: str = ""
     whisper_draft: bool = False
     frame_snap: bool = True
     pause_split_s: float = 0.9
