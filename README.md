@@ -93,7 +93,8 @@ autodub dub episode.mp4 --chunk 2/6 --output ./ep01_chunks   # one RunPod worker
 autodub merge-chunks ./ep01_chunks --stem episode
 
 # Web UI
-autodub serve --host 0.0.0.0 --port 7860
+autodub serve --port 7860                       # 127.0.0.1 only
+AUTODUB_API_TOKEN=change-me autodub serve --host 0.0.0.0 --port 7860   # network: a token is required
 ```
 
 Open `http://127.0.0.1:7860`. The UI shows the job queue, stage progress, a dialogue timing audit (layer, rewrite text, dB, speed), subtitle mode, in-browser preview, and downloads. Pass `--no-subtitles` to force Whisper-only ASR. The **Audio only** checkbox skips video mux and returns the dubbed audio file for playback and download.

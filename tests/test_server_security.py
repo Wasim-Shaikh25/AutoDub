@@ -225,3 +225,32 @@ def test_job_with_custom_llm_url_and_no_key_never_gets_the_server_key(monkeypatc
     assert own.llm_api_key == "mine"
     server = settings_from_job_config(base, {"llm_base_url": "", "llm_api_key": ""})
     assert server.llm_api_key == "sk-server-secret"
+
+
+def test_serving_on_a_network_interface_needs_a_token(monkeypatch):
+    from autodub.config import Settings
+    import importlib
+
+    server_app = importlib.import_module("autodub.server.app")
+
+    assert Settings().host == "127.0.0.1"
+    monkeypatch.delenv("AUTODUB_API_TOKEN", raising=False)
+    monkeypatch.delenv("AUTODUB_ALLOW_OPEN", raising=False)
+    assert server_app.serve_exposure_problem("127.0.0.1") is None
+    assert server_app.serve_exposure_problem("localhost") is None
+    assert "API token" in server_app.serve_exposure_problem("0.0.0.0")
+    assert server_app.serve_exposure_problem("0.0.0.0", allow_open=True) is None
+    monkeypatch.setenv("AUTODUB_API_TOKEN", "secret")
+    assert server_app.serve_exposure_problem("0.0.0.0") is None
+
+
+def test_serve_command_refuses_open_network_listen(monkeypatch):
+    from typer.testing import CliRunner
+
+    from autodub.cli import app
+
+    monkeypatch.delenv("AUTODUB_API_TOKEN", raising=False)
+    monkeypatch.delenv("AUTODUB_ALLOW_OPEN", raising=False)
+    result = CliRunner().invoke(app, ["serve", "--host", "0.0.0.0", "--port", "9"])
+    assert result.exit_code == 2
+    assert "Refusing to listen" in result.stdout

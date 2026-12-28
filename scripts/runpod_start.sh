@@ -25,6 +25,13 @@ fi
 
 PORT="${PORT:-7860}"
 
+# The UI listens on all interfaces here, so it must have a token. Generate one when none is set.
+if [[ -z "${AUTODUB_API_TOKEN:-}" ]]; then
+  AUTODUB_API_TOKEN="$("${PYTHON_BIN:-python3}" -c 'import secrets; print(secrets.token_urlsafe(24))')"
+  export AUTODUB_API_TOKEN
+  echo "AUTODUB_API_TOKEN was not set; generated one for this pod: ${AUTODUB_API_TOKEN}"
+fi
+
 echo "AutoDub starting on 0.0.0.0:${PORT}"
 echo "Media root: ${AUTODUB_MEDIA_ROOT}"
 echo "Model cache: ${AUTODUB_MODELS_DIR}"

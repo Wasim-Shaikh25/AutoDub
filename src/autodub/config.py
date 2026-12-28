@@ -147,7 +147,7 @@ class Settings(BaseSettings):
     subtitle_path: Path | None = None
     speaker_overrides: Path | None = None
 
-    host: str = "0.0.0.0"
+    host: str = "127.0.0.1"
     port: int = 7860
 
     @field_validator("tts", mode="before")

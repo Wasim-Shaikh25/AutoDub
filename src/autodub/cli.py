@@ -356,13 +356,21 @@ def merge_chunks_cmd(
 
 @app.command()
 def serve(
-    host: str = typer.Option("0.0.0.0", "--host"),
+    host: str = typer.Option("127.0.0.1", "--host", help="Interface to listen on; 0.0.0.0 exposes the UI to the network"),
     port: int = typer.Option(7860, "--port"),
+    allow_open: bool = typer.Option(False, "--allow-open", help="Listen on a network interface without an API token (not recommended)"),
     verbose: bool = typer.Option(False, "--verbose", "-v"),
 ) -> None:
     """Launch the Web UI."""
     _setup_logging(verbose)
     import uvicorn
+
+    from autodub.server.app import serve_exposure_problem
+
+    problem = serve_exposure_problem(host, allow_open=allow_open)
+    if problem:
+        console.print(f"[red]{problem}[/red]")
+        raise typer.Exit(code=2)
 
     uvicorn.run("autodub.server.app:app", host=host, port=port, reload=False)
 
