@@ -84,7 +84,7 @@ class Settings(BaseSettings):
     neural_age_model: str = ""
     whisper_draft: bool = False
     frame_snap: bool = True
-    pause_split_s: float = 0.9
+    pause_split_s: float = 0.45
     vad_pad_s: float = 0.35
     vad_search_s: float = 0.70
     internal_pause_s: float = 0.25

@@ -92,3 +92,12 @@ def test_same_speaker_dramatic_silence_stays_split():
     ]
     turns, _ = merge_speaker_turns(segs)
     assert len(turns) == 2
+
+
+def test_merge_refused_when_combined_window_would_overrun():
+    segs = [
+        _cue(12, 10.0, 12.2, "I sold more than Park Wang-yeol and everyone knows it.", "SPEAKER_00"),
+        _cue(13, 12.4, 14.4, "The system he built was heavily organized and nobody stopped it.", "SPEAKER_00"),
+    ]
+    turns, _ = merge_speaker_turns(segs)
+    assert len(turns) == 2

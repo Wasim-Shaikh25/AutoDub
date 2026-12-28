@@ -87,14 +87,15 @@ def test_turbo_vram_autoscaling_across_gpu_classes():
 
 def test_turbo_auto_workers_clamp_to_cpu_and_pending():
     a40 = [fake_gpu(48, name="NVIDIA A40")]
-    assert auto_tts_workers(a40, backend="chatterbox-turbo", device="cuda", cpu_count=9) == 9
-    assert auto_tts_workers(a40, backend="chatterbox-turbo", device="cuda", cpu_count=32) == 12
-    assert auto_tts_workers(a40, backend="chatterbox-turbo", device="cuda", cpu_count=32, pending=4) == 4
-    assert auto_tts_workers([fake_gpu(12)], backend="chatterbox-turbo", device="cuda", cpu_count=32) == 2
-    assert auto_tts_workers([fake_gpu(16)], backend="chatterbox-turbo", device="cuda", cpu_count=32) == 3
-    assert auto_tts_workers([fake_gpu(20)], backend="chatterbox-turbo", device="cuda", cpu_count=32) == 4
-    assert auto_tts_workers([fake_gpu(24)], backend="chatterbox-turbo", device="cuda", cpu_count=32) == 5
-    assert auto_tts_workers([fake_gpu(80)], backend="chatterbox-turbo", device="cuda", cpu_count=32) == 16
+    ram = dict(ram_limit_gb=256, ram_available_gb=256)
+    assert auto_tts_workers(a40, backend="chatterbox-turbo", device="cuda", cpu_count=9, **ram) == 9
+    assert auto_tts_workers(a40, backend="chatterbox-turbo", device="cuda", cpu_count=32, **ram) == 12
+    assert auto_tts_workers(a40, backend="chatterbox-turbo", device="cuda", cpu_count=32, pending=4, **ram) == 4
+    assert auto_tts_workers([fake_gpu(12)], backend="chatterbox-turbo", device="cuda", cpu_count=32, **ram) == 2
+    assert auto_tts_workers([fake_gpu(16)], backend="chatterbox-turbo", device="cuda", cpu_count=32, **ram) == 3
+    assert auto_tts_workers([fake_gpu(20)], backend="chatterbox-turbo", device="cuda", cpu_count=32, **ram) == 4
+    assert auto_tts_workers([fake_gpu(24)], backend="chatterbox-turbo", device="cuda", cpu_count=32, **ram) == 5
+    assert auto_tts_workers([fake_gpu(80)], backend="chatterbox-turbo", device="cuda", cpu_count=32, **ram) == 16
 
 
 def test_settings_cli_and_factory_register_chatterbox_turbo(tmp_data: Path):

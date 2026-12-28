@@ -19,7 +19,7 @@ from autodub.models import DialogueSegment
 
 DEFAULT_PAD_S = 0.35
 DEFAULT_MIN_GAP_S = 0.04
-INTERNAL_GAP_SPLIT_S = 0.90
+INTERNAL_GAP_SPLIT_S = 0.45
 
 
 def align_segments_to_vocals(

@@ -221,11 +221,31 @@ class ChatterboxTurboTTSBackend(TTSBackend):
                 call_kwargs = dict(supported)
                 if attempt:
                     _perturb_generation(attempt)
-                    if "temperature" in params and "temperature" not in supported:
-                        call_kwargs["temperature"] = 0.8 + 0.05 * attempt
+                    if "temperature" in params:
+                        # Lower temperature on retry: high exaggeration/temperature
+                        # triggered token_repetition and garbled words.
+                        call_kwargs["temperature"] = max(0.45, 0.7 - 0.08 * attempt)
                         call_kwargs = filter_turbo_generate_kwargs(generate, call_kwargs)
+                repetition = {"hit": False}
+
+                class _RepeatWatch(logging.Handler):
+                    def emit(self, record: logging.LogRecord) -> None:
+                        msg = record.getMessage().lower()
+                        if "token_repetition" in msg or "forcing eos" in msg:
+                            repetition["hit"] = True
+
+                watch = _RepeatWatch()
+                root = logging.getLogger("chatterbox")
+                root.addHandler(watch)
                 try:
                     wav = generate(candidate, **call_kwargs)
+                    if repetition["hit"] and attempt + 1 < CHATTERBOX_RETRY_ATTEMPTS:
+                        logger.warning(
+                            "Chatterbox-Turbo token_repetition for %r; retrying with safer sampling",
+                            candidate,
+                        )
+                        last = RuntimeError("token_repetition")
+                        continue
                     if candidate != (text or "").strip():
                         logger.info("Chatterbox-Turbo short-text fallback succeeded with %r", candidate)
                     return wav
@@ -241,6 +261,8 @@ class ChatterboxTurboTTSBackend(TTSBackend):
                     clear_cuda_cache()
                     if is_short_utterance(text) and _is_empty_reduction_error(exc):
                         break
+                finally:
+                    root.removeHandler(watch)
             if not is_short_utterance(text):
                 break
         assert last is not None

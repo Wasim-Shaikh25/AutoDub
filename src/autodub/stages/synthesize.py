@@ -345,6 +345,13 @@ def run_synthesize(
                 continue
             item["raw_duration"] = tts_dur
             item["tts_dur"] = tts_dur
+            _retry_if_gender_mismatch(item, settings, tts_owned)
+            try:
+                tts_dur = wav_duration(raw_path)
+            except Exception:
+                pass
+            item["raw_duration"] = tts_dur
+            item["tts_dur"] = tts_dur
             item["candidates"] = [RewriteCandidate(text=item["text"], duration=tts_dur, attempt=0, path=str(raw_path))]
             item["attempt_rows"] = [
                 {
@@ -1346,12 +1353,54 @@ def _boost_emotion_from_line(
             speaker_median_rms=speaker_median_rms,
             tagged=EmotionTag(seg.emotion, blend_emotion_intensity(seg.emotion_intensity, audio_intensity)),
         )
-        if is_high_emotion(tag.emotion, tag.intensity) or tag.intensity > seg.emotion_intensity:
+        if tag.emotion != "neutral" and (
+            is_high_emotion(tag.emotion, tag.intensity) or tag.intensity > seg.emotion_intensity
+        ):
             seg.emotion = tag.emotion
-        seg.emotion_intensity = max(float(seg.emotion_intensity), float(tag.intensity), float(audio_intensity) * 0.9)
-        seg.emotion_intensity = min(1.0, float(seg.emotion_intensity))
+        # Do not lift a calm documentary line to 0.8+ just because the trailer mix is loud.
+        blended = max(float(seg.emotion_intensity), float(tag.intensity))
+        if tag.emotion in {"neutral", "sad", "tender", "whisper"}:
+            blended = min(blended, 0.52)
+        seg.emotion_intensity = min(1.0, blended)
     except Exception:
         return
+
+
+def _retry_if_gender_mismatch(item: dict, settings: Settings, tts) -> None:
+    """Re-synthesize when the take's pitch gender conflicts with the speaker."""
+    if settings.backend == "stub" or tts is None:
+        return
+    seg = item["seg"]
+    expected = str(getattr(seg, "gender", "") or "").strip().lower()
+    raw_path = Path(item["raw_path"])
+    if expected not in {"male", "female"} or not raw_path.exists():
+        return
+    try:
+        dubbed, _f0 = estimate_wav_gender(raw_path)
+    except Exception:
+        return
+    if not genders_conflict(expected, dubbed):
+        return
+    logger.warning(
+        "Stage 5 gender mismatch on %s: speaker=%s dubbed=%s; retrying with safer sampling",
+        seg.id,
+        expected,
+        dubbed,
+    )
+    try:
+        tts.synthesize(
+            item["text"],
+            raw_path,
+            language=settings.target_lang,
+            speaker_ref=Path(item["speaker_ref"]) if item.get("speaker_ref") else None,
+            exaggeration=min(0.45, float(settings.chatterbox_exaggeration or 0.5)),
+            emotion="neutral",
+            emotion_intensity=0.35,
+            emotion_ref=Path(item["emotion_ref"]) if item.get("emotion_ref") else None,
+            temperature=0.55,
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Gender-mismatch retry failed for %s (%s)", seg.id, exc)
 
 
 def _line_gender(seg: DialogueSegment, line_ref: Path | None = None, cache: _Stage5PrepCache | None = None) -> str:

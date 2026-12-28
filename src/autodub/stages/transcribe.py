@@ -13,6 +13,7 @@ from autodub.asr.cuda_runtime import (
     is_cuda_shared_library_error,
     prepare_asr_cuda_runtime,
 )
+from autodub.asr.gap_recovery import recover_speech_gaps
 from autodub.asr.hallucination import filter_hallucinated_segments, is_hallucinated_segment
 from autodub.audio.align import align_segments_to_vocals, save_alignment_meta, speech_windows_for_bleed
 from autodub.audio.diarize import assign_speakers
@@ -56,7 +57,22 @@ def run_transcribe(
             label="whisper transcribe",
         )
 
-    segments = split_on_internal_pauses(segments, pause_s=settings.pause_split_s)
+    segments = split_on_internal_pauses(segments, pause_s=min(float(settings.pause_split_s), 0.45))
+    audio_wav = Path(work_dir / "stage1" / "audio.wav")
+    if settings.backend == "stub":
+        transcribe_slice = lambda path, offset: _stub_gap_slice(path, offset)
+    else:
+        transcribe_slice = lambda path, offset: _transcribe_gap_slice(path, settings, source_lang, offset)
+    before_recover = len(segments)
+    segments = recover_speech_gaps(
+        segments,
+        vocals,
+        audio_path=audio_wav if audio_wav.exists() else None,
+        transcribe_slice=transcribe_slice,
+    )
+    if len(segments) != before_recover:
+        logger.info("Speech-gap recovery: %s -> %s segments", before_recover, len(segments))
+        segments = split_on_internal_pauses(segments, pause_s=min(float(settings.pause_split_s), 0.45))
     asr_before = len(segments)
     segments, dropped_hallucinations = filter_hallucinated_segments(
         segments,
@@ -343,12 +359,56 @@ def _stub_transcribe(vocals: Path) -> list[DialogueSegment]:
     return segments
 
 
-def _whisper_transcribe(vocals: Path, settings: Settings, source_lang: str) -> list[DialogueSegment]:
+def _stub_gap_slice(wav_path: Path, offset_s: float) -> list[DialogueSegment]:
+    shifted: list[DialogueSegment] = []
+    for seg in _stub_transcribe(wav_path):
+        cloned = DialogueSegment.from_dict(seg.to_dict())
+        cloned.start = float(cloned.start) + float(offset_s)
+        cloned.end = float(cloned.end) + float(offset_s)
+        shifted.append(cloned)
+    return shifted
+
+
+def _transcribe_gap_slice(
+    wav_path: Path,
+    settings: Settings,
+    source_lang: str,
+    offset_s: float,
+) -> list[DialogueSegment]:
+    """Re-transcribe one gap with VAD off and a lower no-speech gate."""
+    relaxed = settings.model_copy(deep=True)
+    relaxed.asr_max_no_speech = min(0.85, float(settings.asr_max_no_speech) + 0.15)
+    segments = _whisper_transcribe(wav_path, relaxed, source_lang, vad_filter=False)
+    shifted: list[DialogueSegment] = []
+    for seg in segments:
+        cloned = DialogueSegment.from_dict(seg.to_dict())
+        cloned.start = float(cloned.start) + float(offset_s)
+        cloned.end = float(cloned.end) + float(offset_s)
+        words = []
+        for word in cloned.words or []:
+            item = dict(word)
+            for key in ("start", "end"):
+                if item.get(key) is not None:
+                    item[key] = float(item[key]) + float(offset_s)
+            words.append(item)
+        cloned.words = words
+        if (cloned.text or "").strip():
+            shifted.append(cloned)
+    return shifted
+
+
+def _whisper_transcribe(
+    vocals: Path,
+    settings: Settings,
+    source_lang: str,
+    *,
+    vad_filter: bool = True,
+) -> list[DialogueSegment]:
     device = resolve_device(settings.device)
     language = whisper_code(source_lang)
     prepare_asr_cuda_runtime()
     try:
-        return _whisperx_transcribe(vocals, settings, device, language)
+        return _whisperx_transcribe(vocals, settings, device, language, vad_filter=vad_filter)
     except Exception as exc:
         if is_cuda_shared_library_error(exc):
             logger.warning(
@@ -361,7 +421,7 @@ def _whisper_transcribe(vocals: Path, settings: Settings, source_lang: str) -> l
         else:
             logger.warning("WhisperX unavailable or failed (%s); trying faster-whisper", exc)
         try:
-            return _faster_whisper_transcribe(vocals, settings, device, language)
+            return _faster_whisper_transcribe(vocals, settings, device, language, vad_filter=vad_filter)
         except Exception as fallback_exc:
             if is_cuda_shared_library_error(fallback_exc):
                 logger.error(
@@ -375,7 +435,7 @@ def _whisper_transcribe(vocals: Path, settings: Settings, source_lang: str) -> l
 
 
 def _whisperx_transcribe(
-    vocals: Path, settings: Settings, device: str, language: str
+    vocals: Path, settings: Settings, device: str, language: str, *, vad_filter: bool = True
 ) -> list[DialogueSegment]:
     prepare_asr_cuda_runtime()
     import whisperx
@@ -384,7 +444,14 @@ def _whisperx_transcribe(
     logger.info("Loading WhisperX %s on %s", settings.whisper_model, device)
     model = whisperx.load_model(settings.whisper_model, device, compute_type=compute_type, language=language)
     audio = whisperx.load_audio(str(vocals))
-    result = model.transcribe(audio, batch_size=auto_whisper_batch_size(device), language=language)
+    transcribe_kwargs = {"batch_size": auto_whisper_batch_size(device), "language": language}
+    if not vad_filter:
+        transcribe_kwargs["no_speech_threshold"] = 0.85
+    try:
+        result = model.transcribe(audio, **transcribe_kwargs)
+    except TypeError:
+        transcribe_kwargs.pop("no_speech_threshold", None)
+        result = model.transcribe(audio, **transcribe_kwargs)
     unload(model)
 
     align_model, metadata = whisperx.load_align_model(language_code=language, device=device)
@@ -406,7 +473,7 @@ def _whisperx_transcribe(
 
 
 def _faster_whisper_transcribe(
-    vocals: Path, settings: Settings, device: str, language: str
+    vocals: Path, settings: Settings, device: str, language: str, *, vad_filter: bool = True
 ) -> list[DialogueSegment]:
     prepare_asr_cuda_runtime()
     from faster_whisper import WhisperModel
@@ -429,7 +496,8 @@ def _faster_whisper_transcribe(
         str(vocals),
         language=language,
         word_timestamps=True,
-        vad_filter=True,
+        vad_filter=vad_filter,
+        no_speech_threshold=0.85 if not vad_filter else 0.6,
     )
     segments: list[DialogueSegment] = []
     for i, seg in enumerate(raw_segments):

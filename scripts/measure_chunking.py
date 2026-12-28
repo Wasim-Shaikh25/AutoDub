@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import threading
 import time
@@ -109,11 +110,20 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--tts", default="chatterbox-turbo")
     p.add_argument("--translator", default="nllb")
     p.add_argument("--device", default="auto")
+    p.add_argument(
+        "--tts-workers",
+        default=None,
+        help='Stage 5 TTS workers: auto or integer >= 1 (default: AUTODUB_TTS_WORKERS or "auto")',
+    )
     args = p.parse_args(argv)
 
     video, out = args.video.resolve(), args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     kw = dict(backend=args.backend, tts=args.tts, translator=args.translator, device=args.device)
+    if args.tts_workers is not None:
+        kw["tts_workers"] = args.tts_workers
+    elif os.environ.get("AUTODUB_TTS_WORKERS"):
+        kw["tts_workers"] = os.environ["AUTODUB_TTS_WORKERS"]
     report: dict = {"video": str(video), "chunk_seconds": args.chunk_seconds, "runs": {}}
 
     stage_times: dict[int, float] = {}

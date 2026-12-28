@@ -172,7 +172,36 @@ def is_suspicious_translation(
             return True, "literal"
     if duration_s >= 2.0 and len(words) <= 1:
         return True, "awkward_short"
+    if _looks_truncated(stripped):
+        return True, "truncated"
+    if _looks_garbled_idiom(stripped, source_text):
+        return True, "garbled_idiom"
     return False, ""
+
+
+def _looks_truncated(text: str) -> bool:
+    stripped = (text or "").strip()
+    if not stripped:
+        return False
+    if stripped.endswith((",", ";", ":", "-", "—")):
+        return True
+    last = re.findall(r"[A-Za-z']+", stripped)
+    if last and last[-1].lower() in {"was", "were", "is", "are", "the", "a", "an", "to", "of", "and", "or", "by"}:
+        return True
+    return False
+
+
+def _looks_garbled_idiom(text: str, source_text: str) -> bool:
+    lowered = (text or "").lower()
+    source = source_text or ""
+    if "마약청정국" in source and "drug-free" not in lowered and "drug free" not in lowered:
+        return True
+    if "버닝썬" in source or "버닝산" in source:
+        if "burning sun" not in lowered and "burning-sun" not in lowered:
+            return True
+    if "galvanic" in lowered or "corporatised" in lowered or "corporatized" in lowered:
+        return True
+    return False
 
 
 def verify_llm_response(

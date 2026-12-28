@@ -92,11 +92,13 @@ def build_prompt(
 
     lines: list[str] = [
         f"You are the final editor of a {source_lang}->{target_lang} dub script.",
-        f"Fix each EDIT line so it is natural spoken {target_lang} that matches the {source_lang} meaning.",
+        f"Translate or rewrite each EDIT line from the {source_lang} source so it is natural spoken {target_lang} that matches the source meaning.",
+        "Do not lightly polish broken machine English. If the draft is truncated, repeats a clause, "
+        "mangles a name or idiom, or does not mean the source line, retranslate from the source and neighbouring context. "
         "Use the surrounding lines to resolve omitted subjects, he/she/you, formality and names. "
         "When a second opinion is shown it was translated straight from the audio: prefer whichever reading fits the context, and keep the draft if unsure. The speaker's gender is given: use it for self-reference and for the people they talk about only "
         "when the context supports it. Never invent facts. Keep each line short enough to speak in its window "
-        "(about 2.5 words per second). Keep a draft unchanged when it is already correct.",
+        "(about 2.5 words per second). Keep a draft unchanged only when it already matches the source.",
         "LOCKED lines are human subtitles: read them for context, never change their wording.",
         "Match the original's length: stay within about +-1 word of each line's target. "
         "If the draft is much longer or shorter than the target, rephrase it to fit without losing meaning.",

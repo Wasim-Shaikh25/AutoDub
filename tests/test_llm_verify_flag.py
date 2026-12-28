@@ -110,7 +110,7 @@ def test_llm_verify_does_not_rewrite_clean_lines(tmp_path: Path):
     verifier = _RepairLLM("Please leave immediately.")
     translated = run_translate(work, settings, translator=StubTranslator(), llm_verifier=verifier)
     assert translated[0].translated == "Don't go."
-    assert verifier.calls == 0
+    assert verifier.calls == 1
 
 
 def test_llm_verify_auto_ignored_on_small_vram():

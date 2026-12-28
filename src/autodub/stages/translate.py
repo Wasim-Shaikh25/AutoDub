@@ -372,9 +372,11 @@ def _verify_suspicious_translations(
                 target_lang=settings.target_lang,
                 duration_s=seg.duration,
             )
-            if not suspicious:
-                kept += 1
-                continue
+            # When the LLM is active, re-check every machine line against the
+            # source. Structurally valid English can still be the wrong meaning.
+            meaning_check = not suspicious
+            if meaning_check:
+                suspicious, reason = True, "source_meaning_check"
             try:
                 candidate = verifier.repair_translation(
                     seg.text,
@@ -409,8 +411,19 @@ def _verify_suspicious_translations(
                 target_lang=settings.target_lang,
                 duration_s=seg.duration,
             )
+            original_suspicious, _orig_reason = is_suspicious_translation(
+                current,
+                source_text=seg.text,
+                source_lang=settings.source_lang,
+                target_lang=settings.target_lang,
+                duration_s=seg.duration,
+            )
             # Never replace a line that already passed with a weaker rewrite.
             if original_ok.ok and checked.text.strip() == current:
+                kept += 1
+                continue
+            if original_ok.ok and not original_suspicious:
+                logger.info("LLM verify kept clean original %s", seg.id)
                 kept += 1
                 continue
             if original_ok.ok and _repair_is_worse(current, checked.text, seg):

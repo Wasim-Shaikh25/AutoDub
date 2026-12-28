@@ -211,9 +211,11 @@ class LLMTranslator(Translator):
         """Rewrite a suspicious NLLB/subtitle line; empty string means keep the original."""
         budget = target_word_budget(duration_s)
         prompt = (
-            f"The current {target_lang} dub may be literal, awkward, garbled, or incomplete.\n"
-            f"Rewrite it as natural spoken {target_lang} dialogue that preserves the meaning "
-            f"and emotion of the original. Target ~{budget} words. Do not add notes or filler.\n"
+            f"Translate the original {source_lang} line into natural spoken {target_lang} dialogue.\n"
+            f"Use the current draft only if it already matches the source meaning. "
+            f"If the draft is garbled, truncated, repeats itself, or changes names/idioms, ignore it "
+            f"and translate again from the source. Keep names and documentary terms accurate. "
+            f"Target ~{budget} words. Do not add notes or filler.\n"
             f"Original ({source_lang}): {source_text}\n"
             f"Current ({target_lang}): {current_translation}\n"
             f'Return JSON only: {{"translation": "..."}}'

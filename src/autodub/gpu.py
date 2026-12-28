@@ -1,9 +1,9 @@
-"""GPU/VRAM profiler and VRAM-aware worker sizing.
+"""GPU/VRAM profiler and RAM/VRAM-aware worker sizing.
 
 Stage 5 (Chatterbox TTS) copies models across a pool of
-workers sized from the single active GPU's free VRAM. CPU-only hosts fall back
-to one worker. All workers stay on that one CUDA device so cloned voices stay
-consistent.
+workers sized from the single active GPU's free VRAM and from the container's
+effective RAM limit. CPU-only hosts fall back to one worker. All workers stay
+on that one CUDA device so cloned voices stay consistent.
 """
 
 from __future__ import annotations
@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 import os
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Iterable, Sequence
 
 from autodub.vram import (
@@ -36,6 +37,16 @@ INDEXTTS_MAX_WORKERS = 12
 LOCAL_LLM_MIN_TOTAL_GIB = 10.0
 LOCAL_LLM_MIN_FREE_GIB = 7.5
 LOCAL_LLM_FOOTPRINT_GIB = 6.5
+
+# Host RAM per spawned Stage 5 worker. RunPod Chatterbox-Turbo workers used ~4.5–5.5 GiB RSS;
+# budget 5.5 GiB (6.0 for IndexTTS2) so a short spike still fits.
+TTS_RAM_PER_WORKER_GB = 5.5
+INDEXTTS_RAM_PER_WORKER_GB = 6.0
+# Parent process, loaded/cached artifacts, page cache, and OS/cgroup headroom.
+TTS_RAM_BASE_RESERVE_GB = 12.0
+TTS_RAM_AVAILABLE_RESERVE_GB = 4.0
+# cgroup v1 reports this (or similar) when no limit is set.
+_CGROUP_UNLIMITED_SENTINEL = 1 << 60
 
 
 @dataclass(frozen=True)
@@ -84,6 +95,12 @@ class WorkerPlan:
     gpu: dict = field(default_factory=dict)
     per_worker_gb: float = TTS_VRAM_PER_WORKER_GB
     reserve_gb: float = TTS_HEADROOM_GB
+    vram_workers: int = 1
+    ram_workers: int = 1
+    ram_limit_gb: float = 0.0
+    ram_available_gb: float | None = None
+    ram_per_worker_gb: float = TTS_RAM_PER_WORKER_GB
+    ram_reserve_gb: float = TTS_RAM_BASE_RESERVE_GB
 
     def to_dict(self) -> dict:
         return {
@@ -95,6 +112,12 @@ class WorkerPlan:
             "gpu": dict(self.gpu),
             "per_worker_gb": self.per_worker_gb,
             "reserve_gb": self.reserve_gb,
+            "vram_workers": self.vram_workers,
+            "ram_workers": self.ram_workers,
+            "ram_limit_gb": self.ram_limit_gb,
+            "ram_available_gb": self.ram_available_gb,
+            "ram_per_worker_gb": self.ram_per_worker_gb,
+            "ram_reserve_gb": self.ram_reserve_gb,
         }
 
 
@@ -184,6 +207,214 @@ def tts_budget_for_backend(backend: str) -> tuple[float, float, int]:
             CHATTERBOX_TURBO_MAX_WORKERS,
         )
     return TTS_VRAM_PER_WORKER_GB, TTS_HEADROOM_GB, TTS_MAX_WORKERS
+
+
+def tts_ram_per_worker_gb(backend: str) -> float:
+    name = (backend or "chatterbox").strip().lower().replace("_", "-")
+    if name == "indextts2":
+        return INDEXTTS_RAM_PER_WORKER_GB
+    return TTS_RAM_PER_WORKER_GB
+
+
+def _bytes_to_gb(value: int | float | None) -> float | None:
+    if value is None:
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    if number <= 0:
+        return None
+    return number / (1024**3)
+
+
+def _read_int_file(path: Path) -> int | None:
+    try:
+        text = path.read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    if not text or text.lower() == "max":
+        return None
+    try:
+        value = int(text.split()[0])
+    except ValueError:
+        return None
+    return value if value > 0 else None
+
+
+def host_ram_bytes() -> int | None:
+    """Physical host RAM from sysconf, falling back to /proc/meminfo."""
+    try:
+        page = int(os.sysconf("SC_PAGE_SIZE"))
+        pages = int(os.sysconf("SC_PHYS_PAGES"))
+        if page > 0 and pages > 0:
+            return page * pages
+    except (AttributeError, OSError, ValueError):
+        pass
+    try:
+        for line in Path("/proc/meminfo").read_text(encoding="utf-8").splitlines():
+            if line.startswith("MemTotal:"):
+                parts = line.split()
+                return int(parts[1]) * 1024
+    except (OSError, IndexError, ValueError):
+        return None
+    return None
+
+
+def host_available_ram_bytes() -> int | None:
+    try:
+        for line in Path("/proc/meminfo").read_text(encoding="utf-8").splitlines():
+            if line.startswith("MemAvailable:"):
+                return int(line.split()[1]) * 1024
+    except (OSError, IndexError, ValueError):
+        return None
+    return None
+
+
+def _cgroup_search_roots(cgroup_root: Path | None = None, proc_cgroup: Path | None = None) -> list[Path]:
+    roots: list[Path] = []
+    base = Path(cgroup_root) if cgroup_root is not None else Path("/sys/fs/cgroup")
+    roots.append(base)
+    proc_path = Path(proc_cgroup) if proc_cgroup is not None else Path("/proc/self/cgroup")
+    try:
+        lines = proc_path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        lines = []
+    for line in lines:
+        parts = line.split(":")
+        if len(parts) < 3:
+            continue
+        controllers, rel = parts[1], parts[2]
+        rel = rel.lstrip("/")
+        if controllers == "":
+            roots.append(base / rel if rel else base)
+        elif "memory" in controllers.split(","):
+            roots.append(base / "memory" / rel if rel else base / "memory")
+            roots.append(base / rel if rel else base)
+    # Preserve order while dropping duplicates.
+    seen: set[str] = set()
+    unique: list[Path] = []
+    for root in roots:
+        key = str(root)
+        if key in seen:
+            continue
+        seen.add(key)
+        unique.append(root)
+    return unique
+
+
+def cgroup_ram_limit_bytes(
+    host_bytes: int | None = None,
+    *,
+    cgroup_root: Path | None = None,
+    proc_cgroup: Path | None = None,
+) -> int | None:
+    """Smallest valid cgroup memory limit, ignoring unlimited sentinels above host RAM."""
+    host = host_bytes if host_bytes is not None else host_ram_bytes()
+    found: list[int] = []
+    for root in _cgroup_search_roots(cgroup_root, proc_cgroup):
+        for name in ("memory.max", "memory.limit_in_bytes"):
+            value = _read_int_file(root / name)
+            if value is None:
+                continue
+            if value >= _CGROUP_UNLIMITED_SENTINEL:
+                continue
+            if host is not None and host > 0 and value > host:
+                continue
+            found.append(value)
+    return min(found) if found else None
+
+
+def cgroup_available_ram_bytes(
+    *,
+    cgroup_root: Path | None = None,
+    proc_cgroup: Path | None = None,
+    host_bytes: int | None = None,
+) -> int | None:
+    host = host_bytes if host_bytes is not None else host_ram_bytes()
+    available: list[int] = []
+    for root in _cgroup_search_roots(cgroup_root, proc_cgroup):
+        limit = None
+        current = None
+        for limit_name, current_name in (
+            ("memory.max", "memory.current"),
+            ("memory.limit_in_bytes", "memory.usage_in_bytes"),
+        ):
+            limit_val = _read_int_file(root / limit_name)
+            current_val = _read_int_file(root / current_name)
+            if limit_val is None or current_val is None:
+                continue
+            if limit_val >= _CGROUP_UNLIMITED_SENTINEL:
+                continue
+            if host is not None and host > 0 and limit_val > host:
+                continue
+            limit, current = limit_val, current_val
+            break
+        if limit is None or current is None:
+            continue
+        available.append(max(0, limit - current))
+    return min(available) if available else None
+
+
+def effective_ram_limit_bytes(
+    *,
+    host_bytes: int | None = None,
+    cgroup_bytes: int | None = None,
+    cgroup_root: Path | None = None,
+    proc_cgroup: Path | None = None,
+) -> int | None:
+    """Minimum of host RAM and any valid cgroup limit."""
+    host = host_ram_bytes() if host_bytes is None else host_bytes
+    cgroup = (
+        cgroup_ram_limit_bytes(host, cgroup_root=cgroup_root, proc_cgroup=proc_cgroup)
+        if cgroup_bytes is None
+        else cgroup_bytes
+    )
+    values = [int(v) for v in (host, cgroup) if v is not None and int(v) > 0]
+    return min(values) if values else None
+
+
+def effective_available_ram_bytes(
+    *,
+    host_available: int | None = None,
+    cgroup_available: int | None = None,
+    cgroup_root: Path | None = None,
+    proc_cgroup: Path | None = None,
+) -> int | None:
+    host = host_available_ram_bytes() if host_available is None else host_available
+    cgroup = (
+        cgroup_available_ram_bytes(cgroup_root=cgroup_root, proc_cgroup=proc_cgroup)
+        if cgroup_available is None
+        else cgroup_available
+    )
+    values = [int(v) for v in (host, cgroup) if v is not None and int(v) > 0]
+    return min(values) if values else None
+
+
+def workers_for_ram(
+    limit_gb: float | None,
+    *,
+    available_gb: float | None = None,
+    per_worker_gb: float = TTS_RAM_PER_WORKER_GB,
+    reserve_gb: float = TTS_RAM_BASE_RESERVE_GB,
+    available_reserve_gb: float = TTS_RAM_AVAILABLE_RESERVE_GB,
+    max_workers: int = TTS_MAX_WORKERS,
+    min_workers: int = 1,
+) -> int:
+    """How many TTS workers fit in RAM after reserving parent/OS headroom."""
+    if per_worker_gb <= 0:
+        return max(1, min_workers)
+    budgets: list[float] = []
+    if limit_gb is not None and float(limit_gb) > 0:
+        budgets.append(max(0.0, float(limit_gb) - float(reserve_gb)))
+    if available_gb is not None and float(available_gb) > 0:
+        budgets.append(max(0.0, float(available_gb) - float(available_reserve_gb)))
+    if not budgets:
+        return max(min_workers, int(max_workers))
+    fitted = int(min(budgets) // float(per_worker_gb))
+    if fitted < 1:
+        fitted = 1
+    return max(min_workers, min(int(max_workers), fitted))
 
 
 def tts_workers_for_gpu(total_gb: float, *, backend: str = "chatterbox") -> int:
@@ -316,8 +547,11 @@ def plan_tts_workers(
     chunk_workers: int = 1,
     cpu_count: int | None = None,
     pending: int | None = None,
+    ram_limit_gb: float | None = None,
+    ram_available_gb: float | None = None,
 ) -> WorkerPlan:
     per, reserve, cap = tts_budget_for_backend(backend)
+    ram_per = tts_ram_per_worker_gb(backend)
     empty = WorkerPlan(
         computed=1,
         clamped=1,
@@ -326,13 +560,25 @@ def plan_tts_workers(
         backend=backend,
         per_worker_gb=per,
         reserve_gb=reserve,
+        ram_per_worker_gb=ram_per,
+        ram_reserve_gb=TTS_RAM_BASE_RESERVE_GB,
     )
     if (device or "cpu").lower() == "cpu" or backend in {"stub", "edge"}:
         return empty
     gpu = primary_gpu(gpus)
     if gpu is None:
         return empty
-    computed = _share_with_chunks(tts_workers_for_gpu(gpu.budget_gb(), backend=backend), chunk_workers)
+    if ram_limit_gb is None and ram_available_gb is None:
+        ram_limit_gb = _bytes_to_gb(effective_ram_limit_bytes())
+        ram_available_gb = _bytes_to_gb(effective_available_ram_bytes())
+    vram_workers = tts_workers_for_gpu(gpu.budget_gb(), backend=backend)
+    ram_workers = workers_for_ram(
+        ram_limit_gb,
+        available_gb=ram_available_gb,
+        per_worker_gb=ram_per,
+        max_workers=cap,
+    )
+    computed = _share_with_chunks(min(vram_workers, ram_workers), chunk_workers)
     clamped = clamp_worker_count(computed, cpu_count=cpu_count, pending=pending, max_workers=cap)
     return WorkerPlan(
         computed=computed,
@@ -343,6 +589,12 @@ def plan_tts_workers(
         gpu=gpu.to_dict(),
         per_worker_gb=per,
         reserve_gb=reserve,
+        vram_workers=vram_workers,
+        ram_workers=ram_workers,
+        ram_limit_gb=float(ram_limit_gb or 0.0),
+        ram_available_gb=ram_available_gb,
+        ram_per_worker_gb=ram_per,
+        ram_reserve_gb=TTS_RAM_BASE_RESERVE_GB,
     )
 
 
@@ -357,13 +609,21 @@ def log_worker_plan(plan: WorkerPlan, *, stage: str) -> None:
         )
     else:
         gpu_bit = "cpu"
+    ram_avail = "n/a" if plan.ram_available_gb is None else f"{float(plan.ram_available_gb):.2f}GiB"
     logger.info(
-        "%s worker plan: gpu=[%s] per_worker=%.2fGiB reserve=%.2fGiB computed=%s clamped=%s "
-        "cpu_count=%s pending=%s",
+        "%s worker plan: gpu=[%s] vram_workers=%s per_worker_vram=%.2fGiB reserve_vram=%.2fGiB "
+        "ram_limit=%.2fGiB ram_available=%s ram_workers=%s per_worker_ram=%.2fGiB ram_reserve=%.2fGiB "
+        "computed=%s clamped=%s cpu_count=%s pending=%s",
         stage,
         gpu_bit,
+        plan.vram_workers,
         plan.per_worker_gb,
         plan.reserve_gb,
+        plan.ram_limit_gb,
+        ram_avail,
+        plan.ram_workers,
+        plan.ram_per_worker_gb,
+        plan.ram_reserve_gb,
         plan.computed,
         plan.clamped,
         plan.cpu_count,
@@ -379,6 +639,8 @@ def auto_tts_workers(
     chunk_workers: int = 1,
     cpu_count: int | None = None,
     pending: int | None = None,
+    ram_limit_gb: float | None = None,
+    ram_available_gb: float | None = None,
 ) -> int:
     return plan_tts_workers(
         gpus,
@@ -387,6 +649,8 @@ def auto_tts_workers(
         chunk_workers=chunk_workers,
         cpu_count=cpu_count,
         pending=pending,
+        ram_limit_gb=ram_limit_gb,
+        ram_available_gb=ram_available_gb,
     ).clamped
 
 

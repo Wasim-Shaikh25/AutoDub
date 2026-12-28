@@ -253,10 +253,24 @@ def keyframes_between(video: Path, lo: float, hi: float) -> list[float]:
     return sorted(times)
 
 
-def keyframe_at_or_before(video: Path, t: float, *, lookback_s: float = 60.0) -> float | None:
-    """Time of the last video keyframe at or before ``t`` (what ``ffmpeg -ss t -c copy`` seeks to)."""
+def keyframe_at_or_before(
+    video: Path,
+    t: float,
+    *,
+    lookback_s: float = 60.0,
+    lookahead_s: float = 0.25,
+) -> float | None:
+    """Time of the last video keyframe at or before ``t`` (what ``ffmpeg -ss t -c copy`` seeks to).
+
+    The first keyframe can sit a few dozen milliseconds after ``format_start`` (edit lists, AAC
+    priming, MKV with a negative audio start). When nothing is at or before ``t``, accept the
+    first keyframe in a short lookahead so chunk 0 still reuses the prepare pass.
+    """
     times = keyframes_between(video, t - lookback_s, t)
-    return max(times) if times else None
+    if times:
+        return max(times)
+    ahead = keyframes_between(video, t, t + max(0.0, float(lookahead_s)))
+    return min(ahead) if ahead else None
 
 
 def _shift_row(item: dict, k: float, chunk_duration: float) -> dict | None:
@@ -334,11 +348,20 @@ def make_prepare_seeder(
         format_start = float(meta.get("format_start") or 0.0)
         key = keyframe_at_or_before(source_video, start + format_start)
         if key is None:
+            logger.warning(
+                "No keyframe near %.3fs (format_start=%.3fs); running stages 1-3 for this chunk",
+                start + format_start,
+                format_start,
+            )
             return False
         k = max(0.0, key - video_start)
         expected = end - k
         chunk_duration = probe_duration(sliced_video)
-        if abs(chunk_duration - expected) > 0.35:
+        # Copy-sliced containers routinely differ from the planned window by a few hundred
+        # milliseconds (AAC priming, HEVC GOP padding). The sliced file is the timeline a
+        # stages 1-3 rerun would also see, so reuse that duration unless the slice is wildly off.
+        slack = max(2.0, 0.15 * max(expected, 0.2))
+        if chunk_duration <= 0.05 or abs(chunk_duration - expected) > slack:
             logger.warning(
                 "Chunk slice is %.2fs but the prepared timeline expects %.2fs; running stages 1-3 for this chunk",
                 chunk_duration, expected,

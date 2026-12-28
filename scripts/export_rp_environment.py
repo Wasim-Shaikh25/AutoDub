@@ -2,8 +2,8 @@
 """Write RunPod-style SSH environment files with shell-safe quoting.
 
 Docker/RunPod injects env vars into PID 1, but SSH sessions do not inherit
-them. Official RunPod images write /etc/rp_environment and source it from
-login profiles. Non-interactive `ssh host command` also needs BASH_ENV.
+them. Login and interactive shells source /etc/rp_environment. Non-interactive
+`ssh host command` gets the same values from PAM /etc/environment.
 """
 
 from __future__ import annotations
@@ -15,7 +15,23 @@ import sys
 from pathlib import Path
 
 _NAME = re.compile(r"^[A-Z_][A-Z0-9_]*$")
-_SKIP = {"PUBLIC_KEY"}
+_SKIP = {
+    "PUBLIC_KEY",
+    "PWD",
+    "OLDPWD",
+    "SHLVL",
+    "_",
+    "PPID",
+    "BASH_ENV",
+    "ENV",
+    "HOME",
+    "HOSTNAME",
+    "TERM",
+    "SSH_CLIENT",
+    "SSH_CONNECTION",
+    "SSH_TTY",
+}
+_MANAGED_MARK = "# autodub-managed"
 
 
 def collect_exports(environ: dict[str, str] | None = None) -> list[tuple[str, str]]:
@@ -28,10 +44,16 @@ def collect_exports(environ: dict[str, str] | None = None) -> list[tuple[str, st
     return pairs
 
 
+def _shell_default_export(name: str, value: str) -> str:
+    """Set NAME only when it is unset, so per-command overrides survive sourcing."""
+    return f'[ -n "${{{name}+x}}" ] || export {name}={shlex.quote(value)}'
+
+
 def write_rp_environment(path: Path, pairs: list[tuple[str, str]]) -> None:
-    lines = [f"export {name}={shlex.quote(value)}" for name, value in pairs]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lines = [_shell_default_export(name, value) for name, value in pairs]
     path.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
-    path.chmod(0o644)
+    path.chmod(0o600)
 
 
 def ensure_sourced(path: Path, rp_environment: Path) -> None:
@@ -55,23 +77,38 @@ def pam_quote(value: str) -> str:
     return value
 
 
+def _is_multiline(value: str) -> bool:
+    return "\n" in value or "\r" in value
+
+
+def rewrite_etc_environment(path: Path, pairs: list[tuple[str, str]]) -> None:
+    existing = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+    kept: list[str] = []
+    skip_managed = False
+    exported = {name for name, _ in pairs}
+    for line in existing:
+        if line.strip() == _MANAGED_MARK:
+            skip_managed = True
+            continue
+        if skip_managed:
+            continue
+        key = line.split("=", 1)[0] if "=" in line else ""
+        if key == "BASH_ENV" or key in exported or key in _SKIP:
+            continue
+        kept.append(line)
+    kept.append(_MANAGED_MARK)
+    for name, value in pairs:
+        if _is_multiline(value):
+            continue
+        kept.append(f"{name}={pam_quote(value)}")
+    path.write_text("\n".join(kept) + "\n", encoding="utf-8")
+
+
 def upsert_etc_environment(path: Path, key: str, value: str) -> None:
-    lines: list[str] = []
-    if path.exists():
-        lines = path.read_text(encoding="utf-8").splitlines()
-    prefix = f"{key}="
-    replaced = False
-    out: list[str] = []
-    rendered = f"{key}={pam_quote(value)}"
-    for line in lines:
-        if line.startswith(prefix):
-            out.append(rendered)
-            replaced = True
-        else:
-            out.append(line)
-    if not replaced:
-        out.append(rendered)
-    path.write_text("\n".join(out) + "\n", encoding="utf-8")
+    """Compatibility helper used by older tests; multiline values are skipped."""
+    if _is_multiline(value) or key in _SKIP or key == "BASH_ENV":
+        return
+    rewrite_etc_environment(path, [(key, value)])
 
 
 def main(argv: list[str]) -> int:
@@ -86,12 +123,11 @@ def main(argv: list[str]) -> int:
     ensure_sourced(bashrc, rp_environment)
     ensure_sourced(profile, rp_environment)
     ensure_sourced(profile_d, rp_environment)
-    # Non-interactive `ssh host command` runs bash -c and skips profile/bashrc.
     # pam_env reads /etc/environment for every SSH session, including commands.
+    # Do not set BASH_ENV: that would re-apply the snapshot in every child bash
+    # and clobber per-invocation overrides.
     if etc_environment.parent.exists():
-        for name, value in pairs:
-            upsert_etc_environment(etc_environment, name, value)
-        upsert_etc_environment(etc_environment, "BASH_ENV", str(rp_environment))
+        rewrite_etc_environment(etc_environment, pairs)
     print(f"EXPORTED {len(pairs)} vars to {rp_environment}")
     return 0
 

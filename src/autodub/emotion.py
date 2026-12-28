@@ -48,9 +48,9 @@ _INDEX_VECTORS: dict[str, list[float]] = {
 _CHATTERBOX: dict[str, tuple[float, float, float]] = {
     "neutral": (0.42, 0.14, 0.48),
     "happy": (0.62, 0.36, 0.34),
-    "angry": (0.78, 0.40, 0.26),
-    "sad": (0.60, 0.34, 0.38),
-    "excited": (0.82, 0.38, 0.24),
+    "angry": (0.62, 0.22, 0.32),
+    "sad": (0.52, 0.22, 0.40),
+    "excited": (0.60, 0.20, 0.32),
     "fearful": (0.70, 0.36, 0.30),
     "whisper": (0.30, 0.12, 0.60),
     "sarcastic": (0.64, 0.30, 0.30),
@@ -201,7 +201,8 @@ def chatterbox_prosody(
     # Blend the configured defaults with the emotion curve so calm lines stay natural.
     exaggeration = (0.25 * base_exaggeration) + (0.75 * (base + gain * tag.intensity))
     cfg_weight = (0.3 * base_cfg) + (0.7 * cfg)
-    exaggeration = max(0.25, min(1.25, exaggeration))
+    # Keep Chatterbox-Turbo in a natural band; high exaggeration drove token repetition.
+    exaggeration = max(0.25, min(0.72, exaggeration))
     cfg_weight = max(0.18, min(0.80, cfg_weight))
     return round(exaggeration, 3), round(cfg_weight, 3)
 
@@ -224,17 +225,19 @@ def intensity_from_waveform(audio, sample_rate: int) -> float:
     energy = float(np.median(rms))
     dynamics = float(np.std(rms) / (np.mean(rms) + 1e-6))
     peak = float(np.max(np.abs(mono)))
-    score = 0.18 + min(0.55, energy * 3.4) + min(0.22, dynamics * 0.40) + min(0.18, peak * 0.28)
-    return float(max(0.12, min(1.0, score)))
+    # Trailer / documentary speech is often loud without being angry. Keep the
+    # default band calm unless energy and dynamics are both high.
+    score = 0.16 + min(0.32, energy * 1.8) + min(0.16, dynamics * 0.28) + min(0.12, peak * 0.18)
+    return float(max(0.12, min(0.78, score)))
 
 
 def blend_emotion_intensity(tagged: float, audio_intensity: float) -> float:
     tagged_v = float(tagged)
     audio_v = float(audio_intensity)
     # Keep shouted / tense delivery from being averaged back down to a calm tag.
-    if audio_v >= 0.62:
-        return clamp_intensity(max(tagged_v, 0.45 * tagged_v + 0.55 * audio_v, 0.55))
-    return clamp_intensity(0.40 * tagged_v + 0.60 * audio_v)
+    if audio_v >= 0.72:
+        return clamp_intensity(max(tagged_v, 0.55 * tagged_v + 0.45 * audio_v, 0.50))
+    return clamp_intensity(0.55 * tagged_v + 0.45 * audio_v)
 
 
 def is_high_emotion(emotion: str | None, intensity: float | None = 0.4) -> bool:
@@ -263,14 +266,14 @@ def score_vocal_arousal(
     peak = max(0.0, float(intensity_peak))
     median = float(speaker_median_rms) if speaker_median_rms and speaker_median_rms > 1e-5 else max(rms, 0.04)
     relative = rms / max(median, 1e-4)
-    score = 0.22
-    score += min(0.38, max(0.0, relative - 0.85) * 0.42)
-    score += min(0.18, peak * 0.45)
-    score += min(0.12, float(intensity_std) * 1.4)
-    score += min(0.10, float(f0_std) / 180.0)
-    score += min(0.08, abs(float(f0_slope)) / 80.0)
-    score += min(0.10, max(0.0, float(cadence) - 3.5) * 0.04)
-    return float(max(0.12, min(0.98, score)))
+    score = 0.20
+    score += min(0.24, max(0.0, relative - 1.05) * 0.28)
+    score += min(0.12, peak * 0.28)
+    score += min(0.08, float(intensity_std) * 1.0)
+    score += min(0.08, float(f0_std) / 220.0)
+    score += min(0.06, abs(float(f0_slope)) / 100.0)
+    score += min(0.08, max(0.0, float(cadence) - 4.5) * 0.03)
+    return float(max(0.12, min(0.88, score)))
 
 
 def classify_line_emotion(
@@ -301,33 +304,29 @@ def classify_line_emotion(
     emotion = lexical.emotion
     intensity = max(lexical.intensity, arousal)
     raw = text or ""
-    shouted = intensity_class in {"loud", "shout"} or intensity_peak >= 0.22 or intensity_mean >= 0.12
-    tense = f0_std >= 28.0 or abs(f0_slope) >= 12.0 or cadence >= 5.8
+    shouted = intensity_class == "shout" or (intensity_peak >= 0.55 and intensity_mean >= 0.28)
+    tense = f0_std >= 42.0 or abs(f0_slope) >= 18.0 or cadence >= 6.8
     if intensity_class == "whisper":
         emotion = "whisper"
         intensity = min(intensity, 0.38)
-    elif shouted and (tense or raw.strip().endswith("!") or emotion in {"angry", "urgent", "neutral", "excited"}):
+    elif shouted and tense and (emotion in {"angry", "urgent"} or raw.strip().endswith("!")):
         if emotion in {"sad", "whisper"} and intensity < 0.7:
             pass
-        elif tone == "high" or emotion == "angry" or raw.strip().endswith("!"):
-            emotion = "angry" if (emotion in {"angry", "neutral", "urgent"} or shouted) else emotion
-            if emotion == "neutral":
-                emotion = "angry"
-        elif emotion == "neutral":
-            emotion = "excited"
-        intensity = max(intensity, 0.62 if intensity_class == "loud" else 0.78)
-    elif cadence >= 6.2 and emotion in {"neutral", "urgent"}:
+        elif emotion == "angry" or raw.strip().endswith("!"):
+            emotion = "angry" if emotion in {"angry", "urgent", "neutral"} else emotion
+        intensity = max(intensity, 0.62)
+    elif shouted and emotion == "neutral" and tense:
+        emotion = "determined"
+        intensity = max(intensity, 0.52)
+    elif cadence >= 6.8 and emotion in {"neutral", "urgent"} and lexical.emotion != "neutral":
         emotion = "urgent"
-        intensity = max(intensity, 0.58)
-    elif tone == "high" and f0_slope > 10 and emotion == "neutral":
-        emotion = "excited"
-        intensity = max(intensity, 0.56)
-    if raw.strip().endswith("!"):
-        intensity = max(intensity, 0.64)
-        if emotion == "neutral":
-            emotion = "excited" if not shouted else "angry"
-    intensity = clamp_intensity(intensity)
-    if is_high_emotion(emotion, intensity):
         intensity = max(intensity, 0.55)
-        intensity = min(0.95, intensity)
+    if raw.strip().endswith("!") and lexical.emotion != "neutral":
+        intensity = max(intensity, 0.60)
+    intensity = clamp_intensity(intensity)
+    if emotion in {"neutral", "sad", "tender", "whisper"}:
+        intensity = min(intensity, 0.52)
+    elif is_high_emotion(emotion, intensity):
+        intensity = max(intensity, 0.55)
+        intensity = min(0.88, intensity)
     return EmotionTag(emotion, intensity).clamped()

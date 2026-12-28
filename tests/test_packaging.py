@@ -299,6 +299,10 @@ def test_start_sh_exports_runpod_env_and_installs_public_key(tmp_path):
         "AUTODUB_MODELS_DIR": "/workspace/models",
         "TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD": "1",
         "AUTODUB_QUOTE_TEST": 'a b"c$d',
+        "PWD": "/app",
+        "SHLVL": "1",
+        "OLDPWD": "/tmp",
+        "BASH_ENV": "/tmp/should-not-export",
     }
     import subprocess
 
@@ -320,12 +324,18 @@ def test_start_sh_exports_runpod_env_and_installs_public_key(tmp_path):
     assert "export LD_LIBRARY_PATH=" in exported
     assert "export AUTODUB_MODELS_DIR=" in exported
     assert "PUBLIC_KEY" not in exported
+    assert "PWD=" not in exported
+    assert "SHLVL=" not in exported
+    assert "OLDPWD=" not in exported
+    assert "BASH_ENV=" not in exported
+    assert oct(rp_env.stat().st_mode & 0o777) == "0o600"
     bashrc = (ssh_home / ".bashrc").read_text(encoding="utf-8")
     assert str(rp_env) in bashrc
     assert str(rp_env) in profile.read_text(encoding="utf-8")
     assert str(rp_env) in profile_d.read_text(encoding="utf-8")
     etc_env = etc_environment.read_text(encoding="utf-8")
-    assert "BASH_ENV=" in etc_env
+    assert "BASH_ENV=" not in etc_env
+    assert "PWD=" not in etc_env
     assert "RUNPOD_POD_ID=" in etc_env
     assert "HF_HOME=" in etc_env
     assert "AUTODUB_MODELS_DIR=" in etc_env
@@ -342,6 +352,18 @@ def test_start_sh_exports_runpod_env_and_installs_public_key(tmp_path):
         env={"PATH": "/usr/bin:/bin"},
     )
     assert sourced.stdout.splitlines() == ["pod123", "rk_test", 'a b"c$d']
+    override = subprocess.run(
+        [
+            "bash",
+            "-c",
+            f"RUNPOD_POD_ID=keep-me; source {rp_env}; printf '%s' \"$RUNPOD_POD_ID\"",
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+        env={"PATH": "/usr/bin:/bin"},
+    )
+    assert override.stdout == "keep-me"
 
 
 def test_runpod_requires_successful_cache_and_has_no_lipsync():

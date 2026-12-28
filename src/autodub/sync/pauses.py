@@ -23,7 +23,7 @@ def split_on_internal_pauses(
         groups: list[list[dict]] = [[words[0]]]
         for prev, curr in zip(words, words[1:]):
             gap = float(curr["start"]) - float(prev["end"])
-            if gap > pause_s:
+            if gap >= pause_s:
                 groups.append([curr])
             else:
                 groups[-1].append(curr)

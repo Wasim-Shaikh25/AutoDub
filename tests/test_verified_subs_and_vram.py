@@ -53,7 +53,14 @@ def test_retry_pool_obeys_vram_clamp(monkeypatch, tmp_path: Path):
         return [fake_gpu(20.0, name="NVIDIA RTX 4000 Ada", free_gb=9.16)]
 
     def fake_plan(*args, **kwargs):
-        return plan_tts_workers(fake_probe(), backend="chatterbox-turbo", device="cuda", pending=4)
+        return plan_tts_workers(
+            fake_probe(),
+            backend="chatterbox-turbo",
+            device="cuda",
+            pending=4,
+            ram_limit_gb=256,
+            ram_available_gb=256,
+        )
 
     def fake_run_pool(jobs, settings, workers, on_complete=None):
         spawned.append(int(workers))

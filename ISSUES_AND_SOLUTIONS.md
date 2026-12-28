@@ -251,6 +251,51 @@ Found by the architecture review in [docs/ARCHITECTURE_PROPOSALS.md](docs/ARCHIT
 
 Not a bug: `_video_start()` returns 0.0 on purpose, because Stage 1 aligns the working timeline to the first video frame.
 
+## RunPod 2m09s Netflix Korean trailer (`new_clip_2m09s.mp4`)
+
+These findings come from a real GPU measurement run (`scripts/measure_chunking.py --chunk-seconds 30`) and from Wasim watching the single-pass dubbed MP4. The trailer has burned-in English subtitles in the pixels, so Stage 4 could not lock onto a soft target-language track.
+
+### 1. Stage 5 host-RAM OOM on the A40
+
+- **Symptom:** `auto` TTS workers sized only from VRAM spawned ~11 Chatterbox-Turbo processes (~41 GB VRAM). Each worker also used ~4–5 GB host RAM. The Secure A40 cgroup hit `memory.max = 50 GB` (`oom_kill = 5`) and Stage 5 died with no traceback.
+- **Root cause:** `plan_tts_workers` ignored container RAM. A Secure RTX 4000 Ada with `AUTODUB_TTS_WORKERS=3` finished with 0 OOMs and peaked at 50.5 GiB.
+- **Fix:** Detect the effective RAM limit from cgroup v2 `memory.max`, cgroup v1 `memory.limit_in_bytes` (ignore huge sentinels above host RAM), and host RAM, then clamp `auto` workers by `min(vram, ram, cpu, pending)` with at least 1 worker. Logs print both the VRAM and RAM limits. Explicit `AUTODUB_TTS_WORKERS=N` / `--tts-workers N` still override auto. `scripts/measure_chunking.py` now accepts `--tts-workers`.
+
+### 2. Chunk `reuse_prepare=True` still redid Stages 1–3
+
+- **Symptom:** The chunked measurement created `measure/chunked/_prepare/` and then `chunk_000` wrote its own Demucs stems and re-ran Whisper. The 30 s pass burned the remaining RunPod time on chunk 0 of 4.
+- **Root cause:** The prepare seeder refused reuse when the copy-slice duration differed from the planned window by more than 0.35 s, or when the first keyframe sat a few dozen milliseconds after `format_start` (HEVC padding, AAC priming, MKV/TS offsets). Real slices routinely miss that 0.35 s gate.
+- **Fix:** Look a short distance ahead for the first keyframe, accept copy-slice padding up to a 2 s / 15% slack, and slice the prepared stems to the actual sliced duration. Per-chunk Stage 1–3 stay skipped when prepared artifacts exist.
+
+### 3. `/etc/rp_environment` exported shell internals and `BASH_ENV`
+
+- **Symptom:** PR #29 review on `385e463`: `PWD`, `SHLVL`, `_`, and a global `BASH_ENV=/etc/rp_environment` made every non-interactive bash re-source the snapshot, clobber `$PWD`, and override `FOO=bar bash script.sh`. The file was world-readable `0644` even though it can hold `RUNPOD_API_KEY` / `HF_TOKEN`. Multiline values broke PAM `/etc/environment`.
+- **Fix:** Skip shell-internal names, write `${VAR:-...}` so explicit overrides survive, source the file only from login/interactive profiles, drop global `BASH_ENV`, write `/etc/rp_environment` as `0600`, and skip multiline values in `/etc/environment`.
+
+### 4. Dropped speech: 48 seconds of dead silence
+
+- **Symptom:** Source speech at 01:05–01:24 (“I regret taking meth the most.”) and 01:40–02:09 (“I sold more than Park Wang-yeol.”) was present at about −8 dB, but `dubbed_fg_vocals.wav` was silent for 19.6 s and 28.5 s. Only 14 segments were found in 129 s. `seg_0000` was a 9.89 s window for one short sentence; `seg_0005` was 11.40 s and merged two clauses.
+- **Root cause:** Primary Whisper/VAD dropped quiet or music-masked lines. Uncovered VAD regions were used only for bleed masking, never re-transcribed. Pause splitting waited for 0.9 s gaps, so two utterances stayed one giant window.
+- **Fix:** After primary ASR, scan gaps ≥ 1.5 s with sustained speech-band energy and re-transcribe those slices with VAD off / a lower no-speech gate, falling back to raw `audio.wav` when Demucs attenuated the voice. Split ASR segments on word-timestamp pauses ≥ 0.45 s.
+
+### 5. Frame sync, over-stretch, and turn drift
+
+- **Symptom:** `seg_0000` (`2.32–12.21`, raw 3.29 s) bloated to 7.48 s (`status=short`). `seg_0005` bloated from 6.96 s to 11.16 s. Merging `seg_0012`+`seg_0013` put 7.21 s of TTS into a 4.41 s window, causing 1.80 s start drift and 2.06 s end overrun (`status=capped`).
+- **Root cause:** Giant ASR windows made a short line look “too short,” and Stage 5 turn-merge allowed 1.0 s gaps and 14 s turns. Placement could borrow enough silence to walk the line off its true start.
+- **Fix:** Tighter ASR windows from the 0.45 s pause split. Turns still merge short same-speaker pauses, but never when the combined window would overrun by more than 0.35 s or drift the start by more than 0.25 s. Start borrow is capped at 0.25 s so short lines stay anchored at the true speech start.
+
+### 6. NLLB-200-600M gibberish survived Stage 4
+
+- **Symptom:** `"한국도 더 이상 마약청정국이 아닙니다."` became `"South Korea is no longer a drug control agency."` `"버닝썬에 대한 죄값은 치러지지 않았어요."` became `"The burning sun wasn't paid."` One line ended `"..., the system was"`. Qwen2.5-7B-Instruct was downloaded, but Stage 4 still emitted raw NLLB.
+- **Root cause:** Burned-in pixels are not a soft subtitle track. LLM verify only repaired structurally “suspicious” lines, so fluent but wrong English passed. The context pass was allowed to keep a draft that did not match the Korean source.
+- **Fix:** When the LLM is active, every machine line is re-checked against the source. Truncated clauses and known mangled idioms are suspicious. The repair/context prompts retranslate from the original Korean plus neighbouring lines instead of lightly editing broken NLLB. Clean lines that already match stay unchanged.
+
+### 7. Every line tagged angry/excited, garbled Turbo takes, gender mismatch
+
+- **Symptom:** All 14 trailer lines were `angry` or `excited` at 0.78–0.90. Chatterbox-Turbo logged `token_repetition=True`. QA reported `prosody_fails: 9/14`, `intensity_correlation: 0.46`, and `gender_mismatches: 2` (male `SPEAKER_00` / `SPEAKER_01` dubbed as female).
+- **Root cause:** Loud documentary speech crossed low RMS thresholds (`intensity_mean >= 0.12`), so `classify_line_emotion` promoted neutral lines to angry/excited. Stage 5 then forced intensity up to 90% of waveform arousal. High exaggeration drove Turbo repetition. Opposite-gender takes were not re-synthesized.
+- **Fix:** Raise shout/arousal thresholds, keep calm/serious/neutral delivery, and cap Chatterbox exaggeration in a natural band (≤ 0.72). On `token_repetition`, retry with lower temperature. After TTS, if the take’s pitch gender conflicts with the speaker, retry with safer neutral sampling.
+
 ## How to verify
 
 ```bash
