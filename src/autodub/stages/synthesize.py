@@ -891,11 +891,17 @@ def run_synthesize(
     placed_by_id = {row.get("segment_id"): row for row in report_segments}
     for item in fitted:
         row = placed_by_id.get(item.get("segment_id"))
-        if row and row.get("split_group"):
-            item["start"] = float(row["placed_start"])
-            placed_end = float(row["placed_end"])
-            item["duration"] = max(0.04, placed_end - float(row["placed_start"]))
-            _trim_fitted_clip(Path(item["path"]), item["duration"])
+        if not row:
+            continue
+        placed_start = float(row.get("placed_start", item.get("start") or 0.0))
+        placed_end = float(row.get("placed_end", placed_start + float(item.get("duration") or 0.04)))
+        placed_dur = max(0.04, placed_end - placed_start)
+        moved = abs(placed_start - float(item.get("start") or 0.0)) > 0.005
+        shortened = placed_dur + 0.01 < float(item.get("duration") or placed_dur)
+        if row.get("split_group") or moved or shortened:
+            item["start"] = placed_start
+            item["duration"] = placed_dur
+            _trim_fitted_clip(Path(item["path"]), placed_dur)
 
     ambient = [s.to_dict() for s in all_segments if s.is_ambient_bed]
     subtitle_meta = load_subtitle_meta(work_dir)
@@ -2381,7 +2387,14 @@ def _trim_fitted_clip(path: Path, duration_s: float) -> None:
         if duration_seconds(audio, sr) <= duration_s + 0.01:
             return
         n = max(1, int(round(duration_s * sr)))
-        save_wav(path, audio[:n], sr)
+        clipped = np.array(audio[:n], copy=True)
+        fade = min(n, max(1, int(round(0.015 * sr))))
+        ramp = np.linspace(1.0, 0.0, fade, dtype=np.float32)
+        if clipped.ndim == 1:
+            clipped[-fade:] *= ramp
+        else:
+            clipped[-fade:] *= ramp[:, None]
+        save_wav(path, clipped, sr)
     except Exception as exc:  # noqa: BLE001
         logger.info("Could not trim remeshed clip %s (%s)", path.name, exc)
 

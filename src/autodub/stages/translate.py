@@ -41,16 +41,15 @@ def run_translate(
     _resolve_stage4_llm_verify(settings, target_subs=target_subs, requested_verify=requested_verify)
     stub = settings.backend == "stub" or settings.translator == "stub"
     one_shot = bool(settings.one_shot_llm or settings.translator == "llm")
-    if (
+    verify_uncovered_only = (
         requested_verify is None
         and target_subs
         and not stub
         and not one_shot
         and any(seg.is_dubbed and getattr(seg, "origin", "") == "uncovered" for seg in segments)
-    ):
-        settings.llm_verify = True
-        apply_llm_vram_guard(settings)
-        logger.info("Uncovered gap lines still need Stage 4 LLM verification")
+    )
+    if verify_uncovered_only:
+        logger.info("Uncovered gap lines will be verified without rewriting target subtitles")
     needs_translator = any(
         seg.is_dubbed
         and not (
@@ -240,6 +239,8 @@ def run_translate(
         settings,
         llm_verifier=llm_verifier,
         faults=faults,
+        only_origin="uncovered" if verify_uncovered_only else None,
+        force=verify_uncovered_only,
     )
 
     payload = [s.to_dict() for s in translated]
@@ -357,9 +358,11 @@ def _verify_suspicious_translations(
     *,
     llm_verifier: Translator | None,
     faults: list[dict],
+    only_origin: str | None = None,
+    force: bool = False,
 ) -> list[DialogueSegment]:
     """Optional Stage 4 LLM pass: NLLB/subtitles write, the LLM only repairs bad lines."""
-    if settings.llm_verify is not True:
+    if settings.llm_verify is not True and not force:
         if llm_verifier is not None:
             llm_verifier.unload()
         return segments
@@ -375,6 +378,8 @@ def _verify_suspicious_translations(
             return segments
         for seg in segments:
             if not seg.is_dubbed:
+                continue
+            if only_origin and getattr(seg, "origin", "") != only_origin:
                 continue
             current = (seg.translated or "").strip()
             suspicious, reason = is_suspicious_translation(

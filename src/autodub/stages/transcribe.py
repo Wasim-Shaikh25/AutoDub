@@ -17,6 +17,7 @@ from autodub.asr.gap_recovery import recover_speech_gaps
 from autodub.asr.hallucination import filter_hallucinated_segments, is_hallucinated_segment
 from autodub.asr.uncovered import apply_uncovered_loudness, fill_uncovered_speech
 from autodub.audio.align import align_segments_to_vocals, save_alignment_meta, speech_windows_for_bleed
+from autodub.audio.vad import SpeechRegion
 from autodub.audio.diarize import assign_speakers
 from autodub.audio.speaker_evidence import build_optional_voters, temporary_voters
 from autodub.audio.gating import classify_vocal_layers
@@ -255,11 +256,7 @@ def run_transcribe(
         if getattr(seg, "origin", "") == "uncovered" and seg.is_ambient_bed
     ]
     if ambient_keep:
-        unsubtitled = [
-            region
-            for region in unsubtitled
-            if not any(region.start < b and region.end > a for a, b in ambient_keep)
-        ]
+        unsubtitled = _subtract_ambient_windows(unsubtitled, ambient_keep)
     if discovery_meta.get("subtitle_mode", "none") != "none" and crosscheck_report is not None:
         if discovery.is_target and settings.crosscheck_subtitles:
             meaning = untrusted_cues(
@@ -644,6 +641,28 @@ def _segments_from_whisper(raw: list[dict]) -> list[DialogueSegment]:
             )
         )
     return segments
+
+
+def _subtract_ambient_windows(regions, windows: list[tuple[float, float]]):
+    """Remove only the ambient intervals from unsubtitled bleed regions."""
+    kept = []
+    for region in regions:
+        pieces = [(float(region.start), float(region.end))]
+        for cut_start, cut_end in windows:
+            next_pieces = []
+            for start, end in pieces:
+                if cut_end <= start or cut_start >= end:
+                    next_pieces.append((start, end))
+                    continue
+                if start < cut_start:
+                    next_pieces.append((start, cut_start))
+                if cut_end < end:
+                    next_pieces.append((cut_end, end))
+            pieces = next_pieces
+        for start, end in pieces:
+            if end - start >= 0.05:
+                kept.append(SpeechRegion(start, end))
+    return kept
 
 
 def _write_srt(segments: list[DialogueSegment], path: Path, field: str = "text") -> None:

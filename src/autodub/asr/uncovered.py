@@ -12,7 +12,7 @@ import numpy as np
 from autodub.asr.hallucination import is_hallucinated_segment
 from autodub.audio.gating import _looks_like_laugh_or_murmur
 from autodub.audio.io import load_wav, save_wav, to_mono
-from autodub.audio.vad import detect_speech_regions, uncovered_speech_regions
+from autodub.audio.vad import detect_speech_regions, frame_rms_envelope, uncovered_speech_regions
 from autodub.models import LAYER_AMBIENT_BED, DialogueSegment
 
 logger = logging.getLogger(__name__)
@@ -22,6 +22,32 @@ MIN_GAP_S = 0.35
 MAX_GAP_S = 12.0
 CLEAR_MIN_LOGPROB = -1.0
 CLEAR_MAX_NO_SPEECH = 0.55
+
+
+def _snap_slice_end(
+    mono: np.ndarray,
+    sr: int,
+    start: float,
+    preferred_end: float,
+    region_end: float,
+    *,
+    search_s: float = 0.8,
+) -> float:
+    """Move a slice edge onto a nearby low-energy point so a word is not split."""
+    lo = max(start + MIN_GAP_S, preferred_end - search_s)
+    hi = min(region_end, preferred_end)
+    if hi - lo < 0.04 or sr <= 0:
+        return preferred_end
+    a = max(0, int(round(lo * sr)))
+    b = min(len(mono), int(round(hi * sr)))
+    if b - a < 8:
+        return preferred_end
+    env, hop_s = frame_rms_envelope(mono[a:b], sr)
+    if env.size == 0:
+        return preferred_end
+    index = int(np.argmin(env))
+    snapped = lo + (index + 0.5) * hop_s
+    return min(region_end, max(start + MIN_GAP_S, snapped))
 
 
 def subtitle_cover_windows(
@@ -125,8 +151,14 @@ def fill_uncovered_speech(
             while cursor < region_end - 1e-3:
                 start = cursor
                 end = min(region_end, start + MAX_GAP_S)
+                if region_end - end < MIN_GAP_S:
+                    end = region_end
+                elif end < region_end - 1e-3:
+                    end = _snap_slice_end(masked, sr, start, end, region_end)
                 cursor = end
                 if end - start < MIN_GAP_S:
+                    recovered.append(_ambient_placeholder(start, end, slice_index))
+                    slice_index += 1
                     continue
                 slice_path = work / f"gap_{slice_index:03d}.wav"
                 a = max(0, int(round(start * sr)))

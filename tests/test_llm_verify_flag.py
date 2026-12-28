@@ -6,7 +6,8 @@ from pathlib import Path
 from autodub.config import get_settings
 from autodub.models import DialogueSegment
 from autodub.stages.transcribe import save_segments
-from autodub.stages.translate import run_translate
+from autodub.stages.translate import _verify_suspicious_translations, run_translate
+from autodub.subtitles.meta import save_subtitle_meta
 from autodub.translate.factory import build_translator
 from autodub.translate.llm_budget import apply_llm_vram_guard
 from autodub.translate.nllb import NLLBTranslator
@@ -133,6 +134,59 @@ def test_llm_verify_replaces_fluent_wrong_nllb(tmp_path: Path):
     translated = run_translate(work, settings, translator=_Wrong(), llm_verifier=verifier)
     assert verifier.calls == 1
     assert translated[0].translated == "South Korea is no longer a drug-free country."
+
+
+def test_uncovered_verify_does_not_rewrite_target_subtitles(tmp_path: Path):
+    settings = get_settings(backend="stub", translator="stub", device="cpu", llm_verify=False, source_lang="ko", target_lang="en")
+    subtitle = DialogueSegment(
+        "seg_sub",
+        0.4,
+        2.0,
+        "가지 마",
+        translated="Don't go.",
+        origin="subtitle",
+        avg_logprob=-0.2,
+        no_speech_prob=0.04,
+    )
+    uncovered = DialogueSegment(
+        "seg_gap",
+        3.0,
+        4.4,
+        "한국도 더 이상 마약청정국이 아닙니다.",
+        translated="South Korea is no longer a drug control agency.",
+        origin="uncovered",
+        avg_logprob=-0.2,
+        no_speech_prob=0.04,
+    )
+    verifier = _RepairLLM("South Korea is no longer a drug-free country.", force_rewrite=True)
+    out = _verify_suspicious_translations(
+        [subtitle, uncovered],
+        settings,
+        llm_verifier=verifier,
+        faults=[],
+        only_origin="uncovered",
+        force=True,
+    )
+    by_id = {seg.id: seg for seg in out}
+    assert by_id["seg_sub"].translated == "Don't go."
+    assert verifier.calls == 1
+    assert by_id["seg_gap"].translated == "South Korea is no longer a drug-free country."
+
+
+def test_target_subtitles_keep_verify_off_for_the_stage(tmp_path: Path):
+    work = tmp_path / "work"
+    save_segments(
+        work,
+        [
+            DialogueSegment("seg_sub", 0.4, 2.0, "가지 마", translated="Don't go.", origin="subtitle"),
+            DialogueSegment("seg_gap", 3.0, 4.2, "가지 마 제발", translated="Don't go, please.", origin="uncovered"),
+        ],
+    )
+    save_subtitle_meta(work, {"subtitle_mode": "external_target", "cue_count": 1})
+    settings = get_settings(backend="stub", translator="stub", device="cpu", source_lang="ko", target_lang="en")
+    translated = run_translate(work, settings, translator=StubTranslator())
+    assert settings.llm_verify is not True
+    assert translated[0].translated == "Don't go."
 
 
 def test_llm_verify_auto_ignored_on_small_vram():

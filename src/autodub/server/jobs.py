@@ -224,8 +224,15 @@ class JobStore:
 
         try:
             dense = float(cfg.get("pick_dense_window") or 0.0)
-            chunks_mode = str(cfg.get("chunks") if cfg.get("chunks") is not None else "auto").strip().lower()
-            if chunks_mode in {"off", "false", "0", "no"}:
+            raw_chunks = cfg.get("chunks")
+            if raw_chunks is False or raw_chunks is None:
+                chunks_mode = "auto"
+            else:
+                chunks_mode = str(raw_chunks).strip().lower() or "auto"
+            # Legacy jobs stored chunks=false for the old unchecked box, which meant auto.
+            if chunks_mode == "false":
+                chunks_mode = "auto"
+            if chunks_mode in {"off", "0", "no"}:
                 use_chunks = False
             elif chunks_mode in {"on", "true", "1", "yes"}:
                 use_chunks = True

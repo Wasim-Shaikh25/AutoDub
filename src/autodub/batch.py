@@ -105,14 +105,18 @@ def run_batch(
     for video in chunked_videos:
         ep_out = output_dir / video.stem
         started = time.perf_counter()
-        run_chunked_episode(
-            video,
-            ep_out,
-            settings,
-            chunk_seconds=float(settings.chunk_seconds),
-            workers=settings.chunk_workers,
-            resume=resume,
-        )
+        try:
+            run_chunked_episode(
+                video,
+                ep_out,
+                settings,
+                chunk_seconds=float(settings.chunk_seconds),
+                workers=settings.chunk_workers,
+                resume=resume,
+                voice_bank_dir=voice_bank,
+            )
+        except Exception:
+            logger.exception("Chunked dub failed for %s", video.name)
         episode_times[video.name] = time.perf_counter() - started
 
     hourly = float(settings.gpu_hourly_usd)
@@ -134,7 +138,7 @@ def run_batch(
 
     elapsed_s = time.perf_counter() - batch_started
     summary = {
-        "episodes": len(videos),
+        "episodes": len(plain_videos) + len(chunked_videos),
         "output_dir": str(output_dir),
         "models_dir": str(cache_root),
         "elapsed_s": round(elapsed_s, 3),

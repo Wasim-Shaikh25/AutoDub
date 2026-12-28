@@ -5,6 +5,8 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
+from autodub.stages.transcribe import _subtract_ambient_windows
+from autodub.audio.vad import SpeechRegion
 from autodub.asr.uncovered import (
     apply_uncovered_loudness,
     fill_uncovered_speech,
@@ -113,3 +115,9 @@ def test_uncovered_loudness_keeps_measured_rms():
     by_id = {s.id: s for s in out}
     assert by_id["u"].target_db == -27.5
     assert by_id["s"].target_db == -18.0
+
+
+def test_ambient_filter_subtracts_only_the_murmur_interval():
+    regions = [SpeechRegion(1.0, 5.0)]
+    kept = _subtract_ambient_windows(regions, [(2.0, 3.0)])
+    assert [(round(r.start, 2), round(r.end, 2)) for r in kept] == [(1.0, 2.0), (3.0, 5.0)]

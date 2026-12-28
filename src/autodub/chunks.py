@@ -558,19 +558,21 @@ def run_chunked_episode(
     resume: bool = True,
     chunk_spec: str | None = None,
     reuse_prepare: bool = True,
+    voice_bank_dir: Path | None = None,
 ) -> dict:
     """Prepare a shared voice bank, dub chunks, then merge unless a single chunk was requested."""
     t0 = time.time()
     video = Path(video).resolve()
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
-    from autodub.model_pool import release_all, set_keep_models
+    from autodub.model_pool import keep_models, release_all, set_keep_models
 
     keep = bool(getattr(settings, "keep_models_loaded", True))
+    previous_keep = keep_models()
     if keep:
         set_keep_models(True)
     prep_dir = output_dir / "_prepare"
-    bank = output_dir / "voice_bank"
+    bank = Path(voice_bank_dir) if voice_bank_dir else output_dir / "voice_bank"
     prepared = prepare_shared_voice_bank(video, prep_dir, settings, voice_bank_dir=bank, translate=reuse_prepare)
     duration = float(prepared["duration"])
     spans = _speech_spans_from_prepare(prep_dir)
@@ -701,6 +703,8 @@ def run_chunked_episode(
     finally:
         if keep:
             release_all()
+            if not previous_keep:
+                set_keep_models(False)
 
 
 def _collect_chunk_stage_times(results: list[dict]) -> dict[str, float]:

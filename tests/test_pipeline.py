@@ -34,6 +34,26 @@ def test_stub_pipeline_end_to_end(tmp_data: Path, synth_video: Path):
         assert 0.92 - 1e-6 <= float(seg["speed_factor"]) <= 1.08 + 1e-6
 
 
+def test_batch_chunk_routing_uses_season_voice_bank(tmp_data: Path, monkeypatch):
+    season = tmp_data / "season"
+    season.mkdir()
+    (season / "ep01.mp4").write_bytes(b"episode")
+    seen: dict[str, str] = {}
+
+    def fake_chunked(video, output_dir, settings, **kwargs):
+        seen["bank"] = str(kwargs.get("voice_bank_dir"))
+        Path(output_dir).mkdir(parents=True, exist_ok=True)
+        return {"merged": {}}
+
+    monkeypatch.setattr("autodub.audio.ffmpeg.probe_duration", lambda _path: 800.0)
+    monkeypatch.setattr("autodub.chunks.run_chunked_episode", fake_chunked)
+    settings = get_settings(backend="stub", tts="stub", translator="stub", device="cpu", chunks="auto")
+    out = tmp_data / "season_out"
+    summary = run_batch(season, out, settings, resume=False)
+    assert summary["episodes"] == 1
+    assert seen["bank"] == str(out / "voice_bank")
+
+
 def test_batch_two_episodes(tmp_data: Path, synth_video: Path):
     season = tmp_data / "season"
     season.mkdir()
