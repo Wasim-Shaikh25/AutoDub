@@ -18,7 +18,7 @@ Test suite: `pytest -q -p no:cacheprovider` on this worktree, Python venv with C
 
 AutoDub works as a chain of 6 stages, each of which is a large function that mixes orchestration, I/O, model lifecycle and algorithm. Almost every bug in the 21 PRs so far came from one of three structural causes: (a) no single owner for model/VRAM lifecycle, (b) a resume key that covers 31 of 110 settings, (c) algorithms and stages that decide quality with hand-tuned heuristics that are never measured on ground truth. The patches were mostly correct and the test suite is healthy, but each patch widened `stages/synthesize.py` (2085 lines, `run_synthesize` = 625 lines) and `Settings` (110 fields) instead of reducing them.
 
-One security-relevant bug that the PR #9 fix was meant to close is open again (section 6, B1: server `OPENAI_API_KEY` is attached to a client-chosen LLM URL). Gender is decided from heuristics with no age model and no evaluation harness; `speaker_eval` does not exist in the repo (grep: zero hits), only `flow_report` does.
+One security-relevant bug that the PR #9 fix was meant to close is open again (section 6, B1: server `OPENAI_API_KEY` is attached to a client-chosen LLM URL). Gender is decided from heuristics. *Update after #22:* `audio/speaker_age.py` (age groups from address terms, self cues, the child rule and optional face/neural votes) and `audio/speaker_eval.py` (scores gender/age against a cast list, per-voter agreement) now exist on main, but neither has been run on a real episode yet, so voter weights are still untuned.
 
 Top 10 proposals, ranked by value/risk (effort S/M/L):
 
@@ -112,7 +112,9 @@ Problems:
 - `unload(model, sources, tensor)` at `extract.py:150` is a no-op: `vram.unload` does `del obj` on its own local reference (`vram.py:64-69`) so nothing is released; only the later `torch.cuda.empty_cache()` helps, and only after local references go out of scope when the function returns. [C]
 - Seven wavs are written (`vocals, bgm, drums, bass, other, music` plus `audio`) uncompressed; `bgm` equals `drums+bass+other` and `music` equals `bass+other`, so `bgm` and `music` can be derived instead of stored [C by reading L123-147].
 
-Proposal: chunked separation with overlap-add (Demucs `segment` + manual stitching) behind a `Separator` interface returning stem file paths; store only `vocals, drums, bass, other` and compute bgm/music on demand. Effort M, risk medium (audio quality at joins; verify with a null test: sum of stems vs input RMS error < -50 dB, and A/B on one episode [N]).
+Note: `extract.py:120` already calls `apply_model(..., split=True, overlap=0.25)`, so separation is already chunked with overlap; the memory cost comes from `tensor.to(device)` putting the whole episode on the GPU and from the output stems living on the GPU. First step (S, low risk): keep `tensor` on the CPU, pass `device=device` so Demucs moves each chunk, and write stems from CPU memory; measure peak VRAM before writing any manual overlap-add. [S] (reasoned from the call and Demucs' `apply_model` behaviour; not measured, needs a GPU).
+
+Proposal (only if the first step is not enough): chunked separation with overlap-add (Demucs `segment` + manual stitching) behind a `Separator` interface returning stem file paths; store only `vocals, drums, bass, other` and compute bgm/music on demand. Effort M, risk medium (audio quality at joins; verify with a null test: sum of stems vs input RMS error < -50 dB, and A/B on one episode [N]).
 
 ### 3.2 Pipeline, checkpoint, VRAM lifecycle (`pipeline.py`, `checkpoint.py`, `retry.py`, `vram.py`, `gpu.py`)
 
@@ -130,9 +132,9 @@ Problems:
 - `DubPipeline.run` is 126 lines and mixes dense-window slicing, checkpoint policy, stage table, retry, progress and unloading. The stage table is a list of lambdas capturing `artifacts`, `video`, etc., so stage inputs/outputs are implicit (`stages` list at L99-106).
 
 Proposals:
-1. **Stage protocol** + **artifact store** (section 4): each stage declares `inputs`, `config`, `outputs`, `run(ctx)`. The runner computes `stage_key = hash(code_version, stage_config_dump, input_digests)`, stores it per stage, and skips only when key and output files match. Effort M, risk low (keep old checkpoint tolerant; add test "change loudness_mode -> only stage 6 reruns"). Verify with the fingerprint test in section 7.
-2. **ModelManager** (section 4): `with models.use("whisperx", device) as m:`; registry knows loaded models, unload order, and logs `torch.cuda.memory_allocated` before/after; `vram.unload()` removed. Effort M, risk medium (touches 8 files; migrate stage by stage).
-3. **Retry policy**: retry only on classified transient errors (CUDA OOM after cache clear, network, `OSError`), never on `ValueError/FileNotFoundError/ValidationError`; remove the stage-level wrapper or reduce to OOM only. Effort S, risk low. Verify: unit test that a `ValueError` stage runs once.
+1. **Stage protocol** + **artifact store** (section 4): each stage declares `inputs`, `config`, `outputs`, `run(ctx)`. The runner computes `stage_key = hash(stage_version, stage_config_dump, input_digests)`, stores it per stage, and skips only when key and output files match. Effort M, risk low (keep old checkpoint tolerant; add test "change loudness_mode -> only stage 6 reruns"). Verify with the fingerprint test in section 7.
+2. **ModelManager** (section 4): `with models.use("whisperx", device) as m:`; registry knows loaded models, unload order, and logs `torch.cuda.memory_allocated` before/after; it also asserts the single-GPU rule at startup (today only a convention, issue table row 6) so the multi-GPU regression cannot come back silently; `vram.unload()` removed. Effort M, risk medium (touches 8 files; migrate stage by stage).
+3. **Retry policy**: retry only on an explicit allow-list of transient errors (CUDA OOM after cache clear, `ConnectionError`/`TimeoutError`, and `OSError` only for the transient errnos `EAGAIN`, `EINTR`, `EIO`, `EBUSY`), and never on `ValueError`, `ValidationError`, `FileNotFoundError`, `PermissionError` or `IsADirectoryError`. Note `FileNotFoundError` is a subclass of `OSError`, so classify by errno, not by class alone; remove the stage-level wrapper or reduce to OOM only. Effort S, risk low. Verify: unit test that a `ValueError` stage runs once.
 4. Corrupt-checkpoint tolerance (treat as "no checkpoint", log). Effort S.
 
 ### 3.3 WhisperX transcription, VAD, hallucination guard (`stages/transcribe.py`, `audio/vad.py`, `asr/*`)
@@ -179,7 +181,7 @@ Direct answer to "can we check gender and age effectively?": **gender is checked
 - `stages/speakers.py` now reuses stage-2 evidence (`speakers.py:55-58`) so the old double-assign (V9 N7) is fixed. [C]
 
 Proposals:
-1. `speaker_eval` tool: `python -m autodub.tools.speaker_eval labels.json work_dir` computes per-voter and fused accuracy, confusion matrix (male/female/child), abstain rate, and a calibration curve from `speaker_evidence.json`. Labels come from a small hand-labelled set (10-20 speakers per language, 1 file). Effort M, risk low. This is the prerequisite for tuning anything else; today nothing in the repo measures gender accuracy.
+1. `speaker_eval` tool (a first version landed in #22 as `python -m autodub.audio.speaker_eval --work-dir ... --cast cast.json`: per-speaker table, gender/age accuracy, review-flag recall and per-voter agreement; still to add: confusion matrix, abstain rate, calibration curve and a CI fixture). The full target computes per-voter and fused accuracy, confusion matrix (male/female/child), abstain rate, and a calibration curve from `speaker_evidence.json`. Labels come from a small hand-labelled set (10-20 speakers per language, 1 file). Effort M, risk low. This is the prerequisite for tuning anything else; today nothing in the repo measures gender accuracy.
 2. Add an **age bucket** (child / teen / adult / senior) from an audio model (wav2vec2 age-gender models exist) as a separate vote with its own abstain; keep `gender` and `age_bucket` as separate fields. Effort M, risk medium (model licence and GPU eval [N]).
 3. Fix the aliasing: use `scipy.signal.resample_poly` or ffmpeg-resampled audio for formants. Effort S, risk low. Verify: synthetic vowel test with known F3.
 4. Make `review=True` actionable: write `speaker_overrides.template.json` with flagged speakers, and with `--strict-speakers` stop after Stage 3. Effort S.
@@ -230,12 +232,14 @@ Purpose: four-bus mix, ducking, anchor, loudness match, flow report.
 
 Problems:
 - `mix_timeline` takes 22+ keyword parameters and discards two of them (`mix.py:70,83` vs `228`). [C]
-- Final loudness is not loudnorm two-pass: `apply_loudnorm_two_pass` = one ebur128 measure + `volume=` gain capped by sample peak (`ffmpeg.py:366-385`). Name and docstring ("two-pass") overstate; a mix whose peak limits gain ends below the -23 LUFS target without a warning. It also compares an ebur128 integrated value to a sample-peak cap, not a true-peak cap. [C]
+- Final loudness is not loudnorm two-pass: `apply_loudnorm_two_pass` = one ebur128 pass (integrated loudness and true peak, `loudness.py:measure_loudness_and_peak`) + a linear `volume=` gain capped so the true peak stays under -1 dBTP (`ffmpeg.py`, after #22; with no parsable peak the gain is capped at 3 dB). The cap is a true-peak cap, not a sample-peak cap (an earlier version of this document said otherwise; corrected). The name still overstates (it is one analysis pass plus one gain pass), and a mix whose peak limits the gain ends below the -23 LUFS target; the code logs a warning only when the peak is unavailable, not when the peak limits the gain. [C]
 - `audio/gating.py`: `classify_vocal_roles`, `foreground_segments`, `background_speech_segments`, `ambient_segments` unreferenced (section 5). [C]
 - Mix and QA hold whole-episode float32 stereo arrays for 5+ buses (`mix.py`), about 0.6 GB per bus per 60 min, so peak RAM is a multiple of that. [S]
 - `flow_report.json` is written (`assemble.py:209-212`) and only consumed by humans; no thresholds fail the job. [C]
 
 Proposal: stream the mix in blocks (e.g. 30 s with overlap for ducker state) or at least free buses as soon as summed; implement real two-pass `loudnorm` (measure with `print_format=json`, then `measured_I/TP/LRA/thresh` + `linear=true`) or keep the ebur128 approach but rename it and log when peak limits the gain; make `flow_report` thresholds gate QA status (warn vs fail). Effort M, risk medium (mix result changes; A/B on an episode [N]).
+
+Invariants that must not change when the mix is streamed (gate the change on them, not on a listening A/B alone): the 4-bus design with no raw vocal bed or bleed in the music, and foreground-only timing. Acceptance: Hangul-in-gaps = 0 (the bleed metric in section 7) and a before/after null test of the summed buses (difference RMS below -50 dB on the same input).
 
 ### 3.10 QA and repair (`stages/qa.py`, `audio/qa.py`, `audio/intelligibility.py`, `audio/splice.py`)
 
@@ -360,7 +364,7 @@ class ArtifactStore:      # typed, content-addressed enough to resume
     def write_atomic(self, name: str, data) -> Path
 ```
 
-Stage key = `sha256(code_version, Config dump, digests of inputs)`. Runner skips a stage only when its stored key matches and every declared output exists. A change in loudness settings re-runs only Stage 6.
+Stage key = `sha256(stage_version, Config dump, digests of inputs)`. `stage_version` is a per-stage constant bumped by hand (or a hash of that stage's own module source), never the package or git version: a global code version would discard every resume cache on any commit and re-run Demucs/WhisperX after a mix-only change. Runner skips a stage only when its stored key matches and every declared output exists. A change in loudness settings re-runs only Stage 6.
 
 ```python
 class ModelManager:
@@ -461,7 +465,7 @@ print(s.llm_base_url, s.llm_api_key)"
 
 Any authenticated (or, with the default empty token, any network) client that can POST a job can have the server send its key to a host it controls when that job uses the LLM translator. The existing tests in `tests/test_server_security.py` check the stored job config and `resolve_job_llm_credentials()` only, so they pass. Fix: do not fill secrets inside a validator; resolve secrets once in `RuntimeCfg`, and refuse to send a key when `base_url` differs from the configured one. [C]
 
-**B2: resume key omits 79 of 110 settings.** `_settings_fingerprint` and `_checkpoint_key` read 31 `settings.*` names (`pipeline.py:165-250`). Omitted settings include ones that change Stage 1-6 output: `demucs_model`, `vad_pad_s`, `vad_search_s`, `pause_split_s`, `internal_pause_s`, `asr_min_logprob/max_no_speech/max_compression`, `hf_token` (diarization on/off), `min_gap_ms`, `same_speaker_gap_ms`, `max_borrow_*_ms`, `max_rewrite_attempts`, `max_variant_synths`, `use_line_emotion_ref`, `hybrid_expressive`, `chatterbox_*`, `verify_tts_intelligibility`, `qa_repair`, `cinema_blend`, `cinema_fade_ms`, `preserve_*`, `fg_snr_db`, `bg_speech_snr_db`, `duck_*`, `fg/bg_*smr*`, `loudness_mode`, `loudness_lufs`, `sample_rate`, `bleed_suppress`, `envelope_transfer`. On resume with the same name, the stage's `complete` flag is honoured, so e.g. `--loudness-mode fixed` returns the old mix. Method: set difference between `Settings.model_fields` and the names regex-extracted from the two functions; the full list is reproducible with the script in section 7. [C]
+**B2: resume key omits 79 of 110 settings.** `_settings_fingerprint` and `_checkpoint_key` read 31 `settings.*` names (`pipeline.py:165-250`). Omitted settings include ones that change Stage 1-6 output: `demucs_model`, `vad_pad_s`, `vad_search_s`, `pause_split_s`, `internal_pause_s`, `asr_min_logprob/max_no_speech/max_compression`, `hf_token` (diarization on/off; when added to the key, hash the derived boolean "diarization enabled" and never the token itself, so the secret cannot end up in checkpoint files or logs), `min_gap_ms`, `same_speaker_gap_ms`, `max_borrow_*_ms`, `max_rewrite_attempts`, `max_variant_synths`, `use_line_emotion_ref`, `hybrid_expressive`, `chatterbox_*`, `verify_tts_intelligibility`, `qa_repair`, `cinema_blend`, `cinema_fade_ms`, `preserve_*`, `fg_snr_db`, `bg_speech_snr_db`, `duck_*`, `fg/bg_*smr*`, `loudness_mode`, `loudness_lufs`, `sample_rate`, `bleed_suppress`, `envelope_transfer`. On resume with the same name, the stage's `complete` flag is honoured, so e.g. `--loudness-mode fixed` returns the old mix. Method: set difference between `Settings.model_fields` and the names regex-extracted from the two functions; the full list is reproducible with the script in section 7. [C]
 
 **B3: resume key ignores the video file content.** `Path(video).stem` only (`pipeline.py:167`); a different cut with the same filename resumes into old transcripts. [C]
 
@@ -530,7 +534,7 @@ On a real episode (GPU, one 10-minute window and one full 45-minute episode) [N]
 | Translation | 50-100 line gold set: chrF/COMET, plus human spot check of names/pronouns | Regression guard for prompt/model changes |
 | Bleed | Run Korean ASR (tiny) on dubbed output gaps and under-speech regions; count lines containing Hangul | 0 |
 
-How `speaker_eval` and `flow_report` fit: `flow_report` (exists, `audio/flow.py`, written at `stages/assemble.py:209-212`) is an output-quality gate for the mix. `speaker_eval` (proposed, not in the repo) is an input-quality gate for speaker identity. Both write JSON beside `qa_report.json`, and a small `tools/bench.py` collects them into one table per run so changes between PRs are comparable.
+How `speaker_eval` and `flow_report` fit: `flow_report` (exists, `audio/flow.py`, written at `stages/assemble.py:209-212`) is an output-quality gate for the mix. `speaker_eval` (added in #22 as `python -m autodub.audio.speaker_eval`, not yet run on real footage) is an input-quality gate for speaker identity. Both write JSON beside `qa_report.json`, and a small `tools/bench.py` collects them into one table per run so changes between PRs are comparable.
 
 ---
 
