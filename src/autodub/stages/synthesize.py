@@ -893,15 +893,14 @@ def run_synthesize(
         row = placed_by_id.get(item.get("segment_id"))
         if not row:
             continue
+        if not (row.get("split_group") or row.get("remerge_trimmed")):
+            continue
         placed_start = float(row.get("placed_start", item.get("start") or 0.0))
         placed_end = float(row.get("placed_end", placed_start + float(item.get("duration") or 0.04)))
         placed_dur = max(0.04, placed_end - placed_start)
-        moved = abs(placed_start - float(item.get("start") or 0.0)) > 0.005
-        shortened = placed_dur + 0.01 < float(item.get("duration") or placed_dur)
-        if row.get("split_group") or moved or shortened:
-            item["start"] = placed_start
-            item["duration"] = placed_dur
-            _trim_fitted_clip(Path(item["path"]), placed_dur)
+        item["start"] = placed_start
+        item["duration"] = placed_dur
+        _trim_fitted_clip(Path(item["path"]), placed_dur)
 
     ambient = [s.to_dict() for s in all_segments if s.is_ambient_bed]
     subtitle_meta = load_subtitle_meta(work_dir)

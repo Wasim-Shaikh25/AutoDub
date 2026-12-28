@@ -102,6 +102,7 @@ def run_batch(
 
     from autodub.chunks import run_chunked_episode
 
+    chunk_errors: dict[str, str] = {}
     for video in chunked_videos:
         ep_out = output_dir / video.stem
         started = time.perf_counter()
@@ -115,26 +116,30 @@ def run_batch(
                 resume=resume,
                 voice_bank_dir=voice_bank,
             )
-        except Exception:
+        except Exception as exc:
             logger.exception("Chunked dub failed for %s", video.name)
+            chunk_errors[video.name] = str(exc)
         episode_times[video.name] = time.perf_counter() - started
 
     hourly = float(settings.gpu_hourly_usd)
     for video in list(plain_videos) + list(chunked_videos):
         ep_out = output_dir / video.stem
         report = ep_out / f"{video.stem}.sync_report.json"
-        dubbed = next(ep_out.glob(f"{video.stem}.dubbed.*"), None)
+        failed = video.name in chunk_errors
+        dubbed = None if failed else next(ep_out.glob(f"{video.stem}.dubbed.*"), None)
         elapsed = episode_times[video.name]
-        results.append(
-            {
-                "episode": video.name,
-                "output_dir": str(ep_out),
-                "video": str(dubbed) if dubbed else "",
-                "sync_report": str(report) if report.exists() else "",
-                "elapsed_s": round(elapsed, 3),
-                "estimated_cost_usd": round(estimate_cost_usd(elapsed, hourly), 4),
-            }
-        )
+        row = {
+            "episode": video.name,
+            "output_dir": str(ep_out),
+            "video": str(dubbed) if dubbed else "",
+            "sync_report": str(report) if report.exists() and not failed else "",
+            "elapsed_s": round(elapsed, 3),
+            "estimated_cost_usd": round(estimate_cost_usd(elapsed, hourly), 4),
+            "failed": failed,
+        }
+        if failed:
+            row["error"] = chunk_errors[video.name]
+        results.append(row)
 
     elapsed_s = time.perf_counter() - batch_started
     summary = {
@@ -144,6 +149,7 @@ def run_batch(
         "elapsed_s": round(elapsed_s, 3),
         "gpu_hourly_usd": hourly,
         "estimated_cost_usd": round(estimate_cost_usd(elapsed_s, hourly), 4),
+        "failed": sum(1 for row in results if row.get("failed")),
         "results": results,
     }
     should_stop = settings.auto_stop_pod if auto_stop_pod is None else auto_stop_pod

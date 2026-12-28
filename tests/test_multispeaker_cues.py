@@ -140,6 +140,29 @@ def test_remerge_keeps_original_order_and_zero_overlap():
     assert merged[0]["placed_end"] <= merged[1]["placed_start"]
 
 
+def test_remerge_leaves_ordinary_overlapping_lines_untrimmed():
+    rows = [
+        {
+            "segment_id": "long",
+            "placed_start": 1.0,
+            "placed_end": 4.0,
+            "original_start": 1.0,
+            "original_end": 4.0,
+        },
+        {
+            "segment_id": "interjection",
+            "placed_start": 2.0,
+            "placed_end": 2.4,
+            "original_start": 2.0,
+            "original_end": 2.4,
+        },
+    ]
+    merged = remerge_speaker_turns(rows)
+    assert merged[0]["placed_end"] == 4.0
+    assert merged[1]["placed_start"] == 2.0
+    assert not merged[0].get("remerge_trimmed")
+
+
 def test_remerge_trims_a_normal_previous_turn_that_overruns():
     rows = [
         {

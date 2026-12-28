@@ -373,6 +373,15 @@ def _verify_suspicious_translations(
     try:
         if verifier is None:
             verifier = build_llm_verifier(settings)
+        if verifier is None and force:
+            scoped = settings.model_copy()
+            scoped.llm_verify = True
+            apply_llm_vram_guard(scoped)
+            if scoped.llm_verify is True:
+                verifier = build_llm_verifier(scoped)
+            if verifier is None:
+                logger.warning("Uncovered gap verify skipped; the LLM is unavailable on this host")
+                return segments
         if verifier is None:
             logger.info("Stage 4 --llm-verify skipped; keeping NLLB/subtitle translations")
             return segments

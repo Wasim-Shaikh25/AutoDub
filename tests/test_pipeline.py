@@ -54,6 +54,28 @@ def test_batch_chunk_routing_uses_season_voice_bank(tmp_data: Path, monkeypatch)
     assert seen["bank"] == str(out / "voice_bank")
 
 
+def test_batch_records_a_failed_chunked_episode(tmp_data: Path, monkeypatch):
+    season = tmp_data / "season"
+    season.mkdir()
+    (season / "ep01.mp4").write_bytes(b"episode")
+    out = tmp_data / "season_out"
+    stale = out / "ep01"
+    stale.mkdir(parents=True)
+    (stale / "ep01.dubbed.mp4").write_bytes(b"stale")
+
+    def boom(*_args, **_kwargs):
+        raise RuntimeError("chunk failed")
+
+    monkeypatch.setattr("autodub.audio.ffmpeg.probe_duration", lambda _path: 800.0)
+    monkeypatch.setattr("autodub.chunks.run_chunked_episode", boom)
+    settings = get_settings(backend="stub", tts="stub", translator="stub", device="cpu", chunks="auto")
+    summary = run_batch(season, out, settings, resume=True)
+    assert summary["failed"] == 1
+    assert summary["results"][0]["failed"] is True
+    assert "chunk failed" in summary["results"][0]["error"]
+    assert summary["results"][0]["video"] == ""
+
+
 def test_batch_two_episodes(tmp_data: Path, synth_video: Path):
     season = tmp_data / "season"
     season.mkdir()

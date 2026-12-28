@@ -184,11 +184,14 @@ def remerge_speaker_turns(
         if item.get("split_group"):
             start = original_start
             end = original_end
-        if prev_end is not None and start < prev_end + min_gap_s:
-            # Trim the previous turn instead of sliding this one into the next window.
+        split_overlap = bool(item.get("split_group") or (out and out[-1].get("split_group")))
+        if split_overlap and prev_end is not None and start < prev_end + min_gap_s:
+            # Trim only when a dash-split turn is involved. Ordinary overlaps stay as placed.
             if out:
                 trimmed = max(float(out[-1]["placed_start"]) + 0.04, start - min_gap_s)
                 out[-1]["placed_end"] = round(trimmed, 3)
+                out[-1]["duration"] = round(max(0.04, trimmed - float(out[-1]["placed_start"])), 3)
+                out[-1]["remerge_trimmed"] = True
                 prev_end = trimmed
             start = max(start, (prev_end or start) + min_gap_s)
         if item.get("split_group"):

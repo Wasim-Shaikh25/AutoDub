@@ -173,6 +173,59 @@ def test_uncovered_verify_does_not_rewrite_target_subtitles(tmp_path: Path):
     assert by_id["seg_gap"].translated == "South Korea is no longer a drug-free country."
 
 
+def test_run_translate_builds_verifier_for_uncovered_lines(tmp_path: Path, monkeypatch):
+    work = tmp_path / "work"
+    save_segments(
+        work,
+        [
+            DialogueSegment(
+                "seg_sub",
+                0.4,
+                2.0,
+                "가지 마",
+                translated="Don't go.",
+                origin="subtitle",
+            ),
+            DialogueSegment(
+                "seg_gap",
+                3.0,
+                4.4,
+                "한국도 더 이상 마약청정국이 아닙니다.",
+                translated="South Korea is no longer a drug control agency.",
+                origin="uncovered",
+            ),
+        ],
+    )
+    save_subtitle_meta(work, {"subtitle_mode": "external_target", "cue_count": 1})
+    settings = get_settings(
+        backend="auto",
+        translator="nllb",
+        device="cpu",
+        source_lang="ko",
+        target_lang="en",
+        context_translate=False,
+        llm_base_url="http://127.0.0.1:9",
+    )
+    seen: dict[str, object] = {}
+    verifier = _RepairLLM("South Korea is no longer a drug-free country.", force_rewrite=True)
+
+    def fake_build(scoped):
+        seen["calls"] = int(seen.get("calls") or 0) + 1
+        if scoped.llm_verify is not True:
+            return None
+        seen["llm_verify"] = scoped.llm_verify
+        return verifier
+
+    monkeypatch.setattr("autodub.stages.translate.build_llm_verifier", fake_build)
+    translated = run_translate(work, settings)
+    by_id = {seg.id: seg for seg in translated}
+    assert int(seen.get("calls") or 0) >= 1
+    assert seen.get("llm_verify") is True
+    assert settings.llm_verify is not True
+    assert by_id["seg_sub"].translated == "Don't go."
+    assert by_id["seg_gap"].translated == "South Korea is no longer a drug-free country."
+
+
 def test_target_subtitles_keep_verify_off_for_the_stage(tmp_path: Path):
     work = tmp_path / "work"
     save_segments(
