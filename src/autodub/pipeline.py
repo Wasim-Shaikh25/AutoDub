@@ -95,6 +95,11 @@ class DubPipeline:
         if resume and stored_key and stored_key != cache_key:
             logger.info("Resume fingerprint changed; dropping stale stage checkpoints")
             resume = False
+        mix_key = _mix_fingerprint(self.settings)
+        stored_mix = ckpt.load().get("mix_key")
+        if resume and stored_key == cache_key and stored_mix is not None and stored_mix != mix_key and ckpt.is_complete(6):
+            logger.info("Mix settings changed; redoing Stage 6 only (stems, transcript and dubbed lines are kept)")
+            ckpt.reset_from(6)
         if not resume:
             _clear_resume_caches(work_dir)
             ckpt.save(
@@ -111,6 +116,9 @@ class DubPipeline:
             state = ckpt.load()
             state["cache_key"] = cache_key
             ckpt.save(state)
+        state = ckpt.load()
+        state["mix_key"] = mix_key
+        ckpt.save(state)
 
         seeded = False
         if preseed is not None and not ckpt.is_complete(3):
@@ -241,6 +249,27 @@ _FINGERPRINT_EXCLUDED = frozenset(
 )
 
 
+# Settings read only while Stage 6 mixes the finished dialogue with the original stems (assemble.py and
+# mix.py). Changing one of them redoes Stage 6 in the same work folder instead of starting the whole
+# episode again. Settings that also reach Stage 5 or the QA repair (cinema_*, qa_repair, *_smr_db,
+# *_intelligibility_floor_db, ...) stay in the main key.
+_MIX_ONLY = frozenset(
+    {
+        "loudness_mode", "loudness_lufs", "duck_db", "max_duck_db",
+        "duck_attack_ms", "duck_release_ms", "duck_hold_ms",
+        "dialogue_anchor", "dialogue_anchor_db", "dialogue_anchor_max_lift_db",
+        "vocal_fade_ms", "preserve_ambient_bed", "preserve_bg_vocals", "bleed_suppress",
+    }
+)
+
+
+def _mix_fingerprint(settings: Settings) -> str:
+    import hashlib
+
+    payload = settings.model_dump(mode="json")
+    return hashlib.sha1(json.dumps({k: payload.get(k) for k in sorted(_MIX_ONLY)}, sort_keys=True).encode("utf-8")).hexdigest()[:8]
+
+
 def _video_identity(video: Path) -> str:
     """Size plus a hash of the first MiB, so a different video with the same file name is not resumed."""
     import hashlib
@@ -255,7 +284,12 @@ def _video_identity(video: Path) -> str:
 
 
 def _settings_fingerprint(video: Path, settings: Settings, work_dir: Path | None = None) -> str:
-    """Short hash of inputs that change Stage 2/4/5 output, so resume never reuses stale work."""
+    """Short hash of everything that changes what Stages 1-5 produce, so resume never reuses stale work.
+
+    Every setting counts except those in ``_FINGERPRINT_EXCLUDED`` (they cannot change a stage's output) and
+    ``_MIX_ONLY`` (they only change Stage 6, tracked by ``_mix_fingerprint``); the video's identity and the
+    content of the glossary, subtitle and speaker-override files count too.
+    """
     import hashlib
 
     sub = settings.subtitle_path
@@ -278,7 +312,7 @@ def _settings_fingerprint(video: Path, settings: Settings, work_dir: Path | None
     # Every setting counts unless it is listed in _FINGERPRINT_EXCLUDED, so a newly added setting changes
     # the key by default instead of silently resuming stale output.
     payload = settings.model_dump(mode="json")
-    for name in _FINGERPRINT_EXCLUDED:
+    for name in _FINGERPRINT_EXCLUDED | _MIX_ONLY:
         payload.pop(name, None)
     parts = [
         json.dumps(payload, sort_keys=True, default=str),

@@ -328,7 +328,11 @@ def test_fingerprint_changes_with_overrides_glossary_anchor_and_stretch(tmp_path
     video.write_bytes(b"x")
     base = _settings()
     first = _settings_fingerprint(video, base)
-    assert _settings_fingerprint(video, _settings(dialogue_anchor=False)) != first
+    # dialogue_anchor only changes the Stage 6 mix, so it moves the mix key, not the work-folder key
+    from autodub.pipeline import _mix_fingerprint
+
+    assert _settings_fingerprint(video, _settings(dialogue_anchor=False)) == first
+    assert _mix_fingerprint(_settings(dialogue_anchor=False)) != _mix_fingerprint(base)
     assert _settings_fingerprint(video, _settings(max_stretch_pct=12.0)) != first
     glossary = tmp_path / "names.json"
     glossary.write_text('{"민수": "Minsu"}', encoding="utf-8")
@@ -346,7 +350,7 @@ def test_fingerprint_changes_with_overrides_glossary_anchor_and_stretch(tmp_path
     work.mkdir()
     (work / "speaker_overrides.json").write_text("{}", encoding="utf-8")
     assert _settings_fingerprint(video, base, work_dir=work) != first
-    assert _checkpoint_dirname(video, _settings(dialogue_anchor=False)) != _checkpoint_dirname(video, base)
+    assert _checkpoint_dirname(video, _settings(max_stretch_pct=12.0)) != _checkpoint_dirname(video, base)
 
 
 def test_crosscheck_keeps_verified_subtitles_locked_by_default(tmp_path: Path):
@@ -509,9 +513,11 @@ def test_fingerprint_covers_every_setting_except_the_excluded_ones(tmp_path):
     video.write_bytes(b"x" * 100)
     base = Settings()
     first = _settings_fingerprint(video, base)
+    from autodub.pipeline import _MIX_ONLY
+
     unchecked = []
     for name, field in Settings.model_fields.items():
-        if name in _FINGERPRINT_EXCLUDED:
+        if name in _FINGERPRINT_EXCLUDED or name in _MIX_ONLY:
             continue
         value = getattr(base, name)
         if isinstance(value, bool):
@@ -527,8 +533,11 @@ def test_fingerprint_covers_every_setting_except_the_excluded_ones(tmp_path):
         if _settings_fingerprint(video, base.model_copy(update={name: changed})) == first:
             unchecked.append(name)
     assert unchecked == []
-    for name in ("loudness_mode", "demucs_model", "min_gap_ms", "duck_db"):
-        assert name not in _FINGERPRINT_EXCLUDED
+    # None-default fields are skipped above, so cover the ones that matter explicitly.
+    assert _settings_fingerprint(video, base.model_copy(update={"llm_verify": True})) != first
+    assert _settings_fingerprint(video, base.model_copy(update={"llm_verify": False})) != first
+    for name in ("demucs_model", "min_gap_ms", "cinema_fade_ms", "fg_smr_db"):
+        assert name not in _FINGERPRINT_EXCLUDED and name not in _MIX_ONLY
     for name in ("api_token", "host", "tts_workers", "retry_attempts"):
         assert _settings_fingerprint(video, base.model_copy(update={name: "9" if name != "retry_attempts" else 9})) == first
 
@@ -542,3 +551,40 @@ def test_fingerprint_changes_when_a_different_video_has_the_same_name(tmp_path):
     video.write_bytes(b"second cut" * 1000)
     assert _settings_fingerprint(video, Settings()) != first
     assert _settings_fingerprint(tmp_path / "missing.mp4", Settings()) == _settings_fingerprint(tmp_path / "missing.mp4", Settings())
+
+
+def test_mix_only_settings_do_not_change_the_main_resume_key(tmp_path):
+    from autodub.config import Settings
+    from autodub.pipeline import _MIX_ONLY, _mix_fingerprint
+
+    video = tmp_path / "episode.mp4"
+    video.write_bytes(b"x" * 100)
+    base = Settings()
+    first, mix_first = _settings_fingerprint(video, base), _mix_fingerprint(base)
+    for name in _MIX_ONLY:
+        value = getattr(base, name)
+        changed = (not value) if isinstance(value, bool) else (value + "x" if isinstance(value, str) else value + 1)
+        other = base.model_copy(update={name: changed})
+        assert _settings_fingerprint(video, other) == first, name
+        assert _mix_fingerprint(other) != mix_first, name
+
+
+def test_changing_a_mix_setting_on_resume_redoes_only_stage_6(tmp_path, monkeypatch, synth_video):
+    from autodub import pipeline as pipeline_mod
+    from autodub.config import get_settings
+
+    kw = dict(backend="stub", tts="stub", translator="stub", device="cpu", audio_only=True)
+    out = tmp_path / "out"
+    pipeline_mod.DubPipeline(get_settings(**kw)).run(synth_video, out, resume=False)
+    ran = []
+    for name in ("run_extract", "run_transcribe", "run_speaker_refs", "run_translate", "run_synthesize", "run_assemble"):
+        real = getattr(pipeline_mod, name)
+        monkeypatch.setattr(pipeline_mod, name, lambda *a, _r=real, _n=name, **k: ran.append(_n) or _r(*a, **k))
+    outputs = pipeline_mod.DubPipeline(get_settings(loudness_lufs=-20.0, **kw)).run(synth_video, out, resume=True)
+    assert ran == ["run_assemble"]
+    assert Path(outputs["mixed_wav"]).exists()
+    ran.clear()
+    pipeline_mod.DubPipeline(get_settings(loudness_lufs=-20.0, **kw)).run(synth_video, out, resume=True)
+    assert ran == []  # nothing changed this time
+    pipeline_mod.DubPipeline(get_settings(demucs_model="htdemucs_ft", **kw)).run(synth_video, out, resume=True)
+    assert "run_extract" in ran  # a stage 1-5 setting still starts over
