@@ -140,6 +140,45 @@ def test_remerge_keeps_original_order_and_zero_overlap():
     assert merged[0]["placed_end"] <= merged[1]["placed_start"]
 
 
+def test_remerge_trims_a_long_line_that_an_interjection_left_under_a_split_turn():
+    rows = [
+        {
+            "segment_id": "long",
+            "placed_start": 1.0,
+            "placed_end": 4.0,
+            "original_start": 1.0,
+            "original_end": 4.0,
+        },
+        {
+            "segment_id": "interjection",
+            "placed_start": 2.0,
+            "placed_end": 2.4,
+            "original_start": 2.0,
+            "original_end": 2.4,
+        },
+        {
+            "segment_id": "dash",
+            "placed_start": 3.0,
+            "placed_end": 4.5,
+            "original_start": 3.0,
+            "original_end": 4.5,
+            "split_group": "ms",
+        },
+    ]
+    merged = {row["segment_id"]: row for row in remerge_speaker_turns(rows)}
+    assert merged["long"]["placed_end"] <= 3.0
+    assert merged["long"].get("remerge_trimmed") is True
+    assert merged["interjection"]["placed_end"] == 2.4
+    assert merged["dash"]["placed_start"] == 3.0
+
+    rows[2]["placed_start"] = 2.2
+    rows[2]["original_start"] = 2.2
+    merged = {row["segment_id"]: row for row in remerge_speaker_turns(rows)}
+    assert merged["long"]["placed_end"] <= 2.2
+    assert merged["interjection"]["placed_end"] <= 2.2
+    assert merged["dash"]["placed_start"] == 2.2
+
+
 def test_remerge_leaves_ordinary_overlapping_lines_untrimmed():
     rows = [
         {

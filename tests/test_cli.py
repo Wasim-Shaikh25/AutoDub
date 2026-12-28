@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import typer
 from typer.testing import CliRunner
 
@@ -73,6 +75,27 @@ def test_dub_help_lists_core_flags():
     batch_tts = next(param for param in typer.main.get_command(app).commands["batch"].params if "--tts" in getattr(param, "opts", []))
     assert "chatterbox-turbo" in str(dub_tts.help)
     assert "chatterbox-turbo" in str(batch_tts.help)
+
+
+def test_batch_exits_nonzero_when_an_episode_failed(tmp_path: Path, monkeypatch):
+    def fake_batch(input_dir, out, settings, **kwargs):
+        Path(out).mkdir(parents=True, exist_ok=True)
+        (Path(out) / "batch_summary.json").write_text("{}", encoding="utf-8")
+        return {
+            "episodes": 1,
+            "failed": 1,
+            "results": [{"episode": "ep01.mp4", "failed": True, "error": "chunk failed"}],
+            "estimated_cost_usd": 0.0,
+            "elapsed_s": 1.0,
+            "gpu_hourly_usd": 0.39,
+        }
+
+    monkeypatch.setattr("autodub.cli.run_batch", fake_batch)
+    season = tmp_path / "season"
+    season.mkdir()
+    result = runner.invoke(app, ["batch", str(season), "--out", str(tmp_path / "out"), "--backend", "stub"])
+    assert result.exit_code == 1
+    assert "1 failed" in (result.stdout or "")
 
 
 def test_batch_help_lists_cost_flags():

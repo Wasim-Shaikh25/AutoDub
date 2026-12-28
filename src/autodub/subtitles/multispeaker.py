@@ -184,16 +184,22 @@ def remerge_speaker_turns(
         if item.get("split_group"):
             start = original_start
             end = original_end
-        split_overlap = bool(item.get("split_group") or (out and out[-1].get("split_group")))
-        if split_overlap and prev_end is not None and start < prev_end + min_gap_s:
-            # Trim only when a dash-split turn is involved. Ordinary overlaps stay as placed.
-            if out:
-                trimmed = max(float(out[-1]["placed_start"]) + 0.04, start - min_gap_s)
-                out[-1]["placed_end"] = round(trimmed, 3)
-                out[-1]["duration"] = round(max(0.04, trimmed - float(out[-1]["placed_start"])), 3)
-                out[-1]["remerge_trimmed"] = True
-                prev_end = trimmed
-            start = max(start, (prev_end or start) + min_gap_s)
+        # Ordinary overlaps stay as placed. A dash-split turn must not sit under
+        # an earlier line, including a long line that an interjection overlapped.
+        if out and (item.get("split_group") or any(prev.get("split_group") for prev in out)):
+            for prev in out:
+                if not (item.get("split_group") or prev.get("split_group")):
+                    continue
+                if float(prev["placed_end"]) <= start + min_gap_s:
+                    continue
+                trimmed = max(float(prev["placed_start"]) + 0.04, start - min_gap_s)
+                if trimmed < float(prev["placed_end"]):
+                    prev["placed_end"] = round(trimmed, 3)
+                    prev["duration"] = round(max(0.04, trimmed - float(prev["placed_start"])), 3)
+                    prev["remerge_trimmed"] = True
+            latest_end = max(float(prev["placed_end"]) for prev in out)
+            if item.get("split_group") and start < latest_end + min_gap_s:
+                start = max(start, latest_end + min_gap_s)
         if item.get("split_group"):
             end = min(max(start + 0.04, end), max(start + 0.04, original_end))
             if end > original_end:

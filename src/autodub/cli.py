@@ -333,9 +333,17 @@ def batch(
         mux_once=mux_once,
     )
     summary = run_batch(input_dir, out, settings, resume=resume, auto_stop_pod=auto_stop_pod)
-    console.print(f"[green]Season complete:[/green] {summary['episodes']} episodes")
+    failed = int(summary.get("failed") or 0)
+    if failed:
+        console.print(
+            f"[red]Season finished with {failed} failed episode(s):[/red] {summary['episodes']} episodes"
+        )
+    else:
+        console.print(f"[green]Season complete:[/green] {summary['episodes']} episodes")
     console.print(format_batch_cost_report(summary))
     console.print(f"Summary: {out / 'batch_summary.json'}")
+    if failed:
+        raise typer.Exit(code=1)
 
 
 @app.command("find-dense-window")
