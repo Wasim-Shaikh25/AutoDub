@@ -128,10 +128,10 @@ class DubPipeline:
             except Exception as exc:  # noqa: BLE001 - fall back to running the stages
                 logger.warning("Could not reuse the prepare pass for %s (%s); running stages 1-3", video.name, exc)
                 # The seeder may have half-written the stage folders; start those stages clean.
-                for name in ("stage1", "stage2", "stage3"):
+                for name in ("stage1", "stage2", "stage3", "stage4"):
                     shutil.rmtree(Path(work_dir) / name, ignore_errors=True)
                 state = ckpt.load()
-                state["completed_stages"] = [x for x in state.get("completed_stages") or [] if x > 3]
+                state["completed_stages"] = [x for x in state.get("completed_stages") or [] if x > 4]
                 ckpt.save(state)
             # A seeder that answers False left everything untouched, so work from an earlier run is kept.
 
@@ -159,7 +159,7 @@ class DubPipeline:
 
         outputs: dict[str, str] = {}
         for stage, fn in stages:
-            if (resume or (seeded and stage <= 3)) and ckpt.is_complete(stage):
+            if (resume or (seeded and stage <= 4)) and ckpt.is_complete(stage):
                 self.progress(stage, stage / TOTAL_STAGES, f"Skipping completed stage {stage}: {STAGE_NAMES[stage]}")
                 if stage == 6:
                     outputs = dict(ckpt.artifact("outputs") or outputs)
