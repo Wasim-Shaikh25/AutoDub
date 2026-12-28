@@ -254,3 +254,30 @@ def test_serve_command_refuses_open_network_listen(monkeypatch):
     result = CliRunner().invoke(app, ["serve", "--host", "0.0.0.0", "--port", "9"])
     assert result.exit_code == 2
     assert "Refusing to listen" in result.stdout
+
+
+def test_environment_key_only_goes_to_the_endpoint_it_was_set_up_for(monkeypatch):
+    """Re-validating settings (chunk workers, apply_settings_overrides) must never refill a blank key for another host."""
+    from autodub.config import Settings
+
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-server-secret")
+    monkeypatch.delenv("AUTODUB_LLM_BASE_URL", raising=False)
+    assert Settings().llm_api_key == "sk-server-secret"
+    assert Settings(llm_base_url="https://api.openai.com/v1").llm_api_key == "sk-server-secret"
+    assert Settings(llm_base_url="http://other.example/v1").llm_api_key == ""
+    again = Settings.model_validate(Settings(llm_base_url="http://other.example/v1").model_dump())
+    assert again.llm_api_key == ""
+    monkeypatch.setenv("AUTODUB_LLM_BASE_URL", "http://my-vllm:8000/v1")
+    assert Settings().llm_api_key == "sk-server-secret" and Settings().llm_base_url == "http://my-vllm:8000/v1"
+
+
+def test_ffmpeg_timeout_setting_reaches_the_pipeline(monkeypatch):
+    from autodub import proc
+    from autodub.config import Settings
+    from autodub.pipeline import DubPipeline
+
+    monkeypatch.setattr(proc, "_long_timeout", proc._long_timeout)
+    DubPipeline(Settings(ffmpeg_timeout_s=1234.0))
+    assert proc.long_timeout_s() == 1234.0
+    monkeypatch.setenv("AUTODUB_FFMPEG_TIMEOUT_S", "4321")
+    assert Settings().ffmpeg_timeout_s == 4321.0

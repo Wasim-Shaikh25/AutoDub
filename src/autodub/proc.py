@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import os
 import subprocess
 from collections.abc import Sequence
 
@@ -18,12 +17,18 @@ CLIP_TIMEOUT_S = 600.0
 MEASURE_TIMEOUT_S = 1800.0
 
 
+_long_timeout = 28800.0
+
+
+def set_long_timeout(seconds: float) -> None:
+    """Set the limit for whole-episode ffmpeg work; the pipeline passes ``Settings.ffmpeg_timeout_s``."""
+    global _long_timeout
+    _long_timeout = max(60.0, float(seconds))
+
+
 def long_timeout_s() -> float:
-    """Limit for whole-episode ffmpeg work (separation inputs, mixes, encodes, muxes). Default 4 hours."""
-    try:
-        return max(60.0, float(os.environ.get("AUTODUB_FFMPEG_TIMEOUT_S", "14400")))
-    except ValueError:
-        return 14400.0
+    """Limit for whole-episode ffmpeg work (separation inputs, mixes, encodes, muxes). Default 8 hours."""
+    return _long_timeout
 
 
 def run_capture(cmd: Sequence[str], *, timeout: float) -> subprocess.CompletedProcess[str]:

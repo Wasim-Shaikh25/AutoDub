@@ -61,20 +61,35 @@ def release_cuda_memory(reason: str = "") -> dict[str, float]:
     return after
 
 
+def _torch_modules(obj: Any) -> list[Any]:
+    """The torch modules ``obj`` is, or directly holds (Chatterbox keeps t3/s3gen/ve, many wrappers keep .model)."""
+    try:
+        import torch
+    except Exception:  # noqa: BLE001 - torch is optional on CPU-only installs
+        return []
+    if isinstance(obj, torch.nn.Module):
+        return [obj]
+    try:
+        held = list(vars(obj).values())
+    except TypeError:
+        return []
+    return [item for item in held if isinstance(item, torch.nn.Module)]
+
+
 def unload(*objects: Any) -> None:
     """Free CUDA memory held by ``objects`` between pipeline stages.
 
-    ``del`` on a parameter only drops this function's own reference, so it never freed anything while
-    the caller still held the model. What can be done from here: move torch modules to the CPU in place
-    (their GPU weights are released even if the caller keeps the object), then collect and empty the CUDA
-    cache. A caller that wants the host copy gone too must also drop its own references.
+    ``del`` on a parameter only drops this function's own reference, so it never freed anything while the
+    caller still held the model. What can be done from here: move torch modules, and the modules a wrapper
+    object holds as plain attributes, to the CPU in place (their GPU weights are released even if the caller
+    keeps the object), then collect and empty the CUDA cache. Backends that are not torch modules (for example
+    CTranslate2 in faster-whisper) are released only when the caller drops its own references, so callers
+    still do that first.
     """
     for obj in objects:
-        try:
-            import torch
-
-            if isinstance(obj, torch.nn.Module):
-                obj.cpu()
-        except Exception:  # noqa: BLE001 - best effort; the cache release below still runs
-            pass
+        for module in _torch_modules(obj):
+            try:
+                module.cpu()
+            except Exception:  # noqa: BLE001 - best effort; the cache release below still runs
+                pass
     release_cuda_memory("unload")

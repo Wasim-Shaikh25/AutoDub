@@ -150,7 +150,7 @@ autodub dub episode_10min.mp4 --tts chatterbox-turbo --llm-verify --output ./out
 autodub dub episode_10min.mp4 --tts chatterbox-turbo --no-hybrid-expressive --output ./out_turbo_only
 ```
 
-Web UI: `AUTODUB_API_TOKEN=<token> autodub serve --host 0.0.0.0 --port 7860` (serving on a network interface needs a token; `runpod_start.sh` generates one and prints it in the pod log) and open the pod’s HTTP port. The TTS menu includes Chatterbox Turbo with hybrid expressive routing checked by default.
+Web UI: `AUTODUB_API_TOKEN=<token> autodub serve --host 0.0.0.0 --port 7860` (serving on a network interface needs a token; `runpod_start.sh` generates one, saves it on the volume and prints it in the pod log) and open the pod’s HTTP port. The TTS menu includes Chatterbox Turbo with hybrid expressive routing checked by default.
 
 ## 6. Monitor, resume, download
 

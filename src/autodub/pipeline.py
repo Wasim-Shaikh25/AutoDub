@@ -15,6 +15,7 @@ from autodub.gpu import describe_profile
 from autodub.translate.llm_budget import apply_llm_vram_guard
 from autodub.models import STAGE_NAMES
 from autodub.audio.ffmpeg import FFmpegError
+from autodub.proc import set_long_timeout
 from autodub.retry import NEVER_RETRY, retry_call, retry_settings
 from autodub.stages.assemble import run_assemble
 from autodub.stages.extract import run_extract
@@ -38,6 +39,7 @@ class DubPipeline:
         self.settings = settings
         self.progress = progress or (lambda stage, pct, msg: None)
         self.device = resolve_device(settings.device)
+        set_long_timeout(settings.ffmpeg_timeout_s)
 
     def run(
         self,
@@ -233,7 +235,7 @@ _FINGERPRINT_EXCLUDED = frozenset(
         "data_dir", "models_dir", "media_root", "indextts_model_dir",
         "device", "tts_workers", "chunk_seconds", "chunk_workers",
         "retry_attempts", "retry_backoff_s", "tts_retry_attempts", "llm_timeout_s",
-        "gpu_hourly_usd", "auto_stop_pod",
+        "gpu_hourly_usd", "auto_stop_pod", "ffmpeg_timeout_s",
         "glossary_path", "subtitle_path", "speaker_overrides",
     }
 )

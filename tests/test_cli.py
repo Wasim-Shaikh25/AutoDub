@@ -44,6 +44,7 @@ def test_dub_help_lists_core_flags():
         "--cinema-blend",
         "--pick-dense-window",
         "--chunks",
+        "--ffmpeg-timeout-s",
         "--reuse-prepare",
         "--chunk",
         "--tts-workers",

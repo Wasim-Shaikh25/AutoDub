@@ -136,6 +136,7 @@ class Settings(BaseSettings):
     indextts_fp16: bool = True
     tts_workers: str = "auto"
     retry_attempts: int = 3
+    ffmpeg_timeout_s: float = 28800.0
     retry_backoff_s: float = 0.35
     tts_retry_attempts: int = 4
     gpu_hourly_usd: float = 0.39
@@ -194,13 +195,13 @@ class Settings(BaseSettings):
     def _openai_env_fallbacks(self) -> "Settings":
         import os
 
-        if not (self.llm_api_key or "").strip():
-            self.llm_api_key = os.environ.get("OPENAI_API_KEY", "") or os.environ.get("AUTODUB_LLM_API_KEY", "")
         if not (self.llm_base_url or "").strip():
             # Remote OpenAI-compatible servers are opt-in. Leave blank to run locally.
             alt = os.environ.get("AUTODUB_LLM_BASE_URL") or ""
             if alt:
                 self.llm_base_url = alt
+        if not (self.llm_api_key or "").strip() and _env_key_may_go_to(self.llm_base_url):
+            self.llm_api_key = os.environ.get("OPENAI_API_KEY", "") or os.environ.get("AUTODUB_LLM_API_KEY", "")
         if not (self.llm_model or "").strip():
             self.llm_model = os.environ.get("AUTODUB_LLM_MODEL", "") or "Qwen/Qwen2.5-7B-Instruct"
         if self.one_shot_llm and self.translator == "nllb":
@@ -210,6 +211,23 @@ class Settings(BaseSettings):
     @property
     def keep_ambient_bed(self) -> bool:
         return bool(self.preserve_ambient_bed and self.preserve_bg_vocals)
+
+
+def _env_key_may_go_to(base_url: str) -> bool:
+    """The environment's API key is only attached to the endpoint it was set up for.
+
+    That is no URL (the default), the URL from AUTODUB_LLM_BASE_URL, or OpenAI itself. Any other URL needs
+    its own key, so re-validating settings can never hand the server's key to someone else's host.
+    """
+    import os
+    from urllib.parse import urlparse
+
+    url = (base_url or "").strip().rstrip("/")
+    if not url:
+        return True
+    if url == (os.environ.get("AUTODUB_LLM_BASE_URL") or "").strip().rstrip("/"):
+        return True
+    return (urlparse(url).hostname or "").lower() == "api.openai.com"
 
 
 def coerce_llm_verify(value: object) -> bool | None:

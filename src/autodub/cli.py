@@ -90,6 +90,7 @@ def dub(
     chunk: Optional[str] = typer.Option(None, "--chunk", help="Process only chunk i/N after a shared voice bank is prepared"),
     tts_workers: str = typer.Option("auto", "--tts-workers", help="Stage 5 TTS workers: auto or integer >= 1"),
     retry_attempts: int = typer.Option(3, "--retry-attempts", help="Bounded retries for transient stage/FFmpeg/GPU errors"),
+    ffmpeg_timeout_s: float = typer.Option(28800.0, "--ffmpeg-timeout-s", help="Stop a whole-episode ffmpeg step that runs longer than this many seconds"),
     verbose: bool = typer.Option(False, "--verbose", "-v"),
 ) -> None:
     """Dub a single episode."""
@@ -143,6 +144,7 @@ def dub(
         chunk_workers=workers,
         tts_workers=tts_workers,
         retry_attempts=retry_attempts,
+        ffmpeg_timeout_s=ffmpeg_timeout_s,
     )
     output.mkdir(parents=True, exist_ok=True)
     if chunks or chunk:

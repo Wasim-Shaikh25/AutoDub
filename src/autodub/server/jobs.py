@@ -35,6 +35,7 @@ JOB_SETTING_KEYS = (
     "max_rewrite_attempts",
     "tts_workers",
     "retry_attempts",
+    "ffmpeg_timeout_s",
     "max_stretch_pct",
     "dialogue_pitch_semitones",
     "dialogue_variants",
