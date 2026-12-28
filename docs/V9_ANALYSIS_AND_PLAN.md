@@ -114,7 +114,7 @@ Each step needs a real GPU run on a 10 minute window to confirm; the unit tests 
 
 ## 5. Status
 
-Implemented on branch `fix/v9-small-fixes`: N1 cue splitting, resume key, ducker, dash dialogue, gender evidence fusion with overrides, subtitle offset and meaning cross-check, whole-episode context translation with emotion, dialogue anchor and drum ducking, two-pass loudness, per-line length budget, frame snapping, flow report, lip-sync removal (see ISSUES_AND_SOLUTIONS.md, "v9 fixes").
+Implemented and merged in PR #21: N1 cue splitting, resume key, ducker, dash dialogue, gender evidence fusion with overrides, subtitle offset and meaning cross-check, whole-episode context translation with emotion, dialogue anchor and drum ducking, two-pass loudness, per-line length budget, frame snapping, flow report, lip-sync removal (see ISSUES_AND_SOLUTIONS.md, "v9 fixes").
 
 Also implemented: scene-cut-aware placement, optional neural and face gender voters, Whisper-translate second draft. All three optional model paths are tested with fakes only; none has run against real weights, a GPU or real video.
 

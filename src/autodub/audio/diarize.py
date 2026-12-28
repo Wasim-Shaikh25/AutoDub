@@ -104,7 +104,7 @@ def classify_gender(
     """Map voiced median F0 to male / female / child / unknown.
 
     High F0 alone is not enough for ``child``: adult female speech often sits
-    at or above 255 Hz. Child requires consistently very high F0 plus
+    at or above 255 Hz, so child needs more than 300 Hz. Child requires consistently very high F0 plus
     formant / spectral-centroid support.
     """
     f0 = float(median_f0_hz or 0.0)
