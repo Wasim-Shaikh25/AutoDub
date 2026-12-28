@@ -59,7 +59,9 @@ def load_glossary(path: Path | str | None) -> dict[str, str]:
 
 def _speaker_label(seg: DialogueSegment) -> str:
     gender = (seg.gender or "unknown").strip().lower() or "unknown"
-    return f"{seg.speaker or 'SPEAKER_00'} ({gender})"
+    age = (getattr(seg, "age_group", "") or "unknown").strip().lower()
+    label = gender if age in {"", "unknown"} else f"{gender}, {age.replace('_', ' ')}"
+    return f"{seg.speaker or 'SPEAKER_00'} ({label})"
 
 
 def build_prompt(

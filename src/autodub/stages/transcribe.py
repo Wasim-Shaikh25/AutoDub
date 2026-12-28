@@ -235,7 +235,8 @@ def run_transcribe(
     voters = build_optional_voters(settings, video)
     try:
         with temporary_voters(voters):
-            segments = assign_speakers(segments, vocals, collapsed_hint=collapsed, evidence_out=evidence)
+            segments = assign_speakers(segments, vocals, collapsed_hint=collapsed, evidence_out=evidence,
+                                       estimate_age=bool(settings.age_estimation))
     finally:
         for voter in voters:
             close = getattr(voter, "close", None)

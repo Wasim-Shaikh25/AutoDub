@@ -234,6 +234,8 @@ def _settings_fingerprint(video: Path, settings: Settings, work_dir: Path | None
         str(settings.glossary_path or ""),
         glossary_part,
         str(settings.neural_gender_model),
+        str(bool(settings.age_estimation)),
+        str(settings.neural_age_model),
         str(settings.scene_cut_threshold),
         str(bool(settings.crosscheck_subtitles)),
         str(bool(settings.length_from_original)),

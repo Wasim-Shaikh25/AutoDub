@@ -46,6 +46,7 @@ class DialogueSegment:
     words: list[dict[str, Any]] = field(default_factory=list)
     gender: str = "unknown"
     median_f0_hz: float = 0.0
+    age_group: str = "unknown"
 
     @property
     def duration(self) -> float:
@@ -87,6 +88,10 @@ class DialogueSegment:
         if gender not in {"male", "female", "child", "unknown"}:
             gender = "unknown"
         known["gender"] = gender
+        age = str(known.get("age_group") or "unknown").strip().lower()
+        if age not in {"child", "teen", "young_adult", "adult", "senior", "unknown"}:
+            age = "unknown"
+        known["age_group"] = age
         try:
             known["median_f0_hz"] = float(known.get("median_f0_hz") or data.get("median_f0_hz") or 0.0)
         except (TypeError, ValueError):
