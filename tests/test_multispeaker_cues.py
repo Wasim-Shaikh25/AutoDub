@@ -179,6 +179,31 @@ def test_remerge_trims_a_long_line_that_an_interjection_left_under_a_split_turn(
     assert merged["dash"]["placed_start"] == 2.2
 
 
+def test_remerge_does_not_crush_a_line_that_starts_after_a_split_turns_original_start():
+    rows = [
+        {
+            "segment_id": "ordinary",
+            "placed_start": 3.1,
+            "placed_end": 3.8,
+            "original_start": 3.1,
+            "original_end": 3.8,
+        },
+        {
+            "segment_id": "dash",
+            "placed_start": 3.2,
+            "placed_end": 4.4,
+            "original_start": 3.0,
+            "original_end": 4.4,
+            "split_group": "ms",
+        },
+    ]
+    merged = {row["segment_id"]: row for row in remerge_speaker_turns(rows)}
+    assert merged["ordinary"]["placed_end"] - merged["ordinary"]["placed_start"] >= 0.6
+    assert merged["ordinary"]["placed_start"] == 3.1
+    assert merged["dash"]["placed_end"] - merged["dash"]["placed_start"] >= 0.6
+    assert merged["dash"]["placed_start"] >= merged["ordinary"]["placed_end"]
+
+
 def test_remerge_leaves_ordinary_overlapping_lines_untrimmed():
     rows = [
         {

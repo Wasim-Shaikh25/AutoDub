@@ -173,7 +173,6 @@ def remerge_speaker_turns(
     """Place speaker turns back in original order with zero overlap."""
     ordered = sorted(rows, key=lambda r: (float(r.get("placed_start", r.get("start", 0.0))), float(r.get("placed_end", r.get("end", 0.0)))))
     out: list[dict] = []
-    prev_end = None
     for row in ordered:
         item = dict(row)
         start = float(item.get("placed_start", item.get("start", 0.0)))
@@ -192,14 +191,33 @@ def remerge_speaker_turns(
                     continue
                 if float(prev["placed_end"]) <= start + min_gap_s:
                     continue
+                # A row that already starts at or after this turn is not an earlier overlap.
+                if float(prev["placed_start"]) >= start:
+                    continue
                 trimmed = max(float(prev["placed_start"]) + 0.04, start - min_gap_s)
                 if trimmed < float(prev["placed_end"]):
                     prev["placed_end"] = round(trimmed, 3)
                     prev["duration"] = round(max(0.04, trimmed - float(prev["placed_start"])), 3)
                     prev["remerge_trimmed"] = True
-            latest_end = max(float(prev["placed_end"]) for prev in out)
-            if item.get("split_group") and start < latest_end + min_gap_s:
-                start = max(start, latest_end + min_gap_s)
+            # A row that starts after this split turn's original start is kept intact,
+            # and the split turn moves to after it instead of crushing that row.
+            later_ends = [
+                float(prev["placed_end"])
+                for prev in out
+                if float(prev["placed_start"]) >= start and float(prev["placed_end"]) > start
+            ]
+            if item.get("split_group") and later_ends:
+                start = max(start, max(later_ends) + min_gap_s)
+            elif not item.get("split_group"):
+                split_ends = [
+                    float(prev["placed_end"])
+                    for prev in out
+                    if prev.get("split_group") and float(prev["placed_end"]) > start
+                ]
+                if split_ends:
+                    shift = max(split_ends) - start
+                    start = max(split_ends)
+                    end = end + shift
         if item.get("split_group"):
             end = min(max(start + 0.04, end), max(start + 0.04, original_end))
             if end > original_end:
@@ -210,7 +228,6 @@ def remerge_speaker_turns(
         item["placed_end"] = round(end, 3)
         item["start"] = item["placed_start"]
         item["duration"] = round(max(0.04, end - start), 3)
-        prev_end = end
         out.append(item)
     return out
 
