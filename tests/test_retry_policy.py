@@ -171,6 +171,7 @@ def test_removed_dead_settings_are_gone_and_old_values_are_ignored(monkeypatch, 
     assert updated.max_rewrite_attempts == 2  # the valid key survives; the removed one is dropped
     assert not hasattr(updated, "vocal_duck_db")
 
+
 def test_a_locked_file_is_retried_inside_ffmpeg_once_not_again_by_an_outer_wrapper(monkeypatch):
     from autodub.audio import ffmpeg
 

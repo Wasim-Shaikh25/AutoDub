@@ -15,8 +15,8 @@ import numpy as np
 from autodub.audio.ffmpeg import encode_audio, extract_audio, probe_av_timing, probe_duration, run_ffmpeg
 from autodub.audio.io import load_wav, load_wav_slice, save_wav, to_mono
 from autodub.config import Settings
-from autodub.proc import set_long_timeout
 from autodub.pipeline import DubPipeline
+from autodub.proc import set_long_timeout
 from autodub.stages.extract import run_extract
 from autodub.stages.speakers import run_speaker_refs
 from autodub.stages.transcribe import load_segments, run_transcribe

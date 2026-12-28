@@ -229,7 +229,7 @@ def _warn_env_key_not_used(base_url: str) -> None:
     _WARNED_ENV_KEY_URLS.add(base_url)
     logging.getLogger(__name__).warning(
         "OPENAI_API_KEY / AUTODUB_LLM_API_KEY is set but is not sent to %s (it is only used for the default "
-        "endpoint, AUTODUB_LLM_BASE_URL or api.openai.com). Pass --llm-api-key for this endpoint.",
+        "endpoint, AUTODUB_LLM_BASE_URL or api.openai.com). Set llm_api_key (--llm-api-key on the CLI) for this endpoint.",
         base_url,
     )
 
