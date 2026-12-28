@@ -104,7 +104,13 @@ def settings_from_job_config(base_settings: Settings, cfg: dict[str, Any]) -> Se
     url, key = resolve_job_llm_credentials(cfg, base_settings)
     overrides["llm_base_url"] = url
     overrides["llm_api_key"] = key
-    return apply_settings_overrides(base_settings, overrides)
+    settings = apply_settings_overrides(base_settings, overrides)
+    # Settings validation refills a blank key from OPENAI_API_KEY / AUTODUB_LLM_API_KEY. For a job that
+    # points at its own base URL with no key, that would send the server's key to someone else's host.
+    # Keep exactly the key resolve_job_llm_credentials chose.
+    if settings.llm_api_key != key:
+        settings = settings.model_copy(update={"llm_api_key": key})
+    return settings
 
 
 class JobStore:

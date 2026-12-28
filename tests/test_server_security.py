@@ -208,3 +208,20 @@ def test_app_js_avoids_innerhtml_for_untrusted_text(tmp_data: Path):
     assert "promptForToken" in text
     assert "/api/auth" in text
     assert "withCredentials" in text
+
+
+def test_job_with_custom_llm_url_and_no_key_never_gets_the_server_key(monkeypatch):
+    """Settings validation refills a blank key from the environment; a job's own URL must not get it."""
+    from autodub.config import Settings
+    from autodub.server.jobs import settings_from_job_config
+
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-server-secret")
+    base = Settings()
+    assert base.llm_api_key == "sk-server-secret"
+    custom = settings_from_job_config(base, {"llm_base_url": "http://other.example/v1", "llm_api_key": ""})
+    assert custom.llm_base_url == "http://other.example/v1"
+    assert custom.llm_api_key == ""
+    own = settings_from_job_config(base, {"llm_base_url": "http://other.example/v1", "llm_api_key": "mine"})
+    assert own.llm_api_key == "mine"
+    server = settings_from_job_config(base, {"llm_base_url": "", "llm_api_key": ""})
+    assert server.llm_api_key == "sk-server-secret"
