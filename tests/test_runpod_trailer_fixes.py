@@ -39,7 +39,8 @@ def test_ram_clamp_limits_a40_workers_on_50gb_container():
     assert plan.clamped == plan.ram_workers
     assert plan.clamped >= 1
     # Measured 3 workers peaked at 50.5 GiB. A 50 GB cgroup must stay at 3–4.
-    assert plan.clamped <= 4
+    # 3 workers peaked at 50.5 GiB, which does not fit a 50 GB cap, so this plans 2.
+    assert plan.clamped == 2
     ada = plan_tts_workers(
         [fake_gpu(20, name="NVIDIA RTX 4000 Ada")],
         backend="chatterbox-turbo",
@@ -48,7 +49,7 @@ def test_ram_clamp_limits_a40_workers_on_50gb_container():
         ram_limit_gb=57.7,
         ram_available_gb=57.7,
     )
-    assert ada.clamped <= 3
+    assert ada.clamped == 3
 
 
 def test_workers_for_ram_never_returns_zero():

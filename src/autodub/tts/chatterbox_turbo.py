@@ -248,8 +248,10 @@ class ChatterboxTurboTTSBackend(TTSBackend):
                 watch = _TokenRepetitionWatch()
                 chat_log = logging.getLogger("chatterbox")
                 previous_level = chat_log.level
+                previous_propagate = chat_log.propagate
                 chat_log.addHandler(watch)
                 chat_log.setLevel(logging.DEBUG)
+                chat_log.propagate = False
                 try:
                     with warnings.catch_warnings(record=True) as caught:
                         warnings.simplefilter("always")
@@ -280,6 +282,7 @@ class ChatterboxTurboTTSBackend(TTSBackend):
                 finally:
                     chat_log.removeHandler(watch)
                     chat_log.setLevel(previous_level)
+                    chat_log.propagate = previous_propagate
             if not is_short_utterance(text):
                 break
         assert last is not None

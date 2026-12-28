@@ -1389,22 +1389,38 @@ def _synthesize_kwargs(engine, **kwargs):
 
 
 def _gender_matching_ref(item: dict, expected: str) -> Path | None:
-    """Only this speaker's own refs. Never borrow another character or a default voice."""
-    speaker = str(getattr(item.get("seg"), "speaker", "") or "")
-    current = Path(item["speaker_ref"]) if item.get("speaker_ref") else None
-    candidates: list[Path] = []
-    if current is not None:
-        candidates.append(current)
+    """Only this speaker's own refs. Line clips are ``stage3/lines/{segment_id}.wav``."""
+    seg = item.get("seg")
+    speaker = str(getattr(seg, "speaker", "") or "")
     raw = Path(item["raw_path"])
     work = raw.parent.parent.parent if raw.parent.name == "raw" else raw.parent
-    stage3 = work / "stage3"
-    if speaker and stage3.is_dir():
-        candidates.append(stage3 / f"{speaker}.wav")
-        candidates.extend(sorted((stage3 / "lines").glob(f"{speaker}*.wav")))
+    candidates: list[Path] = []
+    if item.get("speaker_ref"):
+        candidates.append(Path(item["speaker_ref"]))
+    if speaker:
+        candidates.append(work / "stage3" / f"{speaker}.wav")
+    own = line_emotion_ref(work, str(getattr(seg, "id", "") or ""))
+    if own is not None:
+        candidates.append(own)
+    manifest = work / "stage2" / "segments.json"
+    if speaker and manifest.is_file():
+        try:
+            rows = json.loads(manifest.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            rows = []
+        for row in rows if isinstance(rows, list) else []:
+            if str(row.get("speaker") or "") != speaker:
+                continue
+            sid = str(row.get("id") or "")
+            if not sid or sid == str(getattr(seg, "id", "") or ""):
+                continue
+            clip = line_emotion_ref(work, sid)
+            if clip is not None:
+                candidates.append(clip)
     seen: set[str] = set()
     for candidate in candidates:
         key = str(candidate)
-        if key in seen or not candidate.exists():
+        if key in seen or not candidate.is_file():
             continue
         seen.add(key)
         if same_gender_ref_ok(expected, _ref_gender(candidate)):
