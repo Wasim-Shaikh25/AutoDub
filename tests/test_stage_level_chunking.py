@@ -11,6 +11,7 @@ import pytest
 
 from autodub import chunks as chunks_mod
 from autodub import pipeline as pipeline_mod
+from autodub.audio.ffmpeg import run_ffmpeg
 from autodub.audio.io import load_wav, save_wav
 from autodub.chunks import (
     check_joins,
@@ -88,21 +89,51 @@ def test_demucs_input_is_not_moved_to_the_gpu(tmp_path, monkeypatch):
 # ---- C3: cuts on keyframes, audio placed where the video is, join report ---------------------------
 
 
-def test_cuts_snap_to_a_keyframe_and_neighbours_share_the_cut(gop_video):
-    chunks = [{"index": 0, "start": 0.0, "end": 2.5, "count": 2}, {"index": 1, "start": 2.5, "end": 6.0, "count": 2}]
-    snapped = snap_cuts_to_keyframes(gop_video, chunks)
-    assert snapped[0]["end"] == snapped[1]["start"]
-    assert snapped[1]["start"] == pytest.approx(2.0, abs=0.01)
-    assert snapped[1]["start"] >= 2.0 - 1e-9, "rounding below the keyframe would seek to the one before it"
-    assert chunks[1]["start"] == 2.5, "the input is not modified"
+@pytest.fixture()
+def long_video(tmp_path: Path) -> Path:
+    """40 s, a keyframe every second: room for the 8 s minimum chunk length."""
+    video = tmp_path / "long.mp4"
+    run_ffmpeg(["-f", "lavfi", "-i", "color=c=black:s=160x120:d=40:r=24", "-c:v", "libx264", "-g", "24",
+                "-keyint_min", "24", "-sc_threshold", "0", "-pix_fmt", "yuv420p", str(video)])
+    return video
 
 
-def test_cuts_stay_put_when_no_keyframe_is_found_or_the_snap_would_empty_a_chunk(gop_video, monkeypatch):
-    chunks = [{"index": 0, "start": 0.0, "end": 2.5, "count": 2}, {"index": 1, "start": 2.5, "end": 6.0, "count": 2}]
-    monkeypatch.setattr(chunks_mod, "keyframe_at_or_before", lambda *a, **k: None)
-    assert snap_cuts_to_keyframes(gop_video, chunks) == chunks
-    monkeypatch.setattr(chunks_mod, "keyframe_at_or_before", lambda *a, **k: 0.4)  # inside chunk 0's first second
-    assert snap_cuts_to_keyframes(gop_video, chunks) == chunks
+def _two_chunks():
+    return [{"index": 0, "start": 0.0, "end": 20.5, "count": 2}, {"index": 1, "start": 20.5, "end": 40.0, "count": 2}]
+
+
+def test_cut_moves_to_the_nearest_keyframe_that_is_outside_every_line(long_video):
+    chunks = _two_chunks()
+    # Keyframes 20, 21 and 22 fall inside a line; 19 (1.5 s away) and 23 (2.5 s away) do not.
+    snapped = snap_cuts_to_keyframes(long_video, chunks, speech_spans=[(19.5, 22.5)])
+    assert snapped[1]["start"] == pytest.approx(19.0, abs=0.01) and snapped[0]["end"] == snapped[1]["start"]
+    assert snapped[1]["keyframe_cut"] is True
+    assert chunks == _two_chunks(), "the input is not modified"
+
+
+def test_without_speech_info_the_nearest_keyframe_wins(long_video):
+    snapped = snap_cuts_to_keyframes(long_video, _two_chunks())
+    assert snapped[1]["start"] in (pytest.approx(20.0, abs=0.01), pytest.approx(21.0, abs=0.01))
+    assert snapped[1]["start"] >= round(snapped[1]["start"]) - 1e-9, "never round below the keyframe"
+
+
+def test_a_cut_stays_put_and_is_flagged_when_no_keyframe_is_in_a_gap(long_video, monkeypatch):
+    snapped = snap_cuts_to_keyframes(long_video, _two_chunks(), speech_spans=[(0.0, 40.0)])
+    assert snapped[1]["start"] == 20.5 and snapped[0]["end"] == 20.5 and snapped[1]["keyframe_cut"] is False
+    monkeypatch.setattr(chunks_mod, "keyframes_between", lambda *a, **k: [])
+    assert snap_cuts_to_keyframes(long_video, _two_chunks())[1]["keyframe_cut"] is False
+
+
+def test_join_report_lists_cuts_that_are_not_on_a_keyframe(tmp_path):
+    sr = 16000
+    wav = tmp_path / "m.wav"
+    save_wav(wav, np.full((4 * sr, 2), 0.1, dtype=np.float32), sr)
+    (tmp_path / "chunks.json").write_text(json.dumps(
+        [{"index": 0}, {"index": 1, "keyframe_cut": False}]), encoding="utf-8")
+    report = json.loads(check_joins(tmp_path, [{"index": 0, "outputs": {}}, {"index": 1, "outputs": {}}],
+                                    {0: 0.0, 1: 2.0}, wav, None).read_text(encoding="utf-8"))
+    assert report["cuts_not_on_keyframe"] == [1]
+    assert any("not on a keyframe" in w for w in report["warnings"])
 
 
 def test_chunk_offsets_follow_the_footage_the_merged_video_holds(tmp_path, monkeypatch):
@@ -123,6 +154,16 @@ def test_chunk_offsets_fall_back_to_the_plan_when_a_length_cannot_be_read(tmp_pa
     assert chunk_offsets(metas) == {0: 0.0, 1: 5.0}
 
 
+def test_chunks_without_video_keep_the_planned_starts_even_if_their_mixes_are_padded(tmp_path):
+    root = tmp_path / "chunks"
+    metas = []
+    for i, length in enumerate((3.2, 3.0)):  # chunk 0's mix is 0.2 s longer than its footage
+        wav = tmp_path / f"m{i}.wav"
+        save_wav(wav, np.zeros((int(length * 16000), 2), dtype=np.float32), 16000)
+        metas.append({"index": i, "start": 3.0 * i, "end": 3.0 * i + 3, "outputs": {"mixed_wav": str(wav)}})
+    assert chunk_offsets(metas) == {0: 0.0, 1: 3.0}
+
+
 def test_merge_places_each_chunk_after_the_previous_chunks_footage(tmp_path):
     root = tmp_path / "chunks"
     for i, level in enumerate((0.2, 0.5)):
@@ -130,8 +171,11 @@ def test_merge_places_each_chunk_after_the_previous_chunks_footage(tmp_path):
         d.mkdir(parents=True)
         wav = d / "mix.wav"
         save_wav(wav, np.full((3 * 16000, 2), level, dtype=np.float32), 16000)
+        clip = d / "slice.mp4"
+        run_ffmpeg(["-f", "lavfi", "-i", "color=c=black:s=160x120:d=3:r=24", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(clip)])
         # The planned cut says 4 s, but chunk 0 only holds 3 s of footage, so chunk 1 goes at 3 s.
-        meta = {"index": i, "count": 2, "start": 4.0 * i, "end": 4.0 * i + 3, "outputs": {"mixed_wav": str(wav)}}
+        meta = {"index": i, "count": 2, "start": 4.0 * i, "end": 4.0 * i + 3, "video": str(clip),
+                "outputs": {"mixed_wav": str(wav)}}
         (d / "chunk_meta.json").write_text(json.dumps(meta), encoding="utf-8")
     out = merge_chunks(root, "ep", audio_only=True)
     audio, sr = load_wav(Path(out["mixed_wav"]))
@@ -239,3 +283,22 @@ def test_chunks_match_the_episode_loudness_instead_of_their_own(tmp_path, gop_vi
     fixed = settings.model_copy(update={"loudness_mode": "fixed", "loudness_lufs": -20.0})
     run_chunk(gop_video, tmp_path / "o3", fixed, reuse_prepared=prep, **kw)
     assert seen[-1].loudness_mode == "fixed" and seen[-1].loudness_lufs == -20.0
+
+
+def test_prepare_reuses_the_shared_translation_while_transcript_and_settings_match(tmp_path, gop_video, monkeypatch):
+    settings, prep, bank = _settings(), tmp_path / "p", tmp_path / "b"
+    first = prepare_shared_voice_bank(gop_video, prep, settings, voice_bank_dir=bank, translate=True)
+    assert first["translated"] is True
+    calls = []
+    real = chunks_mod.run_translate
+    monkeypatch.setattr(chunks_mod, "run_translate", lambda *a, **k: calls.append(1) or real(*a, **k))
+    again = prepare_shared_voice_bank(gop_video, prep, settings, voice_bank_dir=bank, translate=True)
+    assert again["translated"] is True and calls == [], "same transcript and settings: no second LLM pass"
+    # A mix-only setting does not touch translation.
+    prepare_shared_voice_bank(gop_video, prep, settings.model_copy(update={"loudness_lufs": -20.0}),
+                              voice_bank_dir=bank, translate=True)
+    assert calls == []
+    # A translation setting changes the key, so the episode is translated again.
+    prepare_shared_voice_bank(gop_video, prep, settings.model_copy(update={"target_lang": "fr"}),
+                              voice_bank_dir=bank, translate=True)
+    assert calls == [1]

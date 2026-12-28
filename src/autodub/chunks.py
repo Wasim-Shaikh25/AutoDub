@@ -64,24 +64,61 @@ def plan_chunks(
     return chunks
 
 
-def snap_cuts_to_keyframes(video: Path, chunks: list[dict], *, format_start: float = 0.0) -> list[dict]:
-    """Move each internal cut onto a video keyframe so neighbouring slices share no footage.
+def snap_cuts_to_keyframes(
+    video: Path,
+    chunks: list[dict],
+    *,
+    format_start: float = 0.0,
+    speech_spans: list[tuple[float, float]] | None = None,
+    lookback_s: float = 30.0,
+    lookahead_s: float = 10.0,
+    margin_s: float = 0.05,
+) -> list[dict]:
+    """Move each internal cut onto a video keyframe that sits in a speech gap.
 
     ``ffmpeg -ss T -c copy`` starts at the last keyframe before T. With a cut between keyframes the next
-    slice began seconds early, so the merged video repeated that footage and the audio drifted from it.
+    slice began seconds early, so the merged video repeated that footage. The planned cut already sits in
+    a gap, so the new one is the keyframe nearest to it that is also outside every dialogue line (a cut
+    through a line would clip it and shrink its dub window). When no such keyframe exists the cut is left
+    where it was and the chunk is marked ``"keyframe_cut": False``; the join report lists those.
     """
     out = [dict(c) for c in chunks]
+    spans = sorted(speech_spans or [])
     for i in range(1, len(out)):
         cut = float(out[i]["start"])
-        key = keyframe_at_or_before(video, cut + format_start)
-        if key is None:
+        lo_bound, hi_bound = float(out[i - 1]["start"]) + 8.0, float(out[i]["end"]) - 8.0
+        best = None
+        for key in keyframes_between(video, cut + format_start - lookback_s, cut + format_start + lookahead_s):
+            t = math.ceil((key - format_start) * 1000.0) / 1000.0  # never round below the keyframe
+            if not (lo_bound < t < hi_bound):
+                continue
+            if any(a - margin_s < t < b + margin_s for a, b in spans):
+                continue
+            if best is None or abs(t - cut) < abs(best - cut):
+                best = t
+        if best is None:
+            out[i]["keyframe_cut"] = False
+            logger.warning("No keyframe in a speech gap near %.1fs; that cut stays between keyframes", cut)
             continue
-        snapped = math.ceil((key - format_start) * 1000.0) / 1000.0  # never round below the keyframe
-        if snapped <= float(out[i - 1]["start"]) + 1.0 or snapped >= float(out[i]["end"]) - 1.0:
-            continue
-        out[i]["start"] = snapped
-        out[i - 1]["end"] = snapped
+        out[i]["start"] = best
+        out[i - 1]["end"] = best
+        out[i]["keyframe_cut"] = True
     return out
+
+
+def _shared_translation_key(work_dir: Path, settings: Settings) -> str:
+    """Fingerprint of what the whole-episode translation depends on: the transcript and the settings."""
+    from autodub.pipeline import _FINGERPRINT_EXCLUDED, _MIX_ONLY
+
+    digest = hashlib.sha1()
+    try:
+        digest.update((Path(work_dir) / "stage2" / "segments.json").read_bytes())
+    except OSError:
+        digest.update(b"no-segments")
+    skip = set(_FINGERPRINT_EXCLUDED) | set(_MIX_ONLY)
+    data = {k: v for k, v in settings.model_dump(mode="json").items() if k not in skip}
+    digest.update(json.dumps(data, sort_keys=True, default=str).encode("utf-8"))
+    return digest.hexdigest()
 
 
 def prepare_shared_voice_bank(
@@ -108,15 +145,34 @@ def prepare_shared_voice_bank(
     refs = run_speaker_refs(work_dir, settings, bank)
     translated = False
     shared_translation = work_dir / "stage4" / "translated.json"
-    shared_translation.unlink(missing_ok=True)  # never keep an older episode-wide translation
+    key_file = work_dir / "stage4" / "shared_translation.key"
     target_lufs = None
     if translate:
-        # Stage 4 flips settings such as llm_verify; work on a copy so the caller's settings stay put.
+        key = _shared_translation_key(work_dir, settings)
         try:
-            run_translate(work_dir, settings.model_copy(deep=True))
-            translated = shared_translation.exists()
-        except Exception as exc:  # noqa: BLE001 - chunks translate for themselves instead
-            logger.warning("Whole-episode translation failed (%s); each chunk will translate its own lines", exc)
+            reusable = shared_translation.exists() and key_file.read_text(encoding="utf-8") == key
+        except OSError:
+            reusable = False
+        if reusable:
+            # Same transcript and translation settings as the run that wrote it: no second LLM pass, and
+            # every `--chunks i/N` call sees identical lines.
+            translated = True
+            logger.info("Reusing the whole-episode translation from an earlier prepare pass")
+        else:
+            shared_translation.unlink(missing_ok=True)  # never keep one that no longer matches
+            key_file.unlink(missing_ok=True)
+            # Stage 4 flips settings such as llm_verify; work on a copy so the caller's settings stay put.
+            try:
+                run_translate(work_dir, settings.model_copy(deep=True))
+                translated = shared_translation.exists()
+                if translated:
+                    key_file.write_text(key, encoding="utf-8")
+            except Exception as exc:  # noqa: BLE001 - chunks translate for themselves instead
+                logger.warning("Whole-episode translation failed (%s); each chunk will translate its own lines", exc)
+    else:
+        shared_translation.unlink(missing_ok=True)
+        key_file.unlink(missing_ok=True)
+    if translate:
         try:
             loud_src = work_dir / "stage1" / "audio.wav"
             target_lufs = float(
@@ -173,27 +229,33 @@ def slice_media(video: Path, dst: Path, start: float, end: float) -> Path:
     return dst
 
 
-def keyframe_at_or_before(video: Path, t: float, *, lookback_s: float = 60.0) -> float | None:
-    """Time of the last video keyframe at or before ``t`` (what ``ffmpeg -ss t -c copy`` seeks to)."""
+def keyframes_between(video: Path, lo: float, hi: float) -> list[float]:
+    """Video keyframe times in ``[lo, hi]`` (container time), ascending; empty when ffprobe fails."""
     try:
         proc = subprocess.run(
             [
                 "ffprobe", "-v", "error", "-select_streams", "v:0", "-skip_frame", "nokey",
                 "-show_entries", "frame=pts_time", "-of", "csv=p=0",
-                "-read_intervals", f"{max(0.0, t - lookback_s):.3f}%{t + 0.001:.3f}", str(video),
+                "-read_intervals", f"{max(0.0, lo):.3f}%{hi + 0.001:.3f}", str(video),
             ],
             capture_output=True, text=True, timeout=120,
         )
     except (OSError, subprocess.SubprocessError):
-        return None
+        return []
     times = []
     for line in (proc.stdout or "").splitlines():
         try:
             value = float(line.strip().split(",")[0])
         except ValueError:
             continue
-        if value <= t + 1e-3:
+        if lo - 1e-3 <= value <= hi + 1e-3:
             times.append(value)
+    return sorted(times)
+
+
+def keyframe_at_or_before(video: Path, t: float, *, lookback_s: float = 60.0) -> float | None:
+    """Time of the last video keyframe at or before ``t`` (what ``ffmpeg -ss t -c copy`` seeks to)."""
+    times = keyframes_between(video, t - lookback_s, t)
     return max(times) if times else None
 
 
@@ -463,7 +525,9 @@ def run_chunked_episode(
     duration = float(prepared["duration"])
     spans = _speech_spans_from_prepare(prep_dir)
     chunks = plan_chunks(duration, chunk_seconds=chunk_seconds, speech_spans=spans)
-    chunks = snap_cuts_to_keyframes(video, chunks, format_start=float(prepared.get("format_start") or 0.0))
+    chunks = snap_cuts_to_keyframes(
+        video, chunks, format_start=float(prepared.get("format_start") or 0.0), speech_spans=spans
+    )
     (output_dir / "chunks.json").write_text(json.dumps(chunks, indent=2), encoding="utf-8")
 
     selected = chunks
@@ -725,7 +789,9 @@ def _nearest_gap_mid(target: float, gaps: list[tuple[float, float]], *, search: 
 
 def _meta_media_seconds(meta: dict) -> float | None:
     out = meta.get("outputs") or {}
-    for candidate in (out.get("video"), meta.get("video"), out.get("mixed_wav"), out.get("dubbed_audio")):
+    # Footage length only: an audio mix can be padded or trimmed, and without video there is nothing
+    # the audio has to line up with, so the planned start is the better answer.
+    for candidate in (out.get("video"), meta.get("video")):
         if candidate and Path(candidate).is_file():
             try:
                 value = float(probe_duration(Path(candidate)))
@@ -741,7 +807,8 @@ def chunk_offsets(metas: list[dict]) -> dict[int, float]:
 
     The merged video is the chunk videos end to end, so its position of chunk i is the summed length of
     the chunks before it. Placing audio at the planned cut time instead drifts by any footage a slice
-    repeats (a cut between keyframes). Falls back to the planned start when a length can't be read.
+    repeats (a cut between keyframes). Falls back to the planned starts when any chunk's footage length
+    can't be read (including chunks that have no video).
     """
     offsets: dict[int, float] = {}
     cursor = 0.0
@@ -823,6 +890,16 @@ def check_joins(
                 report["warnings"].append(f"merged audio is {gap:+.2f}s against the merged video")
         except Exception:  # noqa: BLE001
             pass
+    try:
+        planned = json.loads((Path(chunk_root) / "chunks.json").read_text(encoding="utf-8"))
+        loose = [int(c["index"]) for c in planned if c.get("keyframe_cut") is False]
+    except (OSError, ValueError, KeyError):
+        loose = []
+    if loose:
+        report["cuts_not_on_keyframe"] = loose
+        report["warnings"].append(
+            f"cut before chunk(s) {loose} is not on a keyframe (none in a speech gap); that join repeats a little footage"
+        )
     for line in report["warnings"]:
         logger.warning("Chunk join check: %s", line)
     path = Path(chunk_root) / "joins_report.json"
