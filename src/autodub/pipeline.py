@@ -45,6 +45,7 @@ class DubPipeline:
         voice_bank_dir: Path | None = None,
         stop_after: int | None = None,
         pick_dense_window: float | None = None,
+        preseed: Callable[[Path, CheckpointStore], bool] | None = None,
     ) -> dict[str, str]:
         video = Path(video).resolve()
         if not video.exists():
@@ -102,6 +103,20 @@ class DubPipeline:
             state["cache_key"] = cache_key
             ckpt.save(state)
 
+        seeded = False
+        if preseed is not None and not ckpt.is_complete(3):
+            # Chunk mode: stages 1-3 were already done once for the whole episode.
+            try:
+                seeded = bool(preseed(work_dir, ckpt))
+            except Exception as exc:  # noqa: BLE001 - fall back to running the stages
+                logger.warning("Could not reuse the prepare pass for %s (%s); running stages 1-3", video.name, exc)
+            if not seeded:
+                for name in ("stage1", "stage2", "stage3"):
+                    shutil.rmtree(Path(work_dir) / name, ignore_errors=True)
+                state = ckpt.load()
+                state["completed_stages"] = [x for x in state.get("completed_stages") or [] if x > 3]
+                ckpt.save(state)
+
         apply_llm_vram_guard(self.settings)
         logger.info("Dubbing %s on %s", video.name, describe_device(self.device))
         if self.settings.audio_only:
@@ -126,7 +141,7 @@ class DubPipeline:
 
         outputs: dict[str, str] = {}
         for stage, fn in stages:
-            if resume and ckpt.is_complete(stage):
+            if (resume or (seeded and stage <= 3)) and ckpt.is_complete(stage):
                 self.progress(stage, stage / TOTAL_STAGES, f"Skipping completed stage {stage}: {STAGE_NAMES[stage]}")
                 if stage == 6:
                     outputs = dict(ckpt.artifact("outputs") or outputs)

@@ -44,6 +44,7 @@ def test_dub_help_lists_core_flags():
         "--cinema-blend",
         "--pick-dense-window",
         "--chunks",
+        "--reuse-prepare",
         "--chunk",
         "--tts-workers",
         "--max-rewrite-attempts",

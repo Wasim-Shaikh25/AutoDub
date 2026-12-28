@@ -85,6 +85,7 @@ def dub(
     pick_dense_window: Optional[float] = typer.Option(None, "--pick-dense-window", help="Dub only the densest N-second dialogue window"),
     chunks: bool = typer.Option(False, "--chunks/--no-chunks", help="Split the episode into silence-snapped chunks"),
     chunk_seconds: float = typer.Option(300.0, "--chunk-seconds"),
+    reuse_prepare: bool = typer.Option(True, "--reuse-prepare/--no-reuse-prepare", help="Chunk mode: reuse the shared prepare pass (Demucs, transcript, speakers) instead of redoing stages 1-3 per chunk"),
     workers: int = typer.Option(1, "--workers", help="Local parallel chunk workers (stub/CPU)"),
     chunk: Optional[str] = typer.Option(None, "--chunk", help="Process only chunk i/N after a shared voice bank is prepared"),
     tts_workers: str = typer.Option("auto", "--tts-workers", help="Stage 5 TTS workers: auto or integer >= 1"),
@@ -153,6 +154,7 @@ def dub(
             workers=workers,
             resume=resume,
             chunk_spec=chunk,
+            reuse_prepare=reuse_prepare,
         )
         console.print("[green]Chunked dub complete.[/green]")
         console.print(summary.get("merged") or summary)
