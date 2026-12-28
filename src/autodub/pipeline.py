@@ -50,6 +50,7 @@ class DubPipeline:
         stop_after: int | None = None,
         pick_dense_window: float | None = None,
         preseed: Callable[[Path, CheckpointStore], bool] | None = None,
+        key_extra: str = "",
     ) -> dict[str, str]:
         video = Path(video).resolve()
         if not video.exists():
@@ -86,6 +87,8 @@ class DubPipeline:
         work_dir.mkdir(parents=True, exist_ok=True)
         ckpt = CheckpointStore(work_dir)
         cache_key = _checkpoint_key(video, self.settings, work_dir=work_dir)
+        if key_extra:
+            cache_key = f"{cache_key}|{key_extra}"
         stored_key = str(ckpt.load().get("cache_key") or "")
         if resume and stored_key and stored_key != cache_key:
             logger.info("Resume fingerprint changed; dropping stale stage checkpoints")
@@ -114,12 +117,13 @@ class DubPipeline:
                 seeded = bool(preseed(work_dir, ckpt))
             except Exception as exc:  # noqa: BLE001 - fall back to running the stages
                 logger.warning("Could not reuse the prepare pass for %s (%s); running stages 1-3", video.name, exc)
-            if not seeded:
+                # The seeder may have half-written the stage folders; start those stages clean.
                 for name in ("stage1", "stage2", "stage3"):
                     shutil.rmtree(Path(work_dir) / name, ignore_errors=True)
                 state = ckpt.load()
                 state["completed_stages"] = [x for x in state.get("completed_stages") or [] if x > 3]
                 ckpt.save(state)
+            # A seeder that answers False left everything untouched, so work from an earlier run is kept.
 
         apply_llm_vram_guard(self.settings)
         logger.info("Dubbing %s on %s", video.name, describe_device(self.device))

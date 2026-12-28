@@ -125,3 +125,102 @@ def test_chunks_sharing_one_settings_object_get_stable_resume_keys(tmp_path, gop
     run_chunk(gop_video, out, settings, resume=True, **kw)
     second = json.loads(next(out.glob("**/.work_*/checkpoint.json")).read_text(encoding="utf-8"))["cache_key"]
     assert first == second
+
+
+@pytest.fixture()
+def offset_video(tmp_path: Path) -> Path:
+    """Transport stream whose first timestamp is not 0 (like a broadcast rip), keyframe every second."""
+    wav = write_dialogue_bed(tmp_path / "bed2.wav")
+    video = tmp_path / "ep_offset.ts"
+    run_ffmpeg(["-f", "lavfi", "-i", "color=c=black:s=320x240:d=6:r=24", "-i", str(wav), "-c:v", "libx264",
+                "-g", "24", "-keyint_min", "24", "-sc_threshold", "0", "-pix_fmt", "yuv420p", "-c:a", "aac",
+                "-shortest", "-output_ts_offset", "5", str(video)])
+    return video
+
+
+def test_reused_chunk_lines_up_when_the_source_does_not_start_at_zero(tmp_path, offset_video, monkeypatch):
+    """With a source that starts at ~6.4 s, ffmpeg -ss counts from the container start. Before the fix the
+    probe asked for a keyframe at 2.5 s absolute, found none, and silently fell back to re-running stages 1-3."""
+    from autodub.audio.ffmpeg import probe_av_timing
+
+    assert probe_av_timing(offset_video)["format_start"] >= 4.0  # the premise of the test
+    settings, prep, bank = _prepare(tmp_path, offset_video)
+    meta = json.loads((prep / "voice_bank.json").read_text(encoding="utf-8"))
+    assert meta["format_start"] >= 4.0 and meta["video_start"] >= 4.0
+
+    def boom(*a, **k):
+        raise AssertionError("seeding failed and stages 1-3 ran instead")
+
+    for name in ("run_extract", "run_transcribe", "run_speaker_refs"):
+        monkeypatch.setattr(pipeline_mod, name, boom)
+    reused = run_chunk(offset_video, tmp_path / "out" / "reused", settings, start=2.5, end=6.0, index=0, count=2,
+                       voice_bank_dir=bank, resume=False, reuse_prepared=prep)
+    prepared = json.loads((prep / "stage2" / "segments.json").read_text(encoding="utf-8"))
+    got = _segments(Path(reused["output_dir"]))
+    # Keyframes are every second, so the copy-slice starts at 2.0 s and the chunk timeline is the prepared one minus 2.0.
+    expected = [(float(r["start"]) - 2.0, float(r["end"]) - 2.0) for r in prepared if float(r["start"]) >= 2.0]
+    assert len(got) == len(expected) >= 1
+    for row, (start, end) in zip(got, expected):
+        assert row["start"] == pytest.approx(start, abs=0.06)
+        assert row["end"] == pytest.approx(end, abs=0.06)
+
+
+def test_seeded_chunk_carries_subtitle_crosscheck_and_clamps_word_times(tmp_path, gop_video):
+    settings, prep, bank = _prepare(tmp_path, gop_video)
+    (prep / "stage2" / "subtitle_crosscheck.json").write_text('{"untrusted": ["seg_0001"]}', encoding="utf-8")
+    segs = json.loads((prep / "stage2" / "segments.json").read_text(encoding="utf-8"))
+    segs[-1]["words"] = [{"word": "late", "start": float(segs[-1]["start"]), "end": 99.0}]
+    (prep / "stage2" / "segments.json").write_text(json.dumps(segs), encoding="utf-8")
+    meta = run_chunk(gop_video, tmp_path / "out" / "c", settings, start=2.5, end=6.0, index=1, count=2,
+                     voice_bank_dir=bank, resume=False, reuse_prepared=prep)
+    work = next(Path(meta["output_dir"]).glob(".work_*"))
+    assert json.loads((work / "stage2" / "subtitle_crosscheck.json").read_text(encoding="utf-8")) == {"untrusted": ["seg_0001"]}
+    duration = float(json.loads(next(work.glob("checkpoint.json")).read_text(encoding="utf-8"))["artifacts"]["duration"])
+    words = [w for s in _segments(Path(meta["output_dir"])) for w in s.get("words") or []]
+    assert words and all(0.0 <= float(w["end"]) <= duration + 1e-6 for w in words)
+
+
+def test_toggling_reuse_prepare_on_resume_restarts_the_chunk(tmp_path, gop_video, monkeypatch):
+    settings, prep, bank = _prepare(tmp_path, gop_video)
+    out = tmp_path / "out" / "c"
+    kw = dict(start=2.5, end=6.0, index=1, count=2, voice_bank_dir=bank)
+    run_chunk(gop_video, out, settings, resume=False, reuse_prepared=prep, **kw)
+    ran = []
+    for name in ("run_extract", "run_transcribe", "run_speaker_refs"):
+        real = getattr(pipeline_mod, name)
+        monkeypatch.setattr(pipeline_mod, name, lambda *a, _r=real, _n=name, **k: ran.append(_n) or _r(*a, **k))
+    run_chunk(gop_video, out, settings, resume=True, reuse_prepared=None, **kw)
+    assert ran == ["run_extract", "run_transcribe", "run_speaker_refs"]  # not the seeded stems
+
+
+def test_changing_the_cut_points_reslices_and_restarts_the_chunk(tmp_path, gop_video):
+    settings, prep, bank = _prepare(tmp_path, gop_video)
+    out = tmp_path / "out" / "c"
+    first = run_chunk(gop_video, out, settings, start=2.5, end=6.0, index=1, count=2, voice_bank_dir=bank,
+                      resume=False, reuse_prepared=prep)
+    from autodub.audio.ffmpeg import probe_duration
+
+    d1 = probe_duration(Path(first["video"]))
+    second = run_chunk(gop_video, out, settings, start=3.5, end=6.0, index=1, count=2, voice_bank_dir=bank,
+                       resume=True, reuse_prepared=prep)
+    assert probe_duration(Path(second["video"])) < d1 - 0.5
+    ckpt = json.loads(next(Path(second["output_dir"]).glob(".work_*/checkpoint.json")).read_text(encoding="utf-8"))
+    assert "slice:3.5-6.0" in ckpt["cache_key"]
+
+
+def test_failed_seed_attempt_keeps_stage_work_from_an_earlier_run(tmp_path, gop_video, monkeypatch):
+    settings, prep, bank = _prepare(tmp_path, gop_video)
+    out = tmp_path / "out" / "c"
+    kw = dict(start=2.5, end=6.0, index=1, count=2, voice_bank_dir=bank)
+    run_chunk(gop_video, out, settings, resume=False, reuse_prepared=None, **kw)
+    work = next(Path(out).glob("chunk_001/.work_*"))
+    state = json.loads((work / "checkpoint.json").read_text(encoding="utf-8"))
+    state["completed_stages"] = [1, 2]  # an interrupted earlier run that did not seed
+    (work / "checkpoint.json").write_text(json.dumps(state), encoding="utf-8")
+    monkeypatch.setattr(chunks_mod, "keyframe_at_or_before", lambda *a, **k: None)  # seeder answers False
+    ran = []
+    for name in ("run_extract", "run_transcribe", "run_speaker_refs"):
+        real = getattr(pipeline_mod, name)
+        monkeypatch.setattr(pipeline_mod, name, lambda *a, _r=real, _n=name, **k: ran.append(_n) or _r(*a, **k))
+    run_chunk(gop_video, out, settings, resume=True, reuse_prepared=None, **kw)
+    assert (work / "stage1").exists()

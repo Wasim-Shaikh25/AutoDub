@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import shutil
@@ -11,7 +12,7 @@ from pathlib import Path
 
 import numpy as np
 
-from autodub.audio.ffmpeg import encode_audio, extract_audio, probe_duration, run_ffmpeg
+from autodub.audio.ffmpeg import encode_audio, extract_audio, probe_av_timing, probe_duration, run_ffmpeg
 from autodub.audio.io import load_wav, load_wav_slice, save_wav, to_mono
 from autodub.config import Settings
 from autodub.pipeline import DubPipeline
@@ -75,8 +76,16 @@ def prepare_shared_voice_bank(
     extract = run_extract(video, work_dir, settings)
     segments = run_transcribe(work_dir, settings, settings.source_lang, video=video)
     refs = run_speaker_refs(work_dir, settings, bank)
+    try:
+        timing = probe_av_timing(video)
+    except Exception:  # noqa: BLE001 - a missing start time just means 0
+        timing = {}
     payload = {
         "video": str(video),
+        # Needed to line a chunk's copy-slice up with the prepared timeline: ffmpeg -ss counts from the
+        # container's start time (format_start), while the prepared stems start at the first video frame.
+        "video_start": float(extract.get("video_start") or timing.get("video_start") or 0.0),
+        "format_start": float(timing.get("format_start") or 0.0),
         "duration": float(extract.get("duration") or probe_duration(video)),
         "voice_bank": str(bank),
         "refs": refs,
@@ -156,10 +165,13 @@ def make_prepare_seeder(
         stage1, stage2, stage3 = prep_dir / "stage1", prep_dir / "stage2", prep_dir / "stage3"
         if not (stage1 / "vocals.wav").exists() or not (stage2 / "segments.json").exists() or not stage3.exists():
             return False
-        prep_state = json.loads((prep_dir / "checkpoint.json").read_text(encoding="utf-8")) if (prep_dir / "checkpoint.json").exists() else {}
-        prep_art = prep_state.get("artifacts") or {}
-        video_start = float(prep_art.get("video_start") or 0.0)
-        key = keyframe_at_or_before(source_video, start + video_start)
+        try:
+            meta = json.loads((prep_dir / "voice_bank.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return False
+        video_start = float(meta.get("video_start") or 0.0)
+        format_start = float(meta.get("format_start") or 0.0)
+        key = keyframe_at_or_before(source_video, start + format_start)
         if key is None:
             return False
         k = max(0.0, key - video_start)
@@ -199,13 +211,13 @@ def make_prepare_seeder(
                 w = dict(w)
                 for field in ("start", "end"):
                     if field in w and w[field] is not None:
-                        w[field] = max(0.0, float(w[field]) - k)
+                        w[field] = min(chunk_duration, max(0.0, float(w[field]) - k))
                 words.append(w)
             moved["words"] = words
             rows.append(moved)
             kept_ids.add(str(item.get("id")))
         (out2 / "segments.json").write_text(json.dumps(rows, indent=2, ensure_ascii=False), encoding="utf-8")
-        for name in ("speaker_evidence.json", "subtitle_meta.json", "asr_telemetry.json", "vad_alignment.json"):
+        for name in ("speaker_evidence.json", "subtitle_meta.json", "subtitle_crosscheck.json", "asr_telemetry.json", "vad_alignment.json"):
             if (stage2 / name).exists():
                 shutil.copy2(stage2 / name, out2 / name)
 
@@ -259,8 +271,16 @@ def run_chunk(
     chunk_dir = output_dir / f"chunk_{index:03d}"
     chunk_dir.mkdir(parents=True, exist_ok=True)
     sliced = chunk_dir / f"chunk_{index:03d}{Path(video).suffix or '.mp4'}"
-    if not sliced.exists():
+    marker = chunk_dir / "slice.json"
+    planned = {"start": round(float(start), 3), "end": round(float(end), 3)}
+    try:
+        previous = json.loads(marker.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        previous = None
+    # A different chunk_seconds moves the cut points; the old slice (and its resume key) must not be reused.
+    if not sliced.exists() or previous != planned:
         slice_media(video, sliced, start, end)
+        marker.write_text(json.dumps(planned), encoding="utf-8")
     from autodub.subtitles.discover import write_sliced_sidecars
 
     write_sliced_sidecars(
@@ -278,12 +298,21 @@ def run_chunk(
     seeder = None
     if reuse_prepared is not None:
         seeder = make_prepare_seeder(reuse_prepared, source_video=video, sliced_video=sliced, start=start, end=end)
+    seed_tag = "none"
+    if reuse_prepared is not None:
+        try:
+            seed_tag = hashlib.sha1((Path(reuse_prepared) / "stage2" / "segments.json").read_bytes()).hexdigest()[:12]
+        except OSError:
+            seed_tag = "missing"
+    # The resume key records the cut and whether/what stages 1-3 were seeded from, so changing chunk_seconds
+    # or toggling --reuse-prepare on --resume starts the chunk over instead of keeping the old stages.
     outputs = pipeline.run(
         sliced,
         chunk_dir,
         resume=resume,
         voice_bank_dir=voice_bank_dir,
         preseed=seeder,
+        key_extra=f"slice:{planned['start']}-{planned['end']}|seed:{seed_tag}",
     )
     meta = {
         "index": index,
