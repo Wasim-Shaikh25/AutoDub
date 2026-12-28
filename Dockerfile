@@ -28,10 +28,13 @@ ENV DEBIAN_FRONTEND=noninteractive \
 ENV LD_LIBRARY_PATH="/usr/local/lib/python3.11/dist-packages/nvidia/cudnn/lib:/usr/local/lib/python3.11/dist-packages/nvidia/cublas/lib:/usr/local/lib/python3.11/dist-packages/nvidia/cuda_runtime/lib:${LD_LIBRARY_PATH}"
 
 # Ubuntu 22.04's archive python3.11 is 3.11.0~rc1. Use deadsnakes for a real 3.11.
+# The PPA key is vendored in scripts/deadsnakes.asc so builds stay offline-friendly.
+COPY scripts/deadsnakes.asc /tmp/deadsnakes.asc
 RUN apt-get update && apt-get install -y --no-install-recommends \
         gnupg ca-certificates curl \
-    && curl -fsSL "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0xF23C5A6CF475977595C89F51BA6932366A755776" \
-        | gpg --dearmor -o /usr/share/keyrings/deadsnakes.gpg \
+    && gpg --dearmor -o /usr/share/keyrings/deadsnakes.gpg /tmp/deadsnakes.asc \
+    && gpg --show-keys --with-colons /usr/share/keyrings/deadsnakes.gpg \
+        | grep -q '^fpr:::::::::F23C5A6CF475977595C89F51BA6932366A755776:' \
     && echo "deb [signed-by=/usr/share/keyrings/deadsnakes.gpg] https://ppa.launchpadcontent.net/deadsnakes/ppa/ubuntu jammy main" \
         > /etc/apt/sources.list.d/deadsnakes.list \
     && apt-get update && apt-get install -y --no-install-recommends \
@@ -45,11 +48,20 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && python3.11 /tmp/get-pip.py \
     && rm -f /tmp/get-pip.py \
     && mkdir -p /var/run/sshd /root/.ssh /workspace/models /workspace/data \
-    && rm -f /etc/ssh/ssh_host_* \
+    && rm -f /etc/ssh/ssh_host_* /tmp/deadsnakes.asc \
     && rm -rf /var/lib/apt/lists/*
 
 COPY scripts/start.sh /start.sh
-RUN chmod +x /start.sh
+COPY scripts/export_rp_environment.py /app/scripts/export_rp_environment.py
+RUN chmod +x /start.sh /app/scripts/export_rp_environment.py \
+    && mkdir -p /etc/profile.d \
+    && printf '%s\n' 'if [ -f /etc/rp_environment ]; then . /etc/rp_environment; fi' \
+        > /etc/profile.d/autodub-rp-environment.sh \
+    && grep -q 'rp_environment' /etc/profile \
+        || printf '\n%s\n' 'if [ -f /etc/rp_environment ]; then . /etc/rp_environment; fi' >> /etc/profile \
+    && touch /root/.bashrc \
+    && grep -q 'rp_environment' /root/.bashrc \
+        || printf '\n%s\n' 'if [ -f /etc/rp_environment ]; then . /etc/rp_environment; fi' >> /root/.bashrc
 
 WORKDIR /app
 COPY pyproject.toml README.md constraints-gpu.txt ./
