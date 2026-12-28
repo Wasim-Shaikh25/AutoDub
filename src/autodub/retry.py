@@ -16,6 +16,23 @@ T = TypeVar("T")
 DEFAULT_ATTEMPTS = 3
 DEFAULT_BACKOFF_S = 0.35
 
+# Errors that will fail the same way on every attempt (missing file, no permission, missing
+# package, unimplemented path). Retrying them only repeats the failure, and when retries are
+# nested (stage retry around an ffmpeg retry) the repeats multiply.
+NEVER_RETRY: tuple[type[BaseException], ...] = (
+    FileNotFoundError,
+    PermissionError,
+    IsADirectoryError,
+    NotADirectoryError,
+    ImportError,
+    NotImplementedError,
+)
+
+
+def _is_transient_lock(exc: BaseException) -> bool:
+    """A Windows sharing violation (32) or access denied (5) that antivirus or the indexer causes briefly."""
+    return isinstance(exc, PermissionError) and getattr(exc, "winerror", None) in (5, 32)
+
 
 def retry_call(
     fn: Callable[[], T],
@@ -23,17 +40,32 @@ def retry_call(
     attempts: int = DEFAULT_ATTEMPTS,
     backoff_s: float = DEFAULT_BACKOFF_S,
     retry_on: tuple[type[BaseException], ...] = (Exception,),
+    no_retry: tuple[type[BaseException], ...] = NEVER_RETRY,
     label: str = "operation",
     cleanup_cuda: bool = True,
 ) -> T:
-    """Run `fn` up to `attempts` times. GPU errors clear the CUDA cache between tries."""
+    """Run `fn` up to `attempts` times. GPU errors clear the CUDA cache between tries.
+
+    Exceptions in ``no_retry`` (deterministic by default, see ``NEVER_RETRY``) are raised at once, and
+    ``no_retry`` wins over ``retry_on``: a caller that wants to retry one of those types must pass
+    ``no_retry=()``. The one exception to ``no_retry`` is a Windows file lock (``PermissionError`` with
+    winerror 5 or 32), which usually clears in moments and is retried. An exception that carries
+    ``retries_exhausted`` (an ffmpeg helper that already retried) is never retried again here, so nested
+    retries do not multiply. Exceptions that are raised at once skip the CUDA cache cleanup.
+    """
     tries = max(1, int(attempts))
     delay = max(0.0, float(backoff_s))
     last: BaseException | None = None
     for attempt in range(tries):
         try:
             return fn()
-        except retry_on as exc:
+        except Exception as exc:  # noqa: BLE001 - re-raised below unless it is retryable
+            if getattr(exc, "retries_exhausted", False):
+                raise
+            if isinstance(exc, no_retry) and not _is_transient_lock(exc):
+                raise
+            if not isinstance(exc, retry_on):
+                raise
             last = exc
             gpu_error = is_cuda_oom(exc) or "cuda" in str(exc).lower()
             if cleanup_cuda and gpu_error:

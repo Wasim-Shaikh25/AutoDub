@@ -208,3 +208,113 @@ def test_app_js_avoids_innerhtml_for_untrusted_text(tmp_data: Path):
     assert "promptForToken" in text
     assert "/api/auth" in text
     assert "withCredentials" in text
+
+
+def test_job_with_custom_llm_url_and_no_key_never_gets_the_server_key(monkeypatch):
+    """Settings validation refills a blank key from the environment; a job's own URL must not get it."""
+    from autodub.config import Settings
+    from autodub.server.jobs import settings_from_job_config
+
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-server-secret")
+    base = Settings()
+    assert base.llm_api_key == "sk-server-secret"
+    custom = settings_from_job_config(base, {"llm_base_url": "http://other.example/v1", "llm_api_key": ""})
+    assert custom.llm_base_url == "http://other.example/v1"
+    assert custom.llm_api_key == ""
+    own = settings_from_job_config(base, {"llm_base_url": "http://other.example/v1", "llm_api_key": "mine"})
+    assert own.llm_api_key == "mine"
+    server = settings_from_job_config(base, {"llm_base_url": "", "llm_api_key": ""})
+    assert server.llm_api_key == "sk-server-secret"
+
+
+def test_serving_on_a_network_interface_needs_a_token(monkeypatch):
+    from autodub.config import Settings
+    import importlib
+
+    server_app = importlib.import_module("autodub.server.app")
+
+    assert Settings().host == "127.0.0.1"
+    monkeypatch.delenv("AUTODUB_API_TOKEN", raising=False)
+    monkeypatch.delenv("AUTODUB_ALLOW_OPEN", raising=False)
+    assert server_app.serve_exposure_problem("127.0.0.1") is None
+    assert server_app.serve_exposure_problem("localhost") is None
+    assert "API token" in server_app.serve_exposure_problem("0.0.0.0")
+    assert server_app.serve_exposure_problem("0.0.0.0", allow_open=True) is None
+    monkeypatch.setenv("AUTODUB_API_TOKEN", "secret")
+    assert server_app.serve_exposure_problem("0.0.0.0") is None
+
+
+def test_serve_command_refuses_open_network_listen(monkeypatch):
+    from typer.testing import CliRunner
+
+    from autodub.cli import app
+
+    monkeypatch.delenv("AUTODUB_API_TOKEN", raising=False)
+    monkeypatch.delenv("AUTODUB_ALLOW_OPEN", raising=False)
+    result = CliRunner().invoke(app, ["serve", "--host", "0.0.0.0", "--port", "9"])
+    assert result.exit_code == 2
+    assert "Refusing to listen" in result.stdout
+
+
+def test_environment_key_only_goes_to_the_endpoint_it_was_set_up_for(monkeypatch):
+    """Re-validating settings (chunk workers, apply_settings_overrides) must never refill a blank key for another host."""
+    from autodub.config import Settings
+
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-server-secret")
+    monkeypatch.delenv("AUTODUB_LLM_BASE_URL", raising=False)
+    assert Settings().llm_api_key == "sk-server-secret"
+    assert Settings(llm_base_url="https://api.openai.com/v1").llm_api_key == "sk-server-secret"
+    assert Settings(llm_base_url="http://other.example/v1").llm_api_key == ""
+    again = Settings.model_validate(Settings(llm_base_url="http://other.example/v1").model_dump())
+    assert again.llm_api_key == ""
+    monkeypatch.setenv("AUTODUB_LLM_BASE_URL", "http://my-vllm:8000/v1")
+    assert Settings().llm_api_key == "sk-server-secret" and Settings().llm_base_url == "http://my-vllm:8000/v1"
+
+
+def test_ffmpeg_timeout_setting_reaches_the_pipeline(monkeypatch):
+    from autodub import proc
+    from autodub.config import Settings
+    from autodub.pipeline import DubPipeline
+
+    monkeypatch.setattr(proc, "_long_timeout", proc._long_timeout)
+    DubPipeline(Settings(ffmpeg_timeout_s=1234.0))
+    assert proc.long_timeout_s() == 1234.0
+    monkeypatch.setenv("AUTODUB_FFMPEG_TIMEOUT_S", "4321")
+    assert Settings().ffmpeg_timeout_s == 4321.0
+
+
+def test_unused_environment_key_is_reported_not_silently_dropped(monkeypatch, caplog):
+    import logging
+
+    from autodub import config
+    from autodub.config import Settings
+
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-server-secret")
+    monkeypatch.delenv("AUTODUB_LLM_BASE_URL", raising=False)
+    config._WARNED_ENV_KEY_URLS.clear()
+    with caplog.at_level(logging.WARNING, logger="autodub.config"):
+        assert Settings(llm_base_url="http://runpod.example/v1").llm_api_key == ""
+        Settings(llm_base_url="http://runpod.example/v1")
+    messages = [r.getMessage() for r in caplog.records if "not sent to" in r.getMessage()]
+    assert len(messages) == 1 and "--llm-api-key" in messages[0]
+
+
+def test_prepare_pass_and_batch_use_the_ffmpeg_timeout_setting(monkeypatch, tmp_path):
+    import pytest
+
+    from autodub import chunks, proc
+    from autodub.cli import app
+    from autodub.config import Settings
+    monkeypatch.setattr(proc, "_long_timeout", 28800.0)
+
+    def stop(*a, **k):
+        raise RuntimeError("stop after the timeout is set")
+
+    monkeypatch.setattr(chunks, "run_extract", stop)
+    with pytest.raises(RuntimeError):
+        chunks.prepare_shared_voice_bank(tmp_path / "v.mp4", tmp_path / "w", Settings(ffmpeg_timeout_s=777.0))
+    assert proc.long_timeout_s() == 777.0
+    import typer.main
+
+    batch = typer.main.get_command(app).commands["batch"]
+    assert any("--ffmpeg-timeout-s" in getattr(p, "opts", []) for p in batch.params)

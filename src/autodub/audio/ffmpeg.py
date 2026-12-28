@@ -10,6 +10,9 @@ from pathlib import Path
 
 import numpy as np
 
+from autodub.proc import PROBE_TIMEOUT_S, TIMEOUT_RETURNCODE, long_timeout_s, run_capture
+from autodub.retry import NEVER_RETRY
+
 logger = logging.getLogger(__name__)
 
 AV_SYNC_TOLERANCE_S = 0.030
@@ -17,6 +20,10 @@ AV_SYNC_TOLERANCE_S = 0.030
 
 class FFmpegError(RuntimeError):
     pass
+
+
+class FFmpegTimeout(FFmpegError):
+    """A tool was stopped for running past its time limit; retrying a hang is not useful."""
 
 
 def require_ffmpeg() -> str:
@@ -38,6 +45,7 @@ def run_ffmpeg(
     check: bool = True,
     attempts: int = 3,
     backoff_s: float = 0.25,
+    timeout: float | None = None,
 ) -> subprocess.CompletedProcess[str]:
     require_ffmpeg()
     threaded = list(args)
@@ -47,14 +55,27 @@ def run_ffmpeg(
     logger.debug("ffmpeg %s", " ".join(args))
 
     def _once() -> subprocess.CompletedProcess[str]:
-        result = subprocess.run(cmd, capture_output=True, text=True)
+        result = run_capture(cmd, timeout=long_timeout_s() if timeout is None else timeout)
+        if result.returncode == TIMEOUT_RETURNCODE:
+            raise FFmpegTimeout(result.stderr.strip())
         if check and result.returncode != 0:
             raise FFmpegError(result.stderr.strip() or f"ffmpeg failed: {' '.join(cmd)}")
         return result
 
     from autodub.retry import retry_call
 
-    return retry_call(_once, attempts=attempts, backoff_s=backoff_s, retry_on=(FFmpegError, OSError), label="ffmpeg")
+    try:
+        return retry_call(
+            _once,
+            attempts=attempts,
+            backoff_s=backoff_s,
+            retry_on=(FFmpegError, OSError),
+            no_retry=(*NEVER_RETRY, FFmpegTimeout),
+            label="ffmpeg",
+        )
+    except (FFmpegError, OSError) as exc:
+        exc.retries_exhausted = True  # callers wrapping this in their own retry must not repeat it
+        raise
 
 
 def _ffprobe_json(path: Path | str, entries: str) -> dict:
@@ -70,20 +91,27 @@ def _ffprobe_json(path: Path | str, entries: str) -> dict:
     ]
 
     def _once() -> dict:
-        result = subprocess.run(cmd, capture_output=True, text=True)
+        result = run_capture(cmd, timeout=PROBE_TIMEOUT_S)
+        if result.returncode == TIMEOUT_RETURNCODE:
+            raise FFmpegTimeout(result.stderr.strip())
         if result.returncode != 0:
             raise FFmpegError(result.stderr.strip() or f"ffprobe failed for {path}")
         return json.loads(result.stdout or "{}")
 
     from autodub.retry import retry_call
 
-    return retry_call(
-        _once,
-        attempts=3,
-        backoff_s=0.2,
-        retry_on=(FFmpegError, OSError, json.JSONDecodeError),
-        label="ffprobe",
-    )
+    try:
+        return retry_call(
+            _once,
+            attempts=3,
+            backoff_s=0.2,
+            retry_on=(FFmpegError, OSError, json.JSONDecodeError),
+            no_retry=(*NEVER_RETRY, FFmpegTimeout),
+            label="ffprobe",
+        )
+    except (FFmpegError, OSError, json.JSONDecodeError) as exc:
+        exc.retries_exhausted = True
+        raise
 
 
 def _stream_start_time(stream: dict | None) -> float:
@@ -274,7 +302,9 @@ def probe_duration(path: Path | str) -> float:
     ]
 
     def _once() -> float:
-        result = subprocess.run(cmd, capture_output=True, text=True)
+        result = run_capture(cmd, timeout=PROBE_TIMEOUT_S)
+        if result.returncode == TIMEOUT_RETURNCODE:
+            raise FFmpegTimeout(result.stderr.strip())
         if result.returncode != 0:
             raise FFmpegError(result.stderr.strip() or f"ffprobe failed for {path}")
         data = json.loads(result.stdout or "{}")
@@ -282,7 +312,18 @@ def probe_duration(path: Path | str) -> float:
 
     from autodub.retry import retry_call
 
-    return retry_call(_once, attempts=3, backoff_s=0.2, retry_on=(FFmpegError, OSError, json.JSONDecodeError), label="ffprobe")
+    try:
+        return retry_call(
+            _once,
+            attempts=3,
+            backoff_s=0.2,
+            retry_on=(FFmpegError, OSError, json.JSONDecodeError),
+            no_retry=(*NEVER_RETRY, FFmpegTimeout),
+            label="ffprobe",
+        )
+    except (FFmpegError, OSError, json.JSONDecodeError) as exc:
+        exc.retries_exhausted = True
+        raise
 
 
 def cuda_hwaccel_args() -> list[str]:

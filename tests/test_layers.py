@@ -78,7 +78,6 @@ def test_three_layer_mix_keeps_ambient_and_quiet_bg(tmp_path: Path):
         vocals_path=vocals,
         preserve_bg_vocals=True,
         preserve_ambient_bed=True,
-        vocal_duck_db=24.0,
         vocal_fade_ms=80,
         foreground_clips=[(0.4, fg)],
         background_clips=[(2.3, bg)],

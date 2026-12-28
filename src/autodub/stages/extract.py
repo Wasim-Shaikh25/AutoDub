@@ -142,6 +142,9 @@ def _demucs_separate(audio_path: Path, vocals_path: Path, bgm_path: Path, settin
         music += stems["other"]
     if np.any(np.abs(music) > 0):
         save_wav(stage_dir / "music.wav", music, sr)
-    unload(model, sources, tensor)
+    # Drop this function's own references first so the cache release below can actually free them.
+    model.cpu()
+    del model, sources, tensor
+    unload()
     if device == "cuda":
         torch.cuda.empty_cache()

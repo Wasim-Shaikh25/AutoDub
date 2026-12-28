@@ -93,3 +93,73 @@ def test_overrides_merge_and_force_gender(tmp_path):
     assert [s.speaker for s in segs] == ["SPEAKER_02", "SPEAKER_02"]
     assert [s.gender for s in segs] == ["female", "female"]
     assert forced["SPEAKER_02"].source == "override"
+
+
+def test_formant_downsampling_removes_energy_above_the_new_nyquist():
+    import numpy as np
+
+    from autodub.audio.speaker_evidence import _resample_lowpass
+
+    sr = 44100
+    t = np.arange(sr) / sr
+    wanted = np.sin(2 * np.pi * 1000 * t)
+    out_of_band = np.sin(2 * np.pi * 9000 * t)  # would alias to 1 kHz at 10 kHz sampling
+    low = _resample_lowpass((wanted + out_of_band).astype(np.float32), sr, 10000)
+    clean = _resample_lowpass(wanted.astype(np.float32), sr, 10000)
+    assert low.size == 10000
+    assert float(np.max(np.abs(low - clean))) < 0.02
+
+
+def test_speakers_needing_review_lists_only_unsettled_speakers(tmp_path):
+    import json
+
+    from autodub.stages.speakers import speakers_needing_review
+
+    stage3 = tmp_path / "stage3"
+    stage3.mkdir()
+    (stage3 / "speakers.json").write_text(json.dumps([
+        {"speaker": "SPEAKER_00", "gender": "male", "gender_review": False},
+        {"speaker": "SPEAKER_01", "gender": "female", "gender_review": True, "gender_confidence": 0.55},
+        {"speaker": "SPEAKER_02", "gender": "male", "age_group": "senior", "age_review": True},
+    ]), encoding="utf-8")
+    flagged = speakers_needing_review(tmp_path)
+    assert [r["speaker"] for r in flagged] == ["SPEAKER_01", "SPEAKER_02"]
+    assert speakers_needing_review(tmp_path / "missing") == []
+
+
+def test_review_list_can_be_limited_to_speakers_present_in_the_chunk(tmp_path):
+    import json
+
+    from autodub.stages.speakers import speakers_needing_review
+
+    stage3 = tmp_path / "stage3"
+    stage3.mkdir()
+    (stage3 / "speakers.json").write_text(json.dumps([
+        {"speaker": "SPEAKER_01", "gender": "female", "gender_review": True},
+        {"speaker": "SPEAKER_02", "gender": "male", "gender_review": True},
+    ]), encoding="utf-8")
+    assert [r["speaker"] for r in speakers_needing_review(tmp_path, only={"SPEAKER_02"})] == ["SPEAKER_02"]
+    assert len(speakers_needing_review(tmp_path)) == 2
+
+
+def test_merge_collects_flagged_speakers_from_every_chunk(tmp_path):
+    import json
+
+    from autodub.chunks import _collect_speakers_needing_review
+
+    metas = []
+    for i, speakers in enumerate((["SPEAKER_01"], ["SPEAKER_01", "SPEAKER_03"], [])):
+        report = tmp_path / f"r{i}.json"
+        report.write_text(json.dumps({"speakers_needing_review": [{"speaker": s, "gender": "female"} for s in speakers]}), encoding="utf-8")
+        metas.append({"index": i, "outputs": {"sync_report": str(report)}})
+    metas.append({"index": 3, "outputs": {"sync_report": str(tmp_path / "missing.json")}})
+    flagged = _collect_speakers_needing_review(metas)
+    assert [r["speaker"] for r in flagged] == ["SPEAKER_01", "SPEAKER_03"]
+    assert flagged[0]["chunks"] == [0, 1] and flagged[1]["chunks"] == [1]
+
+
+def test_web_ui_shows_speakers_that_need_review():
+    from pathlib import Path
+
+    js = (Path(__file__).resolve().parents[1] / "src" / "autodub" / "server" / "static" / "app.js").read_text(encoding="utf-8")
+    assert "speakers_needing_review" in js and "Check speakers" in js

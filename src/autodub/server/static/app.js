@@ -254,7 +254,10 @@ async function openJob(jobId) {
   if (job.status !== "completed") return;
   $("audit-panel").hidden = false;
   const report = job.sync_report || {};
-  $("job-summary").textContent = `Subtitles: ${report.subtitle_mode || "none"} · ${report.subtitle_cue_count || 0} cues`;
+  const review = (report.speakers_needing_review || []).map((r) => `${r.speaker} (${r.gender || "?"}/${r.age_group || "?"})`);
+  $("job-summary").textContent =
+    `Subtitles: ${report.subtitle_mode || "none"} · ${report.subtitle_cue_count || 0} cues` +
+    (review.length ? ` · Check speakers: ${review.join(", ")}` : "");
   const tbody = $("audit").querySelector("tbody");
   tbody.replaceChildren();
   const segments = (job.sync_report && job.sync_report.segments) || [];

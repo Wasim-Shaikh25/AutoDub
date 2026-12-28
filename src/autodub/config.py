@@ -66,8 +66,6 @@ class Settings(BaseSettings):
     same_speaker_gap_ms: int = 40
     max_stretch_pct: float = 8.0
     allow_hard_stretch: bool = False
-    smooth_stretch_max: float = 1.08
-    cautious_stretch_max: float = 1.08
     max_rewrite_attempts: int = 1
     dialogue_pitch_semitones: float = 0.8
     dialogue_variants: bool = True
@@ -105,7 +103,6 @@ class Settings(BaseSettings):
     cinema_fade_ms: int = 40
     chunk_seconds: float = 300.0
     chunk_workers: int = 1
-    vocal_duck_db: float = 22.0
     vocal_fade_ms: int = 80
 
     duck_db: float = 4.5
@@ -139,6 +136,7 @@ class Settings(BaseSettings):
     indextts_fp16: bool = True
     tts_workers: str = "auto"
     retry_attempts: int = 3
+    ffmpeg_timeout_s: float = 28800.0
     retry_backoff_s: float = 0.35
     tts_retry_attempts: int = 4
     gpu_hourly_usd: float = 0.39
@@ -147,7 +145,7 @@ class Settings(BaseSettings):
     subtitle_path: Path | None = None
     speaker_overrides: Path | None = None
 
-    host: str = "0.0.0.0"
+    host: str = "127.0.0.1"
     port: int = 7860
 
     @field_validator("tts", mode="before")
@@ -197,13 +195,17 @@ class Settings(BaseSettings):
     def _openai_env_fallbacks(self) -> "Settings":
         import os
 
-        if not (self.llm_api_key or "").strip():
-            self.llm_api_key = os.environ.get("OPENAI_API_KEY", "") or os.environ.get("AUTODUB_LLM_API_KEY", "")
         if not (self.llm_base_url or "").strip():
             # Remote OpenAI-compatible servers are opt-in. Leave blank to run locally.
             alt = os.environ.get("AUTODUB_LLM_BASE_URL") or ""
             if alt:
                 self.llm_base_url = alt
+        if not (self.llm_api_key or "").strip():
+            env_key = os.environ.get("OPENAI_API_KEY", "") or os.environ.get("AUTODUB_LLM_API_KEY", "")
+            if _env_key_may_go_to(self.llm_base_url):
+                self.llm_api_key = env_key
+            elif env_key:
+                _warn_env_key_not_used(self.llm_base_url)
         if not (self.llm_model or "").strip():
             self.llm_model = os.environ.get("AUTODUB_LLM_MODEL", "") or "Qwen/Qwen2.5-7B-Instruct"
         if self.one_shot_llm and self.translator == "nllb":
@@ -213,6 +215,40 @@ class Settings(BaseSettings):
     @property
     def keep_ambient_bed(self) -> bool:
         return bool(self.preserve_ambient_bed and self.preserve_bg_vocals)
+
+
+_WARNED_ENV_KEY_URLS: set[str] = set()
+
+
+def _warn_env_key_not_used(base_url: str) -> None:
+    """Say once per URL why a configured key is not sent, instead of failing later with a bare 401."""
+    import logging
+
+    if base_url in _WARNED_ENV_KEY_URLS:
+        return
+    _WARNED_ENV_KEY_URLS.add(base_url)
+    logging.getLogger(__name__).warning(
+        "OPENAI_API_KEY / AUTODUB_LLM_API_KEY is set but is not sent to %s (it is only used for the default "
+        "endpoint, AUTODUB_LLM_BASE_URL or api.openai.com). Set llm_api_key (--llm-api-key on the CLI) for this endpoint.",
+        base_url,
+    )
+
+
+def _env_key_may_go_to(base_url: str) -> bool:
+    """The environment's API key is only attached to the endpoint it was set up for.
+
+    That is no URL (the default), the URL from AUTODUB_LLM_BASE_URL, or OpenAI itself. Any other URL needs
+    its own key, so re-validating settings can never hand the server's key to someone else's host.
+    """
+    import os
+    from urllib.parse import urlparse
+
+    url = (base_url or "").strip().rstrip("/")
+    if not url:
+        return True
+    if url == (os.environ.get("AUTODUB_LLM_BASE_URL") or "").strip().rstrip("/"):
+        return True
+    return (urlparse(url).hostname or "").lower() == "api.openai.com"
 
 
 def coerce_llm_verify(value: object) -> bool | None:

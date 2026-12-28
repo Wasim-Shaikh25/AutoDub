@@ -2,18 +2,21 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import shutil
+import subprocess
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
 
 import numpy as np
 
-from autodub.audio.ffmpeg import encode_audio, extract_audio, probe_duration, run_ffmpeg
-from autodub.audio.io import load_wav, save_wav, to_mono
+from autodub.audio.ffmpeg import encode_audio, extract_audio, probe_av_timing, probe_duration, run_ffmpeg
+from autodub.audio.io import load_wav, load_wav_slice, save_wav, to_mono
 from autodub.config import Settings
 from autodub.pipeline import DubPipeline
+from autodub.proc import set_long_timeout
 from autodub.stages.extract import run_extract
 from autodub.stages.speakers import run_speaker_refs
 from autodub.stages.transcribe import load_segments, run_transcribe
@@ -66,6 +69,7 @@ def prepare_shared_voice_bank(
     voice_bank_dir: Path | None = None,
 ) -> dict:
     """Run extract + transcribe + speaker refs once so every chunk clones the same voices."""
+    set_long_timeout(settings.ffmpeg_timeout_s)  # these stages run outside DubPipeline
     video = Path(video).resolve()
     work_dir = Path(work_dir)
     work_dir.mkdir(parents=True, exist_ok=True)
@@ -74,8 +78,16 @@ def prepare_shared_voice_bank(
     extract = run_extract(video, work_dir, settings)
     segments = run_transcribe(work_dir, settings, settings.source_lang, video=video)
     refs = run_speaker_refs(work_dir, settings, bank)
+    try:
+        timing = probe_av_timing(video)
+    except Exception:  # noqa: BLE001 - a missing start time just means 0
+        timing = {}
     payload = {
         "video": str(video),
+        # Needed to line a chunk's copy-slice up with the prepared timeline: ffmpeg -ss counts from the
+        # container's start time (format_start), while the prepared stems start at the first video frame.
+        "video_start": float(extract.get("video_start") or timing.get("video_start") or 0.0),
+        "format_start": float(timing.get("format_start") or 0.0),
         "duration": float(extract.get("duration") or probe_duration(video)),
         "voice_bank": str(bank),
         "refs": refs,
@@ -108,6 +120,142 @@ def slice_media(video: Path, dst: Path, start: float, end: float) -> Path:
     return dst
 
 
+def keyframe_at_or_before(video: Path, t: float, *, lookback_s: float = 60.0) -> float | None:
+    """Time of the last video keyframe at or before ``t`` (what ``ffmpeg -ss t -c copy`` seeks to)."""
+    try:
+        proc = subprocess.run(
+            [
+                "ffprobe", "-v", "error", "-select_streams", "v:0", "-skip_frame", "nokey",
+                "-show_entries", "frame=pts_time", "-of", "csv=p=0",
+                "-read_intervals", f"{max(0.0, t - lookback_s):.3f}%{t + 0.001:.3f}", str(video),
+            ],
+            capture_output=True, text=True, timeout=120,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    times = []
+    for line in (proc.stdout or "").splitlines():
+        try:
+            value = float(line.strip().split(",")[0])
+        except ValueError:
+            continue
+        if value <= t + 1e-3:
+            times.append(value)
+    return max(times) if times else None
+
+
+def make_prepare_seeder(
+    prep_dir: Path,
+    *,
+    source_video: Path,
+    sliced_video: Path,
+    start: float,
+    end: float,
+):
+    """Build the ``preseed`` hook that gives a chunk the prepare pass's stage 1-3 results.
+
+    The chunk timeline is the sliced file's own (it starts at the keyframe ffmpeg seeks to,
+    ``k``, not at ``start``), exactly as when the chunk re-ran stages 1-3 itself, so merge and
+    sync behave as before. Speaker IDs, gender/age labels and voice references stay global,
+    which is what keeps one character the same voice and gender in every chunk. Returns
+    False (so the chunk runs stages 1-3 normally) when the slice cannot be matched to the
+    prepared timeline.
+    """
+    prep_dir = Path(prep_dir)
+
+    def seed(work_dir: Path, ckpt) -> bool:
+        stage1, stage2, stage3 = prep_dir / "stage1", prep_dir / "stage2", prep_dir / "stage3"
+        if not (stage1 / "vocals.wav").exists() or not (stage2 / "segments.json").exists() or not stage3.exists():
+            return False
+        try:
+            meta = json.loads((prep_dir / "voice_bank.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return False
+        video_start = float(meta.get("video_start") or 0.0)
+        format_start = float(meta.get("format_start") or 0.0)
+        key = keyframe_at_or_before(source_video, start + format_start)
+        if key is None:
+            return False
+        k = max(0.0, key - video_start)
+        expected = end - k
+        chunk_duration = probe_duration(sliced_video)
+        if abs(chunk_duration - expected) > 0.35:
+            logger.warning(
+                "Chunk slice is %.2fs but the prepared timeline expects %.2fs; running stages 1-3 for this chunk",
+                chunk_duration, expected,
+            )
+            return False
+        window_end = k + chunk_duration
+
+        work_dir = Path(work_dir)
+        out1, out2, out3 = work_dir / "stage1", work_dir / "stage2", work_dir / "stage3"
+        for d in (out1, out2, out3):
+            shutil.rmtree(d, ignore_errors=True)
+            d.mkdir(parents=True, exist_ok=True)
+
+        for wav in sorted(stage1.glob("*.wav")):
+            audio, sr = load_wav_slice(wav, k, window_end)
+            save_wav(out1 / wav.name, audio, sr)
+
+        kept_ids: set[str] = set()
+        rows = []
+        for item in json.loads((stage2 / "segments.json").read_text(encoding="utf-8")):
+            a, b = float(item.get("start", 0.0)), float(item.get("end", 0.0))
+            if not (k <= (a + b) / 2.0 < window_end):
+                continue
+            moved = dict(item)
+            moved["start"] = max(0.0, a - k)
+            moved["end"] = min(chunk_duration, b - k)
+            if moved["end"] <= moved["start"]:
+                continue
+            words = []
+            for w in item.get("words") or []:
+                w = dict(w)
+                for field in ("start", "end"):
+                    if field in w and w[field] is not None:
+                        w[field] = min(chunk_duration, max(0.0, float(w[field]) - k))
+                words.append(w)
+            moved["words"] = words
+            rows.append(moved)
+            kept_ids.add(str(item.get("id")))
+        (out2 / "segments.json").write_text(json.dumps(rows, indent=2, ensure_ascii=False), encoding="utf-8")
+        for name in ("speaker_evidence.json", "subtitle_meta.json", "subtitle_crosscheck.json", "asr_telemetry.json", "vad_alignment.json"):
+            if (stage2 / name).exists():
+                shutil.copy2(stage2 / name, out2 / name)
+
+        for f in stage3.glob("*"):
+            if f.is_file() and f.name != "refs.json":
+                shutil.copy2(f, out3 / f.name)
+        (out3 / "lines").mkdir(exist_ok=True)
+        for sid in kept_ids:
+            line = stage3 / "lines" / f"{sid}.wav"
+            if line.exists():
+                shutil.copy2(line, out3 / "lines" / line.name)
+        refs = json.loads((stage3 / "refs.json").read_text(encoding="utf-8")) if (stage3 / "refs.json").exists() else {}
+        local_refs = {}
+        for speaker, path in refs.items():
+            local = out3 / Path(path).name
+            local_refs[speaker] = str(local) if Path(path).parent.resolve() == stage3.resolve() and local.exists() else path
+        (out3 / "refs.json").write_text(json.dumps(local_refs, indent=2), encoding="utf-8")
+
+        base = {
+            "audio": str(out1 / "audio.wav"),
+            "vocals": str(out1 / "vocals.wav"),
+            "bgm": str(out1 / "bgm.wav"),
+            "duration": str(chunk_duration),
+            "video_start": "0.0",
+            "audio_start": "0.0",
+            "av_offset_s": "0.0",
+        }
+        ckpt.mark_complete(1, base)
+        ckpt.mark_complete(2)
+        ckpt.mark_complete(3)
+        logger.info("Chunk reuses the prepare pass: %s lines, timeline starts at %.3fs", len(rows), k)
+        return True
+
+    return seed
+
+
 def run_chunk(
     video: Path,
     output_dir: Path,
@@ -119,13 +267,22 @@ def run_chunk(
     count: int,
     voice_bank_dir: Path | None = None,
     resume: bool = True,
+    reuse_prepared: Path | None = None,
 ) -> dict:
     output_dir = Path(output_dir)
     chunk_dir = output_dir / f"chunk_{index:03d}"
     chunk_dir.mkdir(parents=True, exist_ok=True)
     sliced = chunk_dir / f"chunk_{index:03d}{Path(video).suffix or '.mp4'}"
-    if not sliced.exists():
+    marker = chunk_dir / "slice.json"
+    planned = {"start": round(float(start), 3), "end": round(float(end), 3)}
+    try:
+        previous = json.loads(marker.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        previous = None
+    # A different chunk_seconds moves the cut points; the old slice (and its resume key) must not be reused.
+    if not sliced.exists() or previous != planned:
         slice_media(video, sliced, start, end)
+        marker.write_text(json.dumps(planned), encoding="utf-8")
     from autodub.subtitles.discover import write_sliced_sidecars
 
     write_sliced_sidecars(
@@ -137,12 +294,27 @@ def run_chunk(
         target_lang=settings.target_lang,
         explicit=settings.subtitle_path,
     )
-    pipeline = DubPipeline(settings)
+    # Stage 4 flips fields such as llm_verify on the settings it is given, and those fields are part of
+    # the resume key. A private copy keeps one chunk's run from changing the next chunk's key.
+    pipeline = DubPipeline(settings.model_copy(deep=True))
+    seeder = None
+    if reuse_prepared is not None:
+        seeder = make_prepare_seeder(reuse_prepared, source_video=video, sliced_video=sliced, start=start, end=end)
+    seed_tag = "none"
+    if reuse_prepared is not None:
+        try:
+            seed_tag = hashlib.sha1((Path(reuse_prepared) / "stage2" / "segments.json").read_bytes()).hexdigest()[:12]
+        except OSError:
+            seed_tag = "missing"
+    # The resume key records the cut and whether/what stages 1-3 were seeded from, so changing chunk_seconds
+    # or toggling --reuse-prepare on --resume starts the chunk over instead of keeping the old stages.
     outputs = pipeline.run(
         sliced,
         chunk_dir,
         resume=resume,
         voice_bank_dir=voice_bank_dir,
+        preseed=seeder,
+        key_extra=f"slice:{planned['start']}-{planned['end']}|seed:{seed_tag}",
     )
     meta = {
         "index": index,
@@ -166,6 +338,7 @@ def run_chunked_episode(
     workers: int = 1,
     resume: bool = True,
     chunk_spec: str | None = None,
+    reuse_prepare: bool = True,
 ) -> dict:
     """Prepare a shared voice bank, dub chunks, then merge unless a single chunk was requested."""
     video = Path(video).resolve()
@@ -200,6 +373,7 @@ def run_chunked_episode(
                     chunk,
                     str(bank),
                     resume,
+                    str(prep_dir) if reuse_prepare else None,
                 )
                 for chunk in selected
             ]
@@ -219,6 +393,7 @@ def run_chunked_episode(
                     count=chunk["count"],
                     voice_bank_dir=bank,
                     resume=resume,
+                    reuse_prepared=prep_dir if reuse_prepare else None,
                 )
             )
 
@@ -322,8 +497,34 @@ def merge_chunks(
             **{k: v for k, v in outputs.items() if k != "dubbed_audio"},
         }
         outputs["video"] = ""
+    flagged = _collect_speakers_needing_review(metas)
+    if flagged:
+        review_path = chunk_root / f"{stem}.speakers_review.json"
+        review_path.write_text(json.dumps(flagged, indent=2, ensure_ascii=False), encoding="utf-8")
+        outputs["speakers_review"] = str(review_path)
+        logger.warning(
+            "Check these speakers (low-confidence gender/age) across the episode: %s. See %s",
+            ", ".join(str(r["speaker"]) for r in flagged),
+            review_path.name,
+        )
     (chunk_root / "merge.json").write_text(json.dumps(outputs, indent=2), encoding="utf-8")
     return outputs
+
+
+def _collect_speakers_needing_review(metas: list[dict]) -> list[dict]:
+    """Union of every chunk's flagged speakers, each listed once with the chunks it was flagged in."""
+    merged: dict[str, dict] = {}
+    for meta in metas:
+        path = Path((meta.get("outputs") or {}).get("sync_report") or "")
+        try:
+            report = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+        except (OSError, ValueError):
+            continue
+        for row in report.get("speakers_needing_review") or []:
+            key = str(row.get("speaker"))
+            entry = merged.setdefault(key, {**row, "chunks": []})
+            entry["chunks"].append(int(meta.get("index", 0)))
+    return sorted(merged.values(), key=lambda r: str(r["speaker"]))
 
 
 def parse_chunk_spec(spec: str) -> tuple[int, int]:
@@ -341,7 +542,9 @@ def parse_chunk_spec(spec: str) -> tuple[int, int]:
     return index, count
 
 
-def _chunk_worker(video: str, output_dir: str, settings_data: dict, chunk: dict, bank: str, resume: bool) -> dict:
+def _chunk_worker(
+    video: str, output_dir: str, settings_data: dict, chunk: dict, bank: str, resume: bool, prepared: str | None = None
+) -> dict:
     settings = Settings(**{k: v for k, v in settings_data.items() if k in Settings.model_fields})
     return run_chunk(
         Path(video),
@@ -353,6 +556,7 @@ def _chunk_worker(video: str, output_dir: str, settings_data: dict, chunk: dict,
         count=int(chunk["count"]),
         voice_bank_dir=Path(bank),
         resume=resume,
+        reuse_prepared=Path(prepared) if prepared else None,
     )
 
 

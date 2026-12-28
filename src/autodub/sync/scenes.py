@@ -12,10 +12,10 @@ import json
 import logging
 import re
 import shutil
-import subprocess
 from pathlib import Path
 from typing import Sequence
 
+from autodub.proc import MEASURE_TIMEOUT_S, TIMEOUT_RETURNCODE, run_capture
 from autodub.models import SyncDecision
 
 logger = logging.getLogger(__name__)
@@ -48,10 +48,12 @@ def detect_scene_cuts(video: Path | str, *, threshold: float = 0.4, cache: Path 
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         return []
-    proc = subprocess.run(
+    proc = run_capture(
         [ffmpeg, "-hide_banner", "-nostdin", "-i", str(video), "-an", "-vf", f"select='gt(scene,{threshold})',showinfo", "-f", "null", "-"],
-        capture_output=True, text=True,
+        timeout=MEASURE_TIMEOUT_S,
     )
+    if proc.returncode == TIMEOUT_RETURNCODE:
+        return []
     cuts = sorted({round(float(m.group(1)), 3) for m in _PTS.finditer(proc.stderr or "")})
     if cache:
         try:

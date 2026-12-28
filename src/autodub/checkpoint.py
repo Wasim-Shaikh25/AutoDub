@@ -68,7 +68,7 @@ class CheckpointStore:
 
     def next_stage(self) -> int:
         completed = self.completed_stages()
-        for stage in range(1, 8):
+        for stage in range(1, len(STAGE_NAMES) + 1):
             if stage not in completed:
                 return stage
-        return 8
+        return len(STAGE_NAMES) + 1

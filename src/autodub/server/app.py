@@ -35,6 +35,20 @@ def _configured_token() -> str:
     return (settings.api_token or os.environ.get("AUTODUB_API_TOKEN", "") or "").strip()
 
 
+def serve_exposure_problem(host: str, *, allow_open: bool = False) -> str | None:
+    """Why serving on ``host`` is unsafe (a network interface, no API token), or None when it is fine."""
+    loopback = {"127.0.0.1", "localhost", "::1", ""}
+    if host.strip().lower() in loopback or allow_open or os.environ.get("AUTODUB_ALLOW_OPEN", "") == "1":
+        return None
+    if _configured_token():
+        return None
+    return (
+        f"Refusing to listen on {host} without an API token: anyone who can reach the port could start jobs "
+        "and browse the media folder. Set AUTODUB_API_TOKEN (or api_token), serve on 127.0.0.1, "
+        "or pass --allow-open to accept the risk."
+    )
+
+
 def _provided_token(authorization: str | None, cookie_token: str | None) -> str:
     if authorization:
         scheme, _, value = authorization.partition(" ")

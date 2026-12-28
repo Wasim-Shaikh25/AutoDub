@@ -173,17 +173,30 @@ def _levinson(r: np.ndarray, order: int) -> np.ndarray:
     return a
 
 
+def _resample_lowpass(clip: np.ndarray, sr: int, target_sr: int) -> np.ndarray:
+    """Band-limit to ``target_sr / 2`` in the frequency domain, then resample (no aliasing above Nyquist)."""
+    n_out = max(1, int(round(clip.size * target_sr / sr)))
+    spectrum = np.fft.rfft(clip.astype(np.float64))
+    keep = n_out // 2 + 1
+    cut = np.zeros(keep, dtype=np.complex128)
+    take = min(keep, spectrum.size)
+    cut[:take] = spectrum[:take]
+    out = np.fft.irfft(cut, n=n_out) * (n_out / clip.size)
+    return out.astype(np.float32)
+
+
 def estimate_formants(mono: np.ndarray, sr: int, *, max_s: float = 8.0) -> dict[str, float]:
     """Median F1-F3 over loud voiced frames using LPC. Empty dict when unusable."""
     clip = np.asarray(mono, dtype=np.float32).reshape(-1)
     if clip.size == 0 or sr <= 0:
         return {}
+    # Keep at most max_s of audio and low-pass before decimating. np.interp alone aliased energy above the
+    # new Nyquist (5 kHz) into the F2/F3 range the gender rule depends on.
+    clip = clip[: int(max_s * sr)]
     target_sr = 10000 if sr >= 10000 else sr
     if sr != target_sr:
-        idx = np.linspace(0.0, clip.size - 1, int(clip.size * target_sr / sr))
-        clip = np.interp(idx, np.arange(clip.size), clip).astype(np.float32)
+        clip = _resample_lowpass(clip, sr, target_sr)
         sr = target_sr
-    clip = clip[: int(max_s * sr)]
     pre = np.append(clip[0], clip[1:] - 0.97 * clip[:-1]).astype(np.float64)
     win = int(0.025 * sr)
     hop = int(0.010 * sr)

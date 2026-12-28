@@ -107,3 +107,49 @@ def test_stage5_pauses_tts_workers_around_local_llm_rewrite(monkeypatch):
     result = _pause_tts_for_llm(Dummy(), workers=4, settings=settings)
     assert result is None
     assert paused["n"] == 1
+
+
+def test_unload_moves_torch_modules_to_cpu_even_if_caller_keeps_them(monkeypatch):
+    import types
+
+    from autodub import vram
+
+    moved = []
+
+    class FakeModule:
+        def cpu(self):
+            moved.append(1)
+            return self
+
+    fake_torch = types.SimpleNamespace(nn=types.SimpleNamespace(Module=FakeModule))
+    monkeypatch.setitem(__import__("sys").modules, "torch", fake_torch)
+    released = []
+    monkeypatch.setattr(vram, "release_cuda_memory", lambda reason="": released.append(reason))
+    vram.unload(FakeModule(), object())
+    assert moved == [1] and released == ["unload"]
+
+
+def test_unload_also_moves_torch_modules_held_by_a_wrapper(monkeypatch):
+    import sys
+    import types
+
+    from autodub import vram
+
+    moved = []
+
+    class FakeModule:
+        def __init__(self, name):
+            self.name = name
+
+        def cpu(self):
+            moved.append(self.name)
+            return self
+
+    class Wrapper:  # like ChatterboxTTS: not an nn.Module itself, holds t3 / s3gen / ve
+        def __init__(self):
+            self.t3, self.s3gen, self.ve, self.sr = FakeModule("t3"), FakeModule("s3gen"), FakeModule("ve"), 24000
+
+    monkeypatch.setitem(sys.modules, "torch", types.SimpleNamespace(nn=types.SimpleNamespace(Module=FakeModule)))
+    monkeypatch.setattr(vram, "release_cuda_memory", lambda reason="": None)
+    vram.unload(Wrapper(), 5, "text")
+    assert moved == ["t3", "s3gen", "ve"]

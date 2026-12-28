@@ -25,6 +25,18 @@ fi
 
 PORT="${PORT:-7860}"
 
+# The UI listens on all interfaces here, so it must have a token. Use AUTODUB_API_TOKEN when set; otherwise
+# keep one on the persistent volume, so a restart does not log everyone out or change the token.
+if [[ -z "${AUTODUB_API_TOKEN:-}" ]]; then
+  TOKEN_FILE="$MODELS/.autodub_api_token"
+  if [[ ! -s "$TOKEN_FILE" ]]; then
+    ( umask 077; "${PYTHON_BIN:-python3}" -c 'import secrets; print(secrets.token_urlsafe(24))' > "$TOKEN_FILE" )
+  fi
+  AUTODUB_API_TOKEN="$(cat "$TOKEN_FILE")"
+  export AUTODUB_API_TOKEN
+  echo "AUTODUB_API_TOKEN was not set; using the one saved in $TOKEN_FILE: ${AUTODUB_API_TOKEN}"
+fi
+
 echo "AutoDub starting on 0.0.0.0:${PORT}"
 echo "Media root: ${AUTODUB_MEDIA_ROOT}"
 echo "Model cache: ${AUTODUB_MODELS_DIR}"

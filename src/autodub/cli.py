@@ -85,10 +85,12 @@ def dub(
     pick_dense_window: Optional[float] = typer.Option(None, "--pick-dense-window", help="Dub only the densest N-second dialogue window"),
     chunks: bool = typer.Option(False, "--chunks/--no-chunks", help="Split the episode into silence-snapped chunks"),
     chunk_seconds: float = typer.Option(300.0, "--chunk-seconds"),
+    reuse_prepare: bool = typer.Option(True, "--reuse-prepare/--no-reuse-prepare", help="Chunk mode: reuse the shared prepare pass (Demucs, transcript, speakers) instead of redoing stages 1-3 per chunk"),
     workers: int = typer.Option(1, "--workers", help="Local parallel chunk workers (stub/CPU)"),
     chunk: Optional[str] = typer.Option(None, "--chunk", help="Process only chunk i/N after a shared voice bank is prepared"),
     tts_workers: str = typer.Option("auto", "--tts-workers", help="Stage 5 TTS workers: auto or integer >= 1"),
     retry_attempts: int = typer.Option(3, "--retry-attempts", help="Bounded retries for transient stage/FFmpeg/GPU errors"),
+    ffmpeg_timeout_s: float = typer.Option(28800.0, "--ffmpeg-timeout-s", help="Stop a whole-episode ffmpeg step that runs longer than this many seconds"),
     verbose: bool = typer.Option(False, "--verbose", "-v"),
 ) -> None:
     """Dub a single episode."""
@@ -142,6 +144,7 @@ def dub(
         chunk_workers=workers,
         tts_workers=tts_workers,
         retry_attempts=retry_attempts,
+        ffmpeg_timeout_s=ffmpeg_timeout_s,
     )
     output.mkdir(parents=True, exist_ok=True)
     if chunks or chunk:
@@ -153,6 +156,7 @@ def dub(
             workers=workers,
             resume=resume,
             chunk_spec=chunk,
+            reuse_prepare=reuse_prepare,
         )
         console.print("[green]Chunked dub complete.[/green]")
         console.print(summary.get("merged") or summary)
@@ -235,6 +239,7 @@ def batch(
     speaker_overrides: Optional[Path] = typer.Option(None, "--speaker-overrides", exists=True, readable=True, help="JSON to force a speaker's gender or merge speaker IDs"),
     dialogue_anchor: bool = typer.Option(True, "--dialogue-anchor/--no-dialogue-anchor", help="Lift quiet dialogue toward a steady level in the mix"),
     tts_workers: str = typer.Option("auto", "--tts-workers", help="Stage 5 TTS workers: auto or integer >= 1"),
+    ffmpeg_timeout_s: float = typer.Option(28800.0, "--ffmpeg-timeout-s", help="Stop a whole-episode ffmpeg step that runs longer than this many seconds"),
     preserve_bg_vocals: bool = typer.Option(True, "--preserve-bg-vocals/--no-preserve-bg-vocals"),
     preserve_ambient_bed: bool = typer.Option(True, "--preserve-ambient-bed/--no-preserve-ambient-bed"),
     fg_snr_db: float = typer.Option(8.0, "--fg-snr-db"),
@@ -285,6 +290,7 @@ def batch(
         speaker_overrides=speaker_overrides,
         dialogue_anchor=dialogue_anchor,
         tts_workers=tts_workers,
+        ffmpeg_timeout_s=ffmpeg_timeout_s,
         preserve_bg_vocals=preserve_bg_vocals,
         preserve_ambient_bed=preserve_ambient_bed,
         fg_snr_db=fg_snr_db,
@@ -354,13 +360,21 @@ def merge_chunks_cmd(
 
 @app.command()
 def serve(
-    host: str = typer.Option("0.0.0.0", "--host"),
+    host: str = typer.Option("127.0.0.1", "--host", help="Interface to listen on; 0.0.0.0 exposes the UI to the network"),
     port: int = typer.Option(7860, "--port"),
+    allow_open: bool = typer.Option(False, "--allow-open", help="Listen on a network interface without an API token (not recommended)"),
     verbose: bool = typer.Option(False, "--verbose", "-v"),
 ) -> None:
     """Launch the Web UI."""
     _setup_logging(verbose)
     import uvicorn
+
+    from autodub.server.app import serve_exposure_problem
+
+    problem = serve_exposure_problem(host, allow_open=allow_open)
+    if problem:
+        console.print(f"[red]{problem}[/red]")
+        raise typer.Exit(code=2)
 
     uvicorn.run("autodub.server.app:app", host=host, port=port, reload=False)
 

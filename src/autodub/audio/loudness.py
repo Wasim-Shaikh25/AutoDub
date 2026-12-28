@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import logging
 import re
-import subprocess
 from pathlib import Path
 
+from autodub.proc import MEASURE_TIMEOUT_S, run_capture
 from autodub.audio.ffmpeg import apply_loudnorm
 
 logger = logging.getLogger(__name__)
@@ -25,7 +25,7 @@ def measure_loudness_and_peak(path: Path | str) -> tuple[float | None, float | N
     """One ebur128 pass: (integrated LUFS, true peak dBTP). Either is None when unavailable."""
     cmd = ["ffmpeg", "-hide_banner", "-nostats", "-i", str(path), "-af", "ebur128=peak=true", "-f", "null", "-"]
     try:
-        result = subprocess.run(cmd, capture_output=True, text=True)
+        result = run_capture(cmd, timeout=MEASURE_TIMEOUT_S)
     except Exception as exc:
         logger.warning("LUFS measurement failed: %s", exc)
         return None, None

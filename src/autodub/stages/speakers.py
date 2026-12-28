@@ -105,6 +105,13 @@ def run_speaker_refs(
         if row["speaker"] in forced:
             row["gender"] = forced[row["speaker"]].gender
     (stage_dir / "speakers.json").write_text(json.dumps(summary, indent=2, ensure_ascii=False), encoding="utf-8")
+    flagged = speakers_needing_review(work_dir)
+    if flagged:
+        logger.warning(
+            "Check these speakers (low-confidence gender/age): %s. "
+            "Set the right values in speaker_overrides.json next to the video and rerun to correct them.",
+            ", ".join(f"{r['speaker']} ({r['gender']}/{r.get('age_group', 'unknown')})" for r in flagged),
+        )
 
     by_speaker: dict[str, list[DialogueSegment]] = defaultdict(list)
     speaker_gender: dict[str, str] = {row["speaker"]: row["gender"] for row in summary}
@@ -176,6 +183,32 @@ def run_speaker_refs(
 
     (stage_dir / "refs.json").write_text(json.dumps(refs, indent=2), encoding="utf-8")
     return refs
+
+
+def speakers_needing_review(work_dir: Path, *, only: set[str] | None = None) -> list[dict]:
+    """Speakers whose gender or age the evidence could not settle (a human override is never listed).
+
+    ``only`` limits the list to speakers who actually speak in this work folder; a chunk seeded from the
+    prepare pass carries the whole episode's speakers.json.
+    """
+    path = Path(work_dir) / "stage3" / "speakers.json"
+    try:
+        rows = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    return [
+        {
+            "speaker": r.get("speaker"),
+            "gender": r.get("gender"),
+            "age_group": r.get("age_group", "unknown"),
+            "gender_confidence": r.get("gender_confidence"),
+            "age_confidence": r.get("age_confidence"),
+            "gender_review": bool(r.get("gender_review")),
+            "age_review": bool(r.get("age_review")),
+        }
+        for r in rows
+        if isinstance(r, dict) and (r.get("gender_review") or r.get("age_review")) and (only is None or r.get("speaker") in only)
+    ]
 
 
 def line_emotion_ref(work_dir: Path, segment_id: str) -> Path | None:

@@ -139,7 +139,6 @@ def run_assemble(
         vocals_path=vocals,
         preserve_bg_vocals=settings.preserve_bg_vocals,
         preserve_ambient_bed=settings.preserve_ambient_bed,
-        vocal_duck_db=settings.vocal_duck_db,
         vocal_fade_ms=settings.vocal_fade_ms,
         foreground_clips=fg_clips,
         background_clips=bg_clips,
@@ -149,7 +148,6 @@ def run_assemble(
         fg_smr_db=settings.fg_smr_db,
         bg_smr_db=settings.bg_smr_db,
         speech_windows=speech_windows,
-        speech_vocal_duck_db=max(48.0, float(settings.vocal_duck_db)),
         duck_attack_ms=settings.duck_attack_ms,
         duck_release_ms=settings.duck_release_ms,
         duck_hold_ms=getattr(settings, "duck_hold_ms", 90.0),
@@ -225,6 +223,11 @@ def run_assemble(
     report["subtitle_mode"] = subtitle_meta.get("subtitle_mode") or report.get("subtitle_mode") or "none"
     report["subtitle_cue_count"] = int(subtitle_meta.get("cue_count") or report.get("subtitle_cue_count") or 0)
     report["subtitle_language_check"] = subtitle_meta.get("language_check") or report.get("subtitle_language_check") or {}
+    from autodub.stages.speakers import speakers_needing_review
+
+    report["speakers_needing_review"] = speakers_needing_review(
+        work_dir, only={seg.speaker for seg in original_segments if seg.is_dubbed}
+    )
     report_path = output_dir / f"{stem}.sync_report.json"
     report_path.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
     mixed_out = output_dir / f"{stem}.dubbed.wav"

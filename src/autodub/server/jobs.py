@@ -13,7 +13,7 @@ from typing import Any
 
 from autodub.config import Settings, apply_settings_overrides, get_settings
 from autodub.models import JobRecord
-from autodub.pipeline import DubPipeline
+from autodub.pipeline import TOTAL_STAGES, DubPipeline
 
 SECRET_CONFIG_KEYS = ("llm_api_key", "hf_token", "api_token")
 
@@ -35,12 +35,11 @@ JOB_SETTING_KEYS = (
     "max_rewrite_attempts",
     "tts_workers",
     "retry_attempts",
+    "ffmpeg_timeout_s",
     "max_stretch_pct",
     "dialogue_pitch_semitones",
     "dialogue_variants",
     "max_variant_synths",
-    "smooth_stretch_max",
-    "cautious_stretch_max",
     "use_line_emotion_ref",
     "hybrid_expressive",
     "audio_only",
@@ -104,7 +103,13 @@ def settings_from_job_config(base_settings: Settings, cfg: dict[str, Any]) -> Se
     url, key = resolve_job_llm_credentials(cfg, base_settings)
     overrides["llm_base_url"] = url
     overrides["llm_api_key"] = key
-    return apply_settings_overrides(base_settings, overrides)
+    settings = apply_settings_overrides(base_settings, overrides)
+    # Settings validation refills a blank key from OPENAI_API_KEY / AUTODUB_LLM_API_KEY. For a job that
+    # points at its own base URL with no key, that would send the server's key to someone else's host.
+    # Keep exactly the key resolve_job_llm_credentials chose.
+    if settings.llm_api_key != key:
+        settings = settings.model_copy(update={"llm_api_key": key})
+    return settings
 
 
 class JobStore:
@@ -221,7 +226,7 @@ class JobStore:
                 job_id,
                 status="completed",
                 progress=1.0,
-                stage=7,
+                stage=TOTAL_STAGES,
                 message="Completed",
                 outputs=outputs,
             )

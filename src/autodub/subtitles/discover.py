@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import json
 import logging
-import subprocess
 from pathlib import Path
 
+from autodub.proc import PROBE_TIMEOUT_S, run_capture
 from autodub.audio.ffmpeg import run_ffmpeg
 from autodub.subtitles.language import filter_cues_for_language, verify_cues_language
 from autodub.subtitles.models import TEXT_SUBTITLE_CODECS, SubtitleDiscovery
@@ -141,7 +141,7 @@ def probe_subtitle_streams(video: Path) -> list[dict]:
         "json",
         str(video),
     ]
-    result = subprocess.run(cmd, capture_output=True, text=True)
+    result = run_capture(cmd, timeout=PROBE_TIMEOUT_S)
     if result.returncode != 0:
         logger.warning("ffprobe subtitle scan failed: %s", result.stderr.strip())
         return []
