@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import logging
 import shutil
-import subprocess
 from pathlib import Path
 
+from autodub.proc import CLIP_TIMEOUT_S, run_capture
 from autodub.audio.ffmpeg import FFmpegError, atempo_filter, run_ffmpeg
 from autodub.audio.io import duration_seconds, load_wav, save_wav
 
@@ -43,7 +43,7 @@ def _rubberband_cli(src: Path, dst: Path, target_duration: float) -> bool:
     if not binary:
         return False
     cmd = [binary, "-D", f"{target_duration:.6f}", str(src), str(dst)]
-    result = subprocess.run(cmd, capture_output=True, text=True)
+    result = run_capture(cmd, timeout=CLIP_TIMEOUT_S)
     if result.returncode != 0 or not dst.exists():
         logger.warning("rubberband-cli failed: %s", result.stderr.strip())
         return False

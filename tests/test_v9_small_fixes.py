@@ -197,7 +197,6 @@ def test_fingerprint_changes_with_overrides_glossary_model_and_threshold(tmp_pat
 
 def test_scene_cut_cache_is_ignored_when_threshold_changes(tmp_path, monkeypatch):
     import json
-    import subprocess
 
     from autodub.sync import scenes
 
@@ -207,10 +206,11 @@ def test_scene_cut_cache_is_ignored_when_threshold_changes(tmp_path, monkeypatch
     calls = []
 
     class P:
+        returncode = 0
         stderr = "pts_time:1.5 pts_time:3.25"
 
     monkeypatch.setattr(scenes.shutil, "which", lambda _n: "ffmpeg")
-    monkeypatch.setattr(subprocess, "run", lambda *a, **k: calls.append(1) or P())
+    monkeypatch.setattr(scenes, "run_capture", lambda *a, **k: calls.append(1) or P())
     assert scenes.detect_scene_cuts(video, threshold=0.4, cache=cache) == [1.5, 3.25]
     assert scenes.detect_scene_cuts(video, threshold=0.4, cache=cache) == [1.5, 3.25]
     assert len(calls) == 1

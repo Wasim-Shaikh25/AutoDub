@@ -5,11 +5,11 @@ from __future__ import annotations
 import logging
 import math
 import shutil
-import subprocess
 from pathlib import Path
 
 import numpy as np
 
+from autodub.proc import CLIP_TIMEOUT_S, run_capture
 from autodub.audio.io import duration_seconds, load_wav, save_wav, to_mono
 from autodub.audio.prosody import f0_contour
 
@@ -131,7 +131,7 @@ def _rubberband_cli_pitch(src: Path, dst: Path, semitones: float, *, formant: bo
     if formant:
         cmd.append("-F")
     cmd.extend(["-p", f"{float(semitones):.4f}", str(src), str(dst)])
-    result = subprocess.run(cmd, capture_output=True, text=True)
+    result = run_capture(cmd, timeout=CLIP_TIMEOUT_S)
     if result.returncode != 0 or not dst.exists():
         logger.warning("rubberband pitch shift failed: %s", (result.stderr or "").strip())
         return False

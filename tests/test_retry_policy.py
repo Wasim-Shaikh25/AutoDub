@@ -29,8 +29,6 @@ def test_other_errors_are_still_retried():
 
 
 def test_missing_input_file_is_not_retried_by_ffmpeg_helper(tmp_path, monkeypatch):
-    import types
-
     from autodub.audio import ffmpeg
 
     calls = []
@@ -40,7 +38,7 @@ def test_missing_input_file_is_not_retried_by_ffmpeg_helper(tmp_path, monkeypatc
         raise FileNotFoundError("ffmpeg gone")
 
     # Replace only this module's reference, so a stray thread elsewhere cannot touch `calls`.
-    monkeypatch.setattr(ffmpeg, "subprocess", types.SimpleNamespace(run=fake_run, CompletedProcess=object))
+    monkeypatch.setattr(ffmpeg, "run_capture", fake_run)
     monkeypatch.setattr(ffmpeg, "require_ffmpeg", lambda: None)
     with pytest.raises(FileNotFoundError):
         ffmpeg.run_ffmpeg(["-i", str(tmp_path / "x.wav"), str(tmp_path / "y.wav")])
@@ -57,3 +55,34 @@ def test_stage_level_retry_does_not_repeat_an_exhausted_ffmpeg_failure():
     with pytest.raises(FFmpegError):
         retry_call(stage, attempts=3, backoff_s=0.0, no_retry=(*NEVER_RETRY, FFmpegError))
     assert len(runs) == 1
+
+
+def test_run_capture_stops_a_hung_process_and_reports_exit_124(tmp_path):
+    import sys
+
+    from autodub.proc import TIMEOUT_RETURNCODE, run_capture
+
+    result = run_capture([sys.executable, "-c", "import time; time.sleep(30)"], timeout=0.5)
+    assert result.returncode == TIMEOUT_RETURNCODE
+    assert "timed out" in result.stderr
+    ok = run_capture([sys.executable, "-c", "print('hi')"], timeout=30)
+    assert ok.returncode == 0 and ok.stdout.strip() == "hi"
+
+
+def test_ffmpeg_timeout_is_raised_once_and_not_retried(tmp_path, monkeypatch):
+    import subprocess
+
+    from autodub.audio import ffmpeg
+    from autodub.proc import TIMEOUT_RETURNCODE
+
+    calls = []
+
+    def fake_run(cmd, timeout):
+        calls.append(timeout)
+        return subprocess.CompletedProcess(cmd, TIMEOUT_RETURNCODE, "", "ffmpeg timed out after 5s")
+
+    monkeypatch.setattr(ffmpeg, "run_capture", fake_run)
+    monkeypatch.setattr(ffmpeg, "require_ffmpeg", lambda: None)
+    with pytest.raises(ffmpeg.FFmpegTimeout):
+        ffmpeg.run_ffmpeg(["-i", "x.wav", "y.wav"], timeout=5)
+    assert calls == [5]

@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import logging
 import shutil
-import subprocess
 from functools import lru_cache
+
+from autodub.proc import PROBE_TIMEOUT_S, run_capture
 
 logger = logging.getLogger(__name__)
 
@@ -16,10 +17,10 @@ def nvdec_available() -> bool:
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         return False
-    hwaccels = subprocess.run([ffmpeg, "-hide_banner", "-hwaccels"], capture_output=True, text=True)
+    hwaccels = run_capture([ffmpeg, "-hide_banner", "-hwaccels"], timeout=PROBE_TIMEOUT_S)
     if "cuda" not in (hwaccels.stdout or "").lower():
         return False
-    probe = subprocess.run(
+    probe = run_capture(
         [
             ffmpeg,
             "-hide_banner",
@@ -33,8 +34,7 @@ def nvdec_available() -> bool:
             "null",
             "-",
         ],
-        capture_output=True,
-        text=True,
+        timeout=PROBE_TIMEOUT_S,
     )
     return probe.returncode == 0
 
@@ -44,10 +44,10 @@ def nvenc_available() -> bool:
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         return False
-    result = subprocess.run([ffmpeg, "-hide_banner", "-encoders"], capture_output=True, text=True)
+    result = run_capture([ffmpeg, "-hide_banner", "-encoders"], timeout=PROBE_TIMEOUT_S)
     if "h264_nvenc" not in (result.stdout or ""):
         return False
-    probe = subprocess.run(
+    probe = run_capture(
         [
             ffmpeg,
             "-hide_banner",
@@ -61,8 +61,7 @@ def nvenc_available() -> bool:
             "null",
             "-",
         ],
-        capture_output=True,
-        text=True,
+        timeout=PROBE_TIMEOUT_S,
     )
     return probe.returncode == 0
 
