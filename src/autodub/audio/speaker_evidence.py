@@ -197,7 +197,6 @@ def estimate_formants(mono: np.ndarray, sr: int, *, max_s: float = 8.0) -> dict[
     if sr != target_sr:
         clip = _resample_lowpass(clip, sr, target_sr)
         sr = target_sr
-    clip = clip[: int(max_s * sr)]
     pre = np.append(clip[0], clip[1:] - 0.97 * clip[:-1]).astype(np.float64)
     win = int(0.025 * sr)
     hop = int(0.010 * sr)

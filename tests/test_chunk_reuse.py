@@ -204,8 +204,9 @@ def test_changing_the_cut_points_reslices_and_restarts_the_chunk(tmp_path, gop_v
     second = run_chunk(gop_video, out, settings, start=3.5, end=6.0, index=1, count=2, voice_bank_dir=bank,
                        resume=True, reuse_prepared=prep)
     assert probe_duration(Path(second["video"])) < d1 - 0.5
-    ckpt = json.loads(next(Path(second["output_dir"]).glob(".work_*/checkpoint.json")).read_text(encoding="utf-8"))
-    assert "slice:3.5-6.0" in ckpt["cache_key"]
+    # A different slice is a different video, so it gets its own work folder; the new one records the new cut.
+    newest = max(Path(second["output_dir"]).glob(".work_*/checkpoint.json"), key=lambda p: p.stat().st_mtime)
+    assert "slice:3.5-6.0" in json.loads(newest.read_text(encoding="utf-8"))["cache_key"]
 
 
 def test_failed_seed_attempt_keeps_stage_work_from_an_earlier_run(tmp_path, gop_video, monkeypatch):

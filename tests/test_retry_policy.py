@@ -159,11 +159,14 @@ def test_checkpoint_next_stage_matches_the_six_stage_pipeline(tmp_path):
     assert store.next_stage() == TOTAL_STAGES + 1
 
 
-def test_removed_dead_settings_are_gone_and_old_values_are_ignored(monkeypatch):
+def test_removed_dead_settings_are_gone_and_old_values_are_ignored(monkeypatch, tmp_path):
     from autodub.config import Settings, apply_settings_overrides
 
+    monkeypatch.chdir(tmp_path)  # keep a developer's local .env out of the test
     for name in ("smooth_stretch_max", "cautious_stretch_max", "vocal_duck_db"):
         assert name not in Settings.model_fields
     monkeypatch.setenv("AUTODUB_VOCAL_DUCK_DB", "30")
     Settings()  # an old environment variable must not break startup
-    apply_settings_overrides(Settings(), {"vocal_duck_db": 24.0, "max_rewrite_attempts": 2})
+    updated = apply_settings_overrides(Settings(), {"vocal_duck_db": 24.0, "max_rewrite_attempts": 2})
+    assert updated.max_rewrite_attempts == 2  # the valid key survives; the removed one is dropped
+    assert not hasattr(updated, "vocal_duck_db")

@@ -225,7 +225,9 @@ def run_assemble(
     report["subtitle_language_check"] = subtitle_meta.get("language_check") or report.get("subtitle_language_check") or {}
     from autodub.stages.speakers import speakers_needing_review
 
-    report["speakers_needing_review"] = speakers_needing_review(work_dir)
+    report["speakers_needing_review"] = speakers_needing_review(
+        work_dir, only={seg.speaker for seg in original_segments if seg.is_dubbed}
+    )
     report_path = output_dir / f"{stem}.sync_report.json"
     report_path.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
     mixed_out = output_dir / f"{stem}.dubbed.wav"

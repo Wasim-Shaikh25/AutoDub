@@ -125,3 +125,41 @@ def test_speakers_needing_review_lists_only_unsettled_speakers(tmp_path):
     flagged = speakers_needing_review(tmp_path)
     assert [r["speaker"] for r in flagged] == ["SPEAKER_01", "SPEAKER_02"]
     assert speakers_needing_review(tmp_path / "missing") == []
+
+
+def test_review_list_can_be_limited_to_speakers_present_in_the_chunk(tmp_path):
+    import json
+
+    from autodub.stages.speakers import speakers_needing_review
+
+    stage3 = tmp_path / "stage3"
+    stage3.mkdir()
+    (stage3 / "speakers.json").write_text(json.dumps([
+        {"speaker": "SPEAKER_01", "gender": "female", "gender_review": True},
+        {"speaker": "SPEAKER_02", "gender": "male", "gender_review": True},
+    ]), encoding="utf-8")
+    assert [r["speaker"] for r in speakers_needing_review(tmp_path, only={"SPEAKER_02"})] == ["SPEAKER_02"]
+    assert len(speakers_needing_review(tmp_path)) == 2
+
+
+def test_merge_collects_flagged_speakers_from_every_chunk(tmp_path):
+    import json
+
+    from autodub.chunks import _collect_speakers_needing_review
+
+    metas = []
+    for i, speakers in enumerate((["SPEAKER_01"], ["SPEAKER_01", "SPEAKER_03"], [])):
+        report = tmp_path / f"r{i}.json"
+        report.write_text(json.dumps({"speakers_needing_review": [{"speaker": s, "gender": "female"} for s in speakers]}), encoding="utf-8")
+        metas.append({"index": i, "outputs": {"sync_report": str(report)}})
+    metas.append({"index": 3, "outputs": {"sync_report": str(tmp_path / "missing.json")}})
+    flagged = _collect_speakers_needing_review(metas)
+    assert [r["speaker"] for r in flagged] == ["SPEAKER_01", "SPEAKER_03"]
+    assert flagged[0]["chunks"] == [0, 1] and flagged[1]["chunks"] == [1]
+
+
+def test_web_ui_shows_speakers_that_need_review():
+    from pathlib import Path
+
+    js = (Path(__file__).resolve().parents[1] / "src" / "autodub" / "server" / "static" / "app.js").read_text(encoding="utf-8")
+    assert "speakers_needing_review" in js and "Check speakers" in js

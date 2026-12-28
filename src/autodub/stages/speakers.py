@@ -185,8 +185,12 @@ def run_speaker_refs(
     return refs
 
 
-def speakers_needing_review(work_dir: Path) -> list[dict]:
-    """Speakers whose gender or age the evidence could not settle (a human override is never listed)."""
+def speakers_needing_review(work_dir: Path, *, only: set[str] | None = None) -> list[dict]:
+    """Speakers whose gender or age the evidence could not settle (a human override is never listed).
+
+    ``only`` limits the list to speakers who actually speak in this work folder; a chunk seeded from the
+    prepare pass carries the whole episode's speakers.json.
+    """
     path = Path(work_dir) / "stage3" / "speakers.json"
     try:
         rows = json.loads(path.read_text(encoding="utf-8"))
@@ -203,7 +207,7 @@ def speakers_needing_review(work_dir: Path) -> list[dict]:
             "age_review": bool(r.get("age_review")),
         }
         for r in rows
-        if isinstance(r, dict) and (r.get("gender_review") or r.get("age_review"))
+        if isinstance(r, dict) and (r.get("gender_review") or r.get("age_review")) and (only is None or r.get("speaker") in only)
     ]
 
 

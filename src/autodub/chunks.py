@@ -495,8 +495,34 @@ def merge_chunks(
             **{k: v for k, v in outputs.items() if k != "dubbed_audio"},
         }
         outputs["video"] = ""
+    flagged = _collect_speakers_needing_review(metas)
+    if flagged:
+        review_path = chunk_root / f"{stem}.speakers_review.json"
+        review_path.write_text(json.dumps(flagged, indent=2, ensure_ascii=False), encoding="utf-8")
+        outputs["speakers_review"] = str(review_path)
+        logger.warning(
+            "Check these speakers (low-confidence gender/age) across the episode: %s. See %s",
+            ", ".join(str(r["speaker"]) for r in flagged),
+            review_path.name,
+        )
     (chunk_root / "merge.json").write_text(json.dumps(outputs, indent=2), encoding="utf-8")
     return outputs
+
+
+def _collect_speakers_needing_review(metas: list[dict]) -> list[dict]:
+    """Union of every chunk's flagged speakers, each listed once with the chunks it was flagged in."""
+    merged: dict[str, dict] = {}
+    for meta in metas:
+        path = Path((meta.get("outputs") or {}).get("sync_report") or "")
+        try:
+            report = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+        except (OSError, ValueError):
+            continue
+        for row in report.get("speakers_needing_review") or []:
+            key = str(row.get("speaker"))
+            entry = merged.setdefault(key, {**row, "chunks": []})
+            entry["chunks"].append(int(meta.get("index", 0)))
+    return sorted(merged.values(), key=lambda r: str(r["speaker"]))
 
 
 def parse_chunk_spec(spec: str) -> tuple[int, int]:
