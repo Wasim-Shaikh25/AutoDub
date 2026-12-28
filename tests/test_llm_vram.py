@@ -69,7 +69,7 @@ def test_effective_tts_workers_subtract_llm_footprint():
     assert effective_tts_workers_with_llm(48, llm_loaded=False) == tts_workers_for_gpu(48)
     assert effective_tts_workers_with_llm(8, llm_loaded=True) <= tts_workers_for_gpu(8)
     assert effective_tts_workers_with_llm(12, llm_loaded=True) < tts_workers_for_gpu(12) or tts_workers_for_gpu(12) == 1
-    assert effective_tts_workers_with_llm(24, llm_loaded=True) < tts_workers_for_gpu(24)
+    assert effective_tts_workers_with_llm(24, llm_loaded=True) <= tts_workers_for_gpu(24)
     assert effective_tts_workers_with_llm(48, llm_loaded=True) < tts_workers_for_gpu(48)
     assert effective_tts_workers_with_llm(24, llm_loaded=True) == tts_workers_for_gpu(24 - 6.5)
     assert effective_tts_workers_with_llm(48, llm_loaded=True) == tts_workers_for_gpu(48 - 6.5)

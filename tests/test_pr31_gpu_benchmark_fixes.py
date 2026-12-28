@@ -1,0 +1,219 @@
+from __future__ import annotations
+
+import json
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from autodub.audio.diarize import preserve_f0_gender_locks
+from autodub.chunks import make_prepare_seeder
+from autodub.config import get_settings
+from autodub.gpu import tts_workers_for_gpu
+from autodub.models import DialogueSegment
+from autodub.stages.transcribe import save_segments
+from autodub.stages.translate import run_translate
+from autodub.subtitles.meta import save_subtitle_meta
+from autodub.tts.chatterbox_turbo import ChatterboxTurboTTSBackend
+from autodub.tts.hybrid import HybridExpressiveTTSBackend
+
+
+def test_auto_tts_workers_stay_at_two_on_24gb_cards():
+    assert tts_workers_for_gpu(23.52, backend="chatterbox-turbo") <= 2
+    assert tts_workers_for_gpu(24.0, backend="chatterbox-turbo") <= 2
+    assert tts_workers_for_gpu(23.56, backend="chatterbox") <= 2
+
+
+def test_turbo_releases_itself_before_standard_fallback(monkeypatch):
+    backend = ChatterboxTurboTTSBackend(device="cpu")
+    backend._model = object()
+    released: list[str] = []
+
+    def fake_release() -> None:
+        released.append("turbo")
+        backend._model = None
+
+    class _FakeStandard:
+        def __init__(self, **_kwargs) -> None:
+            assert backend._model is None
+
+        def _load(self) -> None:
+            released.append("standard")
+
+    monkeypatch.setattr(backend, "_release_turbo", fake_release)
+    monkeypatch.setattr("autodub.tts.chatterbox_turbo.ChatterboxTTSBackend", _FakeStandard)
+    backend._ensure_line_fallback()
+    assert released == ["turbo", "standard"]
+    assert backend._model is None
+
+
+def test_hybrid_unloads_turbo_before_loading_expressive(monkeypatch):
+    turbo = ChatterboxTurboTTSBackend(device="cpu")
+    turbo._model = object()
+    settings = get_settings(backend="stub", tts="stub", device="cpu")
+    hybrid = HybridExpressiveTTSBackend(turbo, settings)
+
+    def fake_unload() -> None:
+        turbo._model = None
+
+    class _FakeStandard:
+        def __init__(self, **_kwargs) -> None:
+            assert turbo._model is None
+
+        def _load(self) -> None:
+            return None
+
+    monkeypatch.setattr(turbo, "unload", fake_unload)
+    monkeypatch.setattr("autodub.tts.hybrid.indextts_checkpoints_available", lambda _settings: False)
+    monkeypatch.setattr("autodub.tts.chatterbox.ChatterboxTTSBackend", _FakeStandard)
+    hybrid._load_expressive()
+    assert turbo._model is None
+
+
+def test_chunk_zero_reuses_prepare_within_video_start_tolerance(tmp_path: Path, monkeypatch):
+    prep = tmp_path / "_prepare"
+    (prep / "stage1").mkdir(parents=True)
+    (prep / "stage2").mkdir()
+    (prep / "stage3").mkdir()
+    (prep / "stage1" / "vocals.wav").write_bytes(b"wav")
+    (prep / "stage2" / "segments.json").write_text("[]", encoding="utf-8")
+    (prep / "voice_bank.json").write_text(
+        json.dumps({"video_start": 0.042, "format_start": 0.0}),
+        encoding="utf-8",
+    )
+    sliced = tmp_path / "chunk.mp4"
+    sliced.write_bytes(b"mp4")
+    monkeypatch.setattr("autodub.chunks.keyframe_at_or_before", lambda *_a, **_k: None)
+    monkeypatch.setattr("autodub.chunks.probe_duration", lambda _path: 58.8)
+    monkeypatch.setattr("autodub.chunks.load_wav_slice", lambda *_a, **_k: (_ for _ in ()).throw(RuntimeError("stop after align")))
+    seed = make_prepare_seeder(prep, source_video=tmp_path / "src.mp4", sliced_video=sliced, start=0.0, end=58.8)
+    try:
+        seed(tmp_path / "work", None)
+    except RuntimeError as exc:
+        assert "stop after align" in str(exc)
+    else:
+        raise AssertionError("seeder returned before the aligned reuse path")
+
+
+def test_chunk_seed_drops_segments_with_tiny_overlap(tmp_path: Path, monkeypatch):
+    prep = tmp_path / "_prepare"
+    for name in ("stage1", "stage2", "stage3"):
+        (prep / name).mkdir(parents=True)
+    (prep / "stage1" / "vocals.wav").write_bytes(b"wav")
+    rows = [
+        {"id": "inside", "start": 1.0, "end": 2.0, "text": "hello", "layer": "foreground"},
+        {"id": "edge", "start": 58.78, "end": 62.0, "text": "late", "layer": "background_speech"},
+    ]
+    (prep / "stage2" / "segments.json").write_text(json.dumps(rows), encoding="utf-8")
+    (prep / "stage3" / "refs.json").write_text("{}", encoding="utf-8")
+    (prep / "voice_bank.json").write_text(json.dumps({"video_start": 0.0, "format_start": 0.0}), encoding="utf-8")
+    sliced = tmp_path / "chunk.mp4"
+    sliced.write_bytes(b"mp4")
+    monkeypatch.setattr("autodub.chunks.keyframe_at_or_before", lambda *_a, **_k: 0.0)
+    monkeypatch.setattr("autodub.chunks.probe_duration", lambda _path: 58.8)
+    monkeypatch.setattr("autodub.chunks.load_wav_slice", lambda *_a, **_k: (__import__("numpy").zeros(8), 16000))
+    monkeypatch.setattr("autodub.chunks.save_wav", lambda *_a, **_k: None)
+    seed = make_prepare_seeder(prep, source_video=tmp_path / "src.mp4", sliced_video=sliced, start=0.0, end=58.8)
+    work = tmp_path / "work"
+
+    class _Ckpt:
+        def mark_complete(self, *_args, **_kwargs) -> None:
+            return None
+
+    assert seed(work, _Ckpt()) is True
+    kept = json.loads((work / "stage2" / "segments.json").read_text(encoding="utf-8"))
+    assert [row["id"] for row in kept] == ["inside"]
+
+
+def test_stage3_keeps_confident_female_f0_locks():
+    segments = [
+        DialogueSegment("a", 0.0, 1.2, "hello", speaker="SPEAKER_17", gender="male", median_f0_hz=227.2),
+        DialogueSegment("b", 1.2, 2.4, "there", speaker="SPEAKER_22", gender="male", median_f0_hz=194.1),
+    ]
+    preserve_f0_gender_locks(segments)
+    assert {seg.gender for seg in segments} == {"female"}
+
+
+class _JudgeHandler(BaseHTTPRequestHandler):
+    calls = 0
+
+    def do_POST(self) -> None:  # noqa: N802
+        length = int(self.headers.get("Content-Length") or 0)
+        self.rfile.read(length)
+        type(self).calls += 1
+        payload = {
+            "choices": [
+                {
+                    "message": {
+                        "content": json.dumps(
+                            {
+                                "verdict": "rewrite",
+                                "translation": "South Korea is no longer a drug-free country.",
+                            }
+                        )
+                    }
+                }
+            ]
+        }
+        body = json.dumps(payload).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, _format: str, *_args) -> None:
+        return
+
+
+def test_run_translate_verifies_uncovered_lines_through_real_llm_wiring(tmp_path: Path):
+    _JudgeHandler.calls = 0
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _JudgeHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        work = tmp_path / "work"
+        save_segments(
+            work,
+            [
+                DialogueSegment(
+                    "seg_sub",
+                    0.4,
+                    2.0,
+                    "가지 마",
+                    translated="Don't go.",
+                    origin="subtitle",
+                    layer="foreground",
+                ),
+                DialogueSegment(
+                    "seg_gap",
+                    3.0,
+                    4.4,
+                    "한국도 더 이상 마약청정국이 아닙니다.",
+                    translated="South Korea is no longer a drug control agency.",
+                    origin="uncovered",
+                    layer="background_speech",
+                ),
+            ],
+        )
+        save_subtitle_meta(work, {"subtitle_mode": "external_target", "cue_count": 1})
+        host, port = server.server_address
+        settings = get_settings(
+            backend="auto",
+            translator="nllb",
+            device="cpu",
+            source_lang="ko",
+            target_lang="en",
+            context_translate=False,
+            llm_base_url=f"http://{host}:{port}",
+            llm_api_key="test",
+            llm_model="stub-judge",
+        )
+        translated = run_translate(work, settings)
+        by_id = {seg.id: seg for seg in translated}
+        assert _JudgeHandler.calls >= 1
+        assert by_id["seg_sub"].translated == "Don't go."
+        assert by_id["seg_gap"].translated == "South Korea is no longer a drug-free country."
+        assert settings.llm_verify is not True
+    finally:
+        server.shutdown()
+        server.server_close()

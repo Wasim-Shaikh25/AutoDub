@@ -402,7 +402,9 @@ def assign_speakers(
     _reattach_short_fragments(dubbed)
     consolidate_fragmented_speakers(dubbed, acoustics)
     lock_speaker_genders(dubbed, acoustics, mono, sr)
+    locked = _confident_f0_locks(dubbed)
     _fuse_genders(dubbed, mono, sr, evidence_out, estimate_age=estimate_age)
+    preserve_f0_gender_locks(dubbed, locked)
     _relabel_stable(dubbed)
     return segments
 
@@ -590,6 +592,35 @@ def consolidate_fragmented_speakers(
         for seg in groups[drop]:
             seg.speaker = keep
         changed = True
+
+
+def _confident_f0_locks(dubbed: list[DialogueSegment]) -> dict[str, str]:
+    """Speakers whose median F0 clearly sits in the female or male band."""
+    locks: dict[str, str] = {}
+    for speaker, segs in _speaker_groups(dubbed).items():
+        f0s = [float(s.median_f0_hz) for s in segs if float(s.median_f0_hz or 0.0) > 0.0]
+        if not f0s:
+            continue
+        median = float(np.median(f0s))
+        if any((s.gender or "") == "child" for s in segs):
+            locks[speaker] = "child"
+        elif median >= 185.0:
+            locks[speaker] = "female"
+        elif 0.0 < median <= 150.0:
+            locks[speaker] = "male"
+    return locks
+
+
+def preserve_f0_gender_locks(segments: list[DialogueSegment], locks: dict[str, str] | None = None) -> None:
+    """Keep a confident Stage 2 F0 gender lock instead of a later male/female flip."""
+    chosen = locks if locks is not None else _confident_f0_locks([s for s in segments if s.is_dubbed])
+    for seg in segments:
+        gender = chosen.get(seg.speaker or "")
+        if not gender or not seg.is_dubbed:
+            continue
+        if (seg.gender or "") == "child" and gender == "female":
+            continue
+        seg.gender = gender
 
 
 def lock_speaker_genders(

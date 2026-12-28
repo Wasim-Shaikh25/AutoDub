@@ -46,7 +46,12 @@ def run_translate(
         and target_subs
         and not stub
         and not one_shot
-        and any(seg.is_dubbed and getattr(seg, "origin", "") == "uncovered" for seg in segments)
+        and any(
+            seg.is_dubbed
+            and getattr(seg, "origin", "") == "uncovered"
+            and (seg.layer or "") in {"background_speech", "foreground", ""}
+            for seg in segments
+        )
     )
     if verify_uncovered_only:
         logger.info("Uncovered gap lines will be verified without rewriting target subtitles")
@@ -389,6 +394,8 @@ def _verify_suspicious_translations(
             if not seg.is_dubbed:
                 continue
             if only_origin and getattr(seg, "origin", "") != only_origin:
+                continue
+            if only_origin == "uncovered" and (seg.layer or "") == "ambient_bed":
                 continue
             current = (seg.translated or "").strip()
             suspicious, reason = is_suspicious_translation(

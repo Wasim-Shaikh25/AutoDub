@@ -8,11 +8,13 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
-# Live RTX 4000 Ada telemetry: each Chatterbox-Turbo worker used ~3.1–3.5 GiB.
-# Budget 3.5 GiB plus 3.5 GiB CUDA/context + parent-process headroom.
-CHATTERBOX_TURBO_VRAM_PER_WORKER_GB = 3.5
+# Live RTX 4090 telemetry: a Chatterbox worker that also loaded standard
+# Chatterbox used 3.5–5.9 GiB, and five workers OOMed a 24 GB card.
+# Budget 6.5 GiB per worker. Auto stays at or below 2 workers on 24 GB GPUs.
+CHATTERBOX_TURBO_VRAM_PER_WORKER_GB = 6.5
 CHATTERBOX_TURBO_HEADROOM_GB = 3.5
 CHATTERBOX_TURBO_MAX_WORKERS = 16
+CHATTERBOX_24GB_AUTO_CAP = 2
 
 
 def cuda_memory_snapshot() -> dict[str, float]:

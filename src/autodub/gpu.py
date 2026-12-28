@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Iterable, Sequence
 
 from autodub.vram import (
+    CHATTERBOX_24GB_AUTO_CAP,
     CHATTERBOX_TURBO_HEADROOM_GB,
     CHATTERBOX_TURBO_MAX_WORKERS,
     CHATTERBOX_TURBO_VRAM_PER_WORKER_GB,
@@ -22,10 +23,10 @@ from autodub.vram import (
 
 logger = logging.getLogger(__name__)
 
-# Live A40 telemetry: Chatterbox workers used 3,734–3,854 MiB (~3.8 GiB).
-# Budget 4.0 GiB so a short spike still fits, with a 3.25 GiB CUDA/context reserve.
-TTS_VRAM_PER_WORKER_GB = 4.0
-TTS_HEADROOM_GB = 3.25
+# Chatterbox workers can hold Turbo plus a standard fallback. Budget 6.5 GiB
+# per worker so a 24 GB card does not spawn an OOM cascade.
+TTS_VRAM_PER_WORKER_GB = 6.5
+TTS_HEADROOM_GB = 3.5
 TTS_MAX_WORKERS = 16
 
 # IndexTTS2 is heavier than Chatterbox; keep a larger per-copy budget.
@@ -420,12 +421,16 @@ def workers_for_ram(
 
 def tts_workers_for_gpu(total_gb: float, *, backend: str = "chatterbox") -> int:
     per, headroom, cap = tts_budget_for_backend(backend)
-    return workers_for_vram(
+    fitted = workers_for_vram(
         total_gb,
         per_worker_gb=per,
         headroom_gb=headroom,
         max_workers=cap,
     )
+    name = (backend or "chatterbox").strip().lower().replace("_", "-")
+    if name in {"chatterbox", "chatterbox-turbo", "chatterboxturbo", "turbo"} and float(total_gb) <= 24.5:
+        return max(1, min(fitted, CHATTERBOX_24GB_AUTO_CAP))
+    return fitted
 
 
 def can_run_local_llm(total_vram_gib: float, free_vram_gib: float) -> bool:

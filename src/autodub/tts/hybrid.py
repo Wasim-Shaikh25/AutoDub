@@ -47,6 +47,10 @@ class HybridExpressiveTTSBackend(TTSBackend):
     def _load_expressive(self) -> TTSBackend:
         if self._expressive is not None:
             return self._expressive
+        # Never keep Turbo and a second Chatterbox/IndexTTS copy resident together.
+        unload = getattr(self.turbo, "unload", None)
+        if callable(unload):
+            unload()
         if indextts_checkpoints_available(self.settings):
             try:
                 from autodub.device import resolve_device

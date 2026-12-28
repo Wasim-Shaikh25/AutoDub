@@ -34,7 +34,7 @@ def test_ram_clamp_limits_a40_workers_on_50gb_container():
         ram_limit_gb=50.0,
         ram_available_gb=50.0,
     )
-    assert plan.vram_workers >= 11
+    assert plan.vram_workers >= 6
     assert plan.ram_workers < plan.vram_workers
     assert plan.clamped == plan.ram_workers
     assert plan.clamped >= 1
@@ -48,7 +48,7 @@ def test_ram_clamp_limits_a40_workers_on_50gb_container():
         ram_limit_gb=57.7,
         ram_available_gb=57.7,
     )
-    assert ada.clamped == 3
+    assert ada.clamped == 2
 
 
 def test_workers_for_ram_never_returns_zero():

@@ -27,13 +27,13 @@ from tests.conftest import write_tone
 
 def test_tts_worker_sizing_across_gpu_classes():
     assert tts_workers_for_gpu(8) == 1
-    assert tts_workers_for_gpu(12) == 2
-    assert tts_workers_for_gpu(16) == 3
-    assert tts_workers_for_gpu(24) == 5
-    assert tts_workers_for_gpu(40) == 9
-    assert tts_workers_for_gpu(48) == 11
-    assert 8 <= tts_workers_for_gpu(48) <= 12
-    assert tts_workers_for_gpu(80) == 16
+    assert tts_workers_for_gpu(12) == 1
+    assert tts_workers_for_gpu(16) == 1
+    assert tts_workers_for_gpu(24) == 2
+    assert tts_workers_for_gpu(40) == 5
+    assert tts_workers_for_gpu(48) == 6
+    assert 4 <= tts_workers_for_gpu(48) <= 8
+    assert tts_workers_for_gpu(80) == 11
     assert tts_workers_for_gpu(48, backend="indextts2") == 7
 
 
@@ -47,19 +47,19 @@ def test_auto_workers_use_injected_48gb_a40():
     gpus = [fake_gpu(48, name="NVIDIA A40")]
     # VRAM would allow 11 Chatterbox workers; a 9-vCPU RunPod A40 clamps to 9.
     ram = dict(ram_limit_gb=256, ram_available_gb=256)
-    assert auto_tts_workers(gpus, backend="chatterbox", device="cuda", cpu_count=9, **ram) == 9
-    assert auto_tts_workers(gpus, backend="chatterbox", device="cuda", cpu_count=32, **ram) == 11
+    assert auto_tts_workers(gpus, backend="chatterbox", device="cuda", cpu_count=9, **ram) == 6
+    assert auto_tts_workers(gpus, backend="chatterbox", device="cuda", cpu_count=32, **ram) == 6
     shared = auto_tts_workers(gpus, backend="chatterbox", device="cuda", chunk_workers=2, cpu_count=32, **ram)
-    assert shared == 5
+    assert shared == 3
     assert auto_tts_workers(gpus, backend="chatterbox", device="cuda", cpu_count=32, pending=4, **ram) == 4
 
 
 def test_auto_workers_scale_on_80gb_and_do_not_halve_cpu():
     gpus = [fake_gpu(80, name="NVIDIA A100")]
     ram = dict(ram_limit_gb=256, ram_available_gb=256)
-    assert auto_tts_workers(gpus, backend="chatterbox", device="cuda", cpu_count=32, **ram) == 16
-    # 9-vCPU hosts must still be allowed 9 workers, not cpu_count // 2.
-    assert auto_tts_workers([fake_gpu(48)], backend="chatterbox", device="cuda", cpu_count=9, **ram) == 9
+    assert auto_tts_workers(gpus, backend="chatterbox", device="cuda", cpu_count=32, **ram) == 11
+    # 9-vCPU hosts must still be allowed more than cpu_count // 2 when VRAM fits.
+    assert auto_tts_workers([fake_gpu(48)], backend="chatterbox", device="cuda", cpu_count=9, **ram) == 6
 
 
 def test_single_gpu_pins_every_worker_to_cuda0():
@@ -68,7 +68,7 @@ def test_single_gpu_pins_every_worker_to_cuda0():
     assigned = gpu_assignments(9, gpus)
     assert assigned == [0] * 9
     # Worker count is sized from the primary GPU only, not summed across cards.
-    assert auto_tts_workers(gpus, backend="chatterbox", device="cuda", cpu_count=32, ram_limit_gb=256, ram_available_gb=256) == 11
+    assert auto_tts_workers(gpus, backend="chatterbox", device="cuda", cpu_count=32, ram_limit_gb=256, ram_available_gb=256) == 6
 
 
 def test_oom_step_down_is_gradual():

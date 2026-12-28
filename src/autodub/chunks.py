@@ -359,6 +359,14 @@ def make_prepare_seeder(
         video_start = float(meta.get("video_start") or 0.0)
         format_start = float(meta.get("format_start") or 0.0)
         key = keyframe_at_or_before(source_video, start + format_start)
+        # chunk_000 often starts at 0.000 while the first keyframe sits a few
+        # dozen milliseconds later (edit lists / AAC priming). Treat that as aligned.
+        if key is None and float(start) <= 0.1:
+            key = float(video_start or format_start or 0.0)
+            logger.info(
+                "chunk_000 start %.3fs is within the 0.1s video_start tolerance; reusing prepare",
+                float(start),
+            )
         if key is None:
             logger.warning(
                 "No keyframe near %.3fs (format_start=%.3fs); running stages 1-3 for this chunk",
@@ -367,6 +375,8 @@ def make_prepare_seeder(
             )
             return False
         k = max(0.0, key - video_start)
+        if float(start) <= 0.1 and k <= 0.1:
+            k = 0.0
         expected = end - k
         chunk_duration = probe_duration(sliced_video)
         # Copy-sliced containers differ by AAC priming or one GOP (measured HEVC ~0.5 s).
@@ -401,7 +411,8 @@ def make_prepare_seeder(
         rows = []
         for item in json.loads((stage2 / "segments.json").read_text(encoding="utf-8")):
             a, b = float(item.get("start", 0.0)), float(item.get("end", 0.0))
-            if not (k <= (a + b) / 2.0 < window_end):
+            overlap = min(b, window_end) - max(a, k)
+            if overlap < 0.15:
                 continue
             moved = _shift_row(item, k, chunk_duration)
             if moved is None:

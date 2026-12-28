@@ -48,6 +48,9 @@ def run_speaker_refs(
 ) -> dict[str, str]:
     vocals = work_dir / "stage1" / "vocals.wav"
     segments = load_segments(work_dir)
+    from autodub.audio.diarize import preserve_f0_gender_locks
+
+    preserve_f0_gender_locks(segments)
     stage_dir = work_dir / "stage3"
     stage_dir.mkdir(parents=True, exist_ok=True)
     audio, sr = load_wav(vocals)

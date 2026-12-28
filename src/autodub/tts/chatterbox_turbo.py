@@ -106,8 +106,16 @@ class ChatterboxTurboTTSBackend(TTSBackend):
             )
         self._activate_fallback()
 
-    def _activate_fallback(self) -> None:
+    def _release_turbo(self) -> None:
+        model = self._model
         self._model = None
+        if model is not None:
+            from autodub.vram import unload
+
+            unload(model)
+
+    def _activate_fallback(self) -> None:
+        self._release_turbo()
         self._using_fallback = True
         fallback = ChatterboxTTSBackend(
             device=self.device,
@@ -120,6 +128,7 @@ class ChatterboxTurboTTSBackend(TTSBackend):
 
     def _ensure_line_fallback(self) -> ChatterboxTTSBackend:
         if self._line_fallback is None:
+            self._release_turbo()
             fallback = ChatterboxTTSBackend(
                 device=self.device,
                 sample_rate=self.sample_rate,
