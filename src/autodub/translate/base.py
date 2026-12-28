@@ -399,8 +399,16 @@ _EXPAND_TAILS = (
 _BOILERPLATE_MARKERS = ("i mean it", "you know.")
 
 
-def expand_english(text: str, duration_s: float, words_per_second: float = 2.5) -> str:
+def expand_english(
+    text: str,
+    duration_s: float,
+    words_per_second: float = 2.5,
+    *,
+    target_lang: str = "en",
+) -> str:
     """Make a short line slightly fuller with natural conversational phrasing."""
+    if not (target_lang or "en").lower().startswith("en"):
+        return (text or "").strip() or text
     stripped = (text or "").strip()
     mapped = _EXPAND_MAP.get(stripped.lower())
     if mapped:

@@ -221,9 +221,12 @@
           <input name="fill_uncovered_speech" type="checkbox" value="true" checked />
           Fill uncovered speech: when subtitles are used, dub clear speech outside subtitle windows and keep murmur as a soft crowd bed
         </label>
-        <label class="check">
-          <input name="chunks" type="checkbox" value="true" />
-          Smart chunking: split long episodes on silence (auto for episodes longer than 12 minutes)
+        <label>Episode chunking
+          <select name="chunks">
+            <option value="auto" selected>Auto (chunk episodes longer than 12 minutes)</option>
+            <option value="on">Always split into silence-snapped chunks</option>
+            <option value="off">Off</option>
+          </select>
         </label>
         <div class="row">
           <label>Chunk length (seconds)
@@ -235,7 +238,7 @@
         </div>
         <label class="check">
           <input name="smart_chunking" type="checkbox" value="true" checked />
-          Smart chunking: keep 3–5 minute silence-snapped chunks
+          Silence snap: keep 3–5 minute chunks and never cut through a spoken line
         </label>
         <label class="check">
           <input name="keep_models_loaded" type="checkbox" value="true" checked />

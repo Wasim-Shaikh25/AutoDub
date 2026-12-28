@@ -197,7 +197,7 @@ class LLMTranslator(Translator):
             return rewritten
         from autodub.translate.base import expand_english
 
-        return expand_english(current_translation, duration_s)
+        return expand_english(current_translation, duration_s, target_lang=target_lang)
 
     def repair_translation(
         self,

@@ -893,6 +893,9 @@ def run_synthesize(
         row = placed_by_id.get(item.get("segment_id"))
         if row and row.get("split_group"):
             item["start"] = float(row["placed_start"])
+            placed_end = float(row["placed_end"])
+            item["duration"] = max(0.04, placed_end - float(row["placed_start"]))
+            _trim_fitted_clip(Path(item["path"]), item["duration"])
 
     ambient = [s.to_dict() for s in all_segments if s.is_ambient_bed]
     subtitle_meta = load_subtitle_meta(work_dir)
@@ -1406,7 +1409,7 @@ def _rewrite_line(
         # Never send them back through NLLB source-language re-translation.
         if direction == "fuller":
             fuller_target = base * (1.1 if tighter else 1.0)
-            return expand_english(current, fuller_target) or current
+            return expand_english(current, fuller_target, target_lang=settings.target_lang) or current
         tightened = condense_to_window(
             current,
             max(0.4, target),
@@ -2366,6 +2369,21 @@ def _gate_with_pitch(result, wav_path: Path, seg) -> object:
     except Exception:
         return result
     return result
+
+
+def _trim_fitted_clip(path: Path, duration_s: float) -> None:
+    if not path.exists() or duration_s <= 0.04:
+        return
+    try:
+        from autodub.audio.io import duration_seconds, load_wav, save_wav
+
+        audio, sr = load_wav(path)
+        if duration_seconds(audio, sr) <= duration_s + 0.01:
+            return
+        n = max(1, int(round(duration_s * sr)))
+        save_wav(path, audio[:n], sr)
+    except Exception as exc:  # noqa: BLE001
+        logger.info("Could not trim remeshed clip %s (%s)", path.name, exc)
 
 
 def _apply_pitch_fidelity_pass(prepared: list[dict], settings: Settings) -> None:

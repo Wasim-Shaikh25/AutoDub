@@ -172,10 +172,6 @@ def run_transcribe(
             )
             # Target-language cues already carry the human translation.
             # Unmatched ASR lines keep translated="" so Stage 4 actually translates them.
-            if discovery.usable:
-                for seg in segments:
-                    if seg.is_dubbed:
-                        seg.origin = "subtitle"
             if discovery.is_target:
                 for seg in segments:
                     if not seg.is_dubbed:
@@ -252,6 +248,18 @@ def run_transcribe(
         asr_min_logprob=settings.asr_min_logprob,
         asr_max_no_speech=settings.asr_max_no_speech,
     )
+    segments = apply_uncovered_loudness(segments)
+    ambient_keep = [
+        (float(seg.start), float(seg.end))
+        for seg in segments
+        if getattr(seg, "origin", "") == "uncovered" and seg.is_ambient_bed
+    ]
+    if ambient_keep:
+        unsubtitled = [
+            region
+            for region in unsubtitled
+            if not any(region.start < b and region.end > a for a, b in ambient_keep)
+        ]
     if discovery_meta.get("subtitle_mode", "none") != "none" and crosscheck_report is not None:
         if discovery.is_target and settings.crosscheck_subtitles:
             meaning = untrusted_cues(

@@ -9,7 +9,7 @@ from autodub.audio.intelligibility import STRICT_OVERLAP, check_intelligibility
 from autodub.audio.intensity import FG_FLOOR_DB, dialogue_target_db, match_intensity, rms_to_db
 from autodub.audio.io import load_wav, to_mono
 from autodub.sync.engine import SyncConfig, line_fits_window
-from autodub.translate.base import spoken_budget_seconds, target_word_budget
+from autodub.translate.base import expand_english, spoken_budget_seconds, target_word_budget
 from autodub.tts.names import normalize_tts_names
 from tests.conftest import write_tone
 
@@ -52,6 +52,14 @@ def test_proper_name_tts_preprocessing_is_language_agnostic():
     assert normalize_tts_names("Park Wang-yeol arrived.") == "Park Wang yeol arrived."
     assert normalize_tts_names("a well-known plan") == "a well-known plan"
     assert "Hye-rin" not in normalize_tts_names("Hye-rin")
+    assert normalize_tts_names("Don't go, I'm here.") == "Don't go, I'm here."
+
+
+def test_expand_english_does_not_add_english_tails_to_other_languages():
+    hindi = "क्या वह उमे ह्ये रिन की बेटी है?"
+    assert expand_english(hindi, 4.0, target_lang="hi") == hindi
+    english = expand_english("Stay.", 4.0, target_lang="en")
+    assert english != "Stay."
 
 
 def test_strict_back_asr_overlap_gate(tmp_path: Path):

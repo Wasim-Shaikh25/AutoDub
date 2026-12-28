@@ -167,6 +167,11 @@ def run_assemble(
         max_duck_db=settings.max_duck_db,
         dialogue_anchor_db=settings.dialogue_anchor_db if settings.dialogue_anchor else None,
         dialogue_anchor_max_lift_db=settings.dialogue_anchor_max_lift_db,
+        ambient_windows=[
+            (float(seg.start), float(seg.end))
+            for seg in load_segments(work_dir)
+            if getattr(seg, "origin", "") == "uncovered" and seg.is_ambient_bed
+        ],
         drums_path=work_dir / "stage1" / "drums.wav",
         bass_path=work_dir / "stage1" / "bass.wav",
         other_path=work_dir / "stage1" / "other.wav",

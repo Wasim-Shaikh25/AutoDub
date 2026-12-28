@@ -6,7 +6,6 @@ import re
 
 _HYPHEN_NAME = re.compile(r"\b([A-Za-z][A-Za-z']{1,})-([A-Za-z][A-Za-z']{1,})\b")
 _MULTI_HYPHEN = re.compile(r"\b(?:[A-Za-z][A-Za-z']{1,}-){2,}[A-Za-z][A-Za-z']{1,}\b")
-_APOSTROPHE = re.compile(r"([A-Za-z])['’]([A-Za-z])")
 
 
 def normalize_tts_names(text: str) -> str:
@@ -35,5 +34,4 @@ def normalize_tts_names(text: str) -> str:
         return match.group(0)
 
     value = _HYPHEN_NAME.sub(_split_pair, value)
-    value = _APOSTROPHE.sub(r"\1\2", value)
     return re.sub(r"\s+", " ", value).strip()

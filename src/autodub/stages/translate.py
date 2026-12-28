@@ -39,6 +39,18 @@ def run_translate(
     meta = load_subtitle_meta(work_dir)
     target_subs = str(meta.get("subtitle_mode") or "none") in {"external_target", "embedded_target"}
     _resolve_stage4_llm_verify(settings, target_subs=target_subs, requested_verify=requested_verify)
+    stub = settings.backend == "stub" or settings.translator == "stub"
+    one_shot = bool(settings.one_shot_llm or settings.translator == "llm")
+    if (
+        requested_verify is None
+        and target_subs
+        and not stub
+        and not one_shot
+        and any(seg.is_dubbed and getattr(seg, "origin", "") == "uncovered" for seg in segments)
+    ):
+        settings.llm_verify = True
+        apply_llm_vram_guard(settings)
+        logger.info("Uncovered gap lines still need Stage 4 LLM verification")
     needs_translator = any(
         seg.is_dubbed
         and not (

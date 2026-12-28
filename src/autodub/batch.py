@@ -16,6 +16,19 @@ logger = logging.getLogger(__name__)
 VIDEO_EXTS = {".mp4", ".mkv", ".mov", ".webm", ".m4v"}
 
 
+def _episode_should_chunk(video: Path, settings: Settings, mode: str) -> bool:
+    if mode in {"off", "false", "0", "no"}:
+        return False
+    if mode in {"on", "true", "1", "yes"}:
+        return True
+    try:
+        from autodub.audio.ffmpeg import probe_duration
+
+        return float(probe_duration(video)) >= float(settings.auto_chunk_after_s)
+    except Exception:
+        return False
+
+
 def list_videos(input_dir: Path) -> list[Path]:
     files = [
         p
@@ -58,6 +71,15 @@ def run_batch(
     pipeline = DubPipeline(settings, progress=progress)
     results = []
     episode_times: dict[str, float] = {v.name: 0.0 for v in videos}
+    chunk_mode = str(getattr(settings, "chunks", "auto") or "auto").strip().lower()
+    chunked_videos = []
+    plain_videos = []
+    for video in videos:
+        if _episode_should_chunk(video, settings, chunk_mode):
+            chunked_videos.append(video)
+        else:
+            plain_videos.append(video)
+    videos = plain_videos
     batch_started = time.perf_counter()
 
     # Stage-major: finish a GPU stage for the whole season, then unload, then continue.
@@ -78,8 +100,23 @@ def run_batch(
             )
             episode_times[video.name] += time.perf_counter() - started
 
+    from autodub.chunks import run_chunked_episode
+
+    for video in chunked_videos:
+        ep_out = output_dir / video.stem
+        started = time.perf_counter()
+        run_chunked_episode(
+            video,
+            ep_out,
+            settings,
+            chunk_seconds=float(settings.chunk_seconds),
+            workers=settings.chunk_workers,
+            resume=resume,
+        )
+        episode_times[video.name] = time.perf_counter() - started
+
     hourly = float(settings.gpu_hourly_usd)
-    for video in videos:
+    for video in list(plain_videos) + list(chunked_videos):
         ep_out = output_dir / video.stem
         report = ep_out / f"{video.stem}.sync_report.json"
         dubbed = next(ep_out.glob(f"{video.stem}.dubbed.*"), None)

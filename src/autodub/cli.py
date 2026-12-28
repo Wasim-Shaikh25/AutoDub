@@ -268,6 +268,11 @@ def batch(
     subtitles: bool = typer.Option(True, "--subtitles/--no-subtitles", help="Auto-match sidecar/embedded subtitles per episode"),
     subtitle_first: bool = typer.Option(True, "--subtitle-first/--no-subtitle-first", help="Anchor dialogue to embedded/sidecar target subtitles"),
     cinema_blend: bool = typer.Option(True, "--cinema-blend/--no-cinema-blend", help="Match dubbed voices to the original scene acoustics"),
+    chunks: str = typer.Option("auto", "--chunks", help="auto | on | off. Auto chunks episodes longer than 12 minutes"),
+    chunk_seconds: float = typer.Option(240.0, "--chunk-seconds"),
+    smart_chunking: bool = typer.Option(True, "--smart-chunking/--no-smart-chunking"),
+    keep_models_loaded: bool = typer.Option(True, "--keep-models/--no-keep-models"),
+    mux_once: bool = typer.Option(True, "--mux-once/--no-mux-once"),
     verbose: bool = typer.Option(False, "--verbose", "-v"),
 ) -> None:
     """Dub every episode in a folder (season batch)."""
@@ -321,6 +326,11 @@ def batch(
         use_subtitles=subtitles,
         subtitle_first=subtitle_first,
         cinema_blend=cinema_blend,
+        chunks=chunks,
+        chunk_seconds=chunk_seconds,
+        smart_chunking=smart_chunking,
+        keep_models_loaded=keep_models_loaded,
+        mux_once=mux_once,
     )
     summary = run_batch(input_dir, out, settings, resume=resume, auto_stop_pod=auto_stop_pod)
     console.print(f"[green]Season complete:[/green] {summary['episodes']} episodes")

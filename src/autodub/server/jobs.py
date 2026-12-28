@@ -224,14 +224,20 @@ class JobStore:
 
         try:
             dense = float(cfg.get("pick_dense_window") or 0.0)
-            use_chunks = bool(cfg.get("chunks"))
-            if not use_chunks and dense <= 0:
-                try:
-                    from autodub.audio.ffmpeg import probe_duration
+            chunks_mode = str(cfg.get("chunks") if cfg.get("chunks") is not None else "auto").strip().lower()
+            if chunks_mode in {"off", "false", "0", "no"}:
+                use_chunks = False
+            elif chunks_mode in {"on", "true", "1", "yes"}:
+                use_chunks = True
+            else:
+                use_chunks = False
+                if dense <= 0:
+                    try:
+                        from autodub.audio.ffmpeg import probe_duration
 
-                    use_chunks = float(probe_duration(Path(job.video_path))) >= float(settings.auto_chunk_after_s)
-                except Exception:
-                    use_chunks = False
+                        use_chunks = float(probe_duration(Path(job.video_path))) >= float(settings.auto_chunk_after_s)
+                    except Exception:
+                        use_chunks = False
             if use_chunks and dense <= 0:
                 from autodub.chunks import run_chunked_episode
 

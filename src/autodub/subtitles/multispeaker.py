@@ -185,13 +185,22 @@ def remerge_speaker_turns(
             start = original_start
             end = original_end
         if prev_end is not None and start < prev_end + min_gap_s:
-            start = prev_end + min_gap_s
-        end = max(start + 0.04, end)
-        if item.get("split_group") and end > original_end:
-            end = max(start + 0.04, original_end)
+            # Trim the previous turn instead of sliding this one into the next window.
+            if out:
+                trimmed = max(float(out[-1]["placed_start"]) + 0.04, start - min_gap_s)
+                out[-1]["placed_end"] = round(trimmed, 3)
+                prev_end = trimmed
+            start = max(start, (prev_end or start) + min_gap_s)
+        if item.get("split_group"):
+            end = min(max(start + 0.04, end), max(start + 0.04, original_end))
+            if end > original_end:
+                end = original_end if original_end > start else start + 0.04
+        else:
+            end = max(start + 0.04, end)
         item["placed_start"] = round(start, 3)
         item["placed_end"] = round(end, 3)
         item["start"] = item["placed_start"]
+        item["duration"] = round(max(0.04, end - start), 3)
         prev_end = end
         out.append(item)
     return out

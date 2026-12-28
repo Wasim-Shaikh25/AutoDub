@@ -81,6 +81,29 @@ def test_fill_uncovered_speech_adds_gap_lines_without_duplicating_subs(tmp_path:
     assert report.exists()
 
 
+def test_long_uncovered_region_is_sliced_past_twelve_seconds(tmp_path: Path):
+    sr = 16000
+    duration = 20.0
+    n = int(duration * sr)
+    audio = np.zeros(n, dtype=np.float32)
+    t = np.arange(n, dtype=np.float32) / sr
+    for start_s in np.arange(1.0, 18.0, 1.2):
+        a = int(start_s * sr)
+        b = min(n, int((start_s + 0.8) * sr))
+        audio[a:b] = 0.32 * np.sin(2 * np.pi * 330 * t[a:b])
+    vocals = tmp_path / "vocals.wav"
+    sf.write(str(vocals), audio, sr)
+    seen: list[tuple[float, float]] = []
+
+    def capture(path, offset):
+        seen.append((offset, offset + 12.0))
+        return _stub_gap_slice(path, offset)
+
+    fill_uncovered_speech([], vocals, transcribe_slice=capture, work_dir=tmp_path / "stage2")
+    assert seen
+    assert max(start for start, _end in seen) >= 12.0
+
+
 def test_uncovered_loudness_keeps_measured_rms():
     segs = [
         DialogueSegment("u", 0.0, 1.0, "hello", origin="uncovered", original_db=-27.5, target_db=-16.0),

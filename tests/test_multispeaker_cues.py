@@ -138,3 +138,28 @@ def test_remerge_keeps_original_order_and_zero_overlap():
     assert merged[1]["placed_start"] == 2.85
     assert merged[1]["placed_end"] == 4.70
     assert merged[0]["placed_end"] <= merged[1]["placed_start"]
+
+
+def test_remerge_trims_an_overrunning_previous_turn():
+    rows = [
+        {
+            "segment_id": "a",
+            "placed_start": 1.0,
+            "placed_end": 3.2,
+            "original_start": 1.0,
+            "original_end": 2.4,
+            "split_group": "ms",
+        },
+        {
+            "segment_id": "b",
+            "placed_start": 2.5,
+            "placed_end": 4.0,
+            "original_start": 2.5,
+            "original_end": 4.0,
+            "split_group": "ms",
+        },
+    ]
+    merged = remerge_speaker_turns(rows)
+    assert merged[0]["placed_end"] <= merged[1]["placed_start"]
+    assert merged[1]["placed_end"] <= 4.0 + 1e-6
+    assert merged[1]["placed_start"] == 2.5

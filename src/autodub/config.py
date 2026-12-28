@@ -111,6 +111,7 @@ class Settings(BaseSettings):
     keep_models_loaded: bool = True
     mux_once: bool = True
     auto_chunk_after_s: float = 720.0
+    chunks: str = "auto"
     vocal_fade_ms: int = 80
 
     duck_db: float = 4.5

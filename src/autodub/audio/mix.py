@@ -87,6 +87,7 @@ def mix_timeline(
     max_duck_db: float = 8.0,
     dialogue_anchor_db: float | None = None,
     dialogue_anchor_max_lift_db: float = 6.0,
+    ambient_windows: list[tuple[float, float]] | None = None,
 ) -> Path:
     """DAW multi-bus mix: music, SFX/ambience, background English, foreground English."""
     if output_path is None:
@@ -223,6 +224,8 @@ def mix_timeline(
         windows = list(speech_windows or [])
         recovered = recover_nonspeech_vocals(vocal_bed, sr, windows, fade_ms=float(vocal_fade_ms))
         mixed = mixed + recovered
+        if ambient_windows:
+            mixed = mixed + _soft_ambient_windows(vocal_bed, sr, ambient_windows, gain=0.28)
 
     mixed = mixed + background + foreground
     mixed = master_bus(mixed, sr, ceiling=0.891)
@@ -235,6 +238,31 @@ def mix_timeline(
     else:
         apply_loudnorm_two_pass(raw_mix, output_path, lufs=loudness_lufs)
     return output_path
+
+
+def _soft_ambient_windows(
+    vocals: np.ndarray,
+    sr: int,
+    windows: list[tuple[float, float]],
+    *,
+    gain: float = 0.28,
+) -> np.ndarray:
+    """Lay attenuated original vocals back under uncovered murmur windows."""
+    out = np.zeros_like(vocals)
+    n = vocals.shape[0]
+    fade = max(1, int(0.04 * sr))
+    for start, end in windows:
+        a = max(0, int(round(float(start) * sr)))
+        b = min(n, int(round(float(end) * sr)))
+        if b <= a:
+            continue
+        piece = vocals[a:b] * float(gain)
+        edge = min(fade, max(1, (b - a) // 4))
+        ramp = np.linspace(0.0, 1.0, edge, dtype=np.float32)
+        piece[:edge] *= ramp[:, None]
+        piece[-edge:] *= ramp[::-1][:, None]
+        out[a:b] += piece
+    return out
 
 
 def _place_clips(

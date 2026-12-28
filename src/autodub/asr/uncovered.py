@@ -118,45 +118,51 @@ def fill_uncovered_speech(
     try:
         masked_path = work / "vocals_masked.wav"
         save_wav(masked_path, masked, sr)
-        for index, region in enumerate(uncovered):
-            start = float(region.start)
-            end = min(float(region.end), start + MAX_GAP_S)
-            if end - start < MIN_GAP_S:
-                continue
-            slice_path = work / f"gap_{index:03d}.wav"
-            a = max(0, int(round(start * sr)))
-            b = min(len(masked), int(round(end * sr)))
-            save_wav(slice_path, masked[a:b], sr)
-            new_segs: list[DialogueSegment] = []
-            if transcribe_slice is not None:
-                try:
-                    new_segs = list(transcribe_slice(slice_path, start) or [])
-                except Exception as exc:  # noqa: BLE001
-                    logger.warning("Uncovered-speech ASR failed for %.2f-%.2fs (%s)", start, end, exc)
-                    new_segs = []
-            if not new_segs:
-                # Keep a soft ambient placeholder so the gap is not digital silence.
-                recovered.append(_ambient_placeholder(start, end, index))
-                continue
-            for seg in new_segs:
-                cloned = DialogueSegment.from_dict(seg.to_dict())
-                cloned.start = max(start, float(cloned.start))
-                cloned.end = min(end, max(cloned.start + 0.08, float(cloned.end)))
-                cloned.origin = "uncovered"
-                if gap_is_clear_speech(cloned):
-                    cloned.layer = cloned.layer or "foreground"
-                    cloned.role = cloned.layer
-                else:
-                    cloned.layer = LAYER_AMBIENT_BED
-                    cloned.role = LAYER_AMBIENT_BED
-                    cloned.translated = ""
-                recovered.append(cloned)
-            logger.info(
-                "Uncovered speech %.2f-%.2fs -> %s segment(s)",
-                start,
-                end,
-                len(new_segs),
-            )
+        slice_index = 0
+        for region in uncovered:
+            cursor = float(region.start)
+            region_end = float(region.end)
+            while cursor < region_end - 1e-3:
+                start = cursor
+                end = min(region_end, start + MAX_GAP_S)
+                cursor = end
+                if end - start < MIN_GAP_S:
+                    continue
+                slice_path = work / f"gap_{slice_index:03d}.wav"
+                a = max(0, int(round(start * sr)))
+                b = min(len(masked), int(round(end * sr)))
+                save_wav(slice_path, masked[a:b], sr)
+                new_segs: list[DialogueSegment] = []
+                if transcribe_slice is not None:
+                    try:
+                        new_segs = list(transcribe_slice(slice_path, start) or [])
+                    except Exception as exc:  # noqa: BLE001
+                        logger.warning("Uncovered-speech ASR failed for %.2f-%.2fs (%s)", start, end, exc)
+                        new_segs = []
+                if not new_segs:
+                    recovered.append(_ambient_placeholder(start, end, slice_index))
+                    slice_index += 1
+                    continue
+                for seg in new_segs:
+                    cloned = DialogueSegment.from_dict(seg.to_dict())
+                    cloned.start = max(start, float(cloned.start))
+                    cloned.end = min(end, max(cloned.start + 0.08, float(cloned.end)))
+                    cloned.origin = "uncovered"
+                    if gap_is_clear_speech(cloned):
+                        cloned.layer = cloned.layer or "foreground"
+                        cloned.role = cloned.layer
+                    else:
+                        cloned.layer = LAYER_AMBIENT_BED
+                        cloned.role = LAYER_AMBIENT_BED
+                        cloned.translated = ""
+                    recovered.append(cloned)
+                logger.info(
+                    "Uncovered speech %.2f-%.2fs -> %s segment(s)",
+                    start,
+                    end,
+                    len(new_segs),
+                )
+                slice_index += 1
     finally:
         if work_dir is None:
             shutil.rmtree(work, ignore_errors=True)

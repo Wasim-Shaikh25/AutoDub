@@ -50,6 +50,15 @@ def classify_vocal_layers(
         updated.snr_db = float(snr)
         updated.original_db = float(energy_db)
         updated.target_db = float(energy_db)
+        if getattr(seg, "origin", "") == "uncovered" and (seg.layer or ""):
+            updated.layer = seg.layer
+            updated.role = seg.layer
+            if seg.original_db:
+                updated.original_db = float(seg.original_db)
+            if seg.is_dubbed:
+                updated.target_db = float(seg.original_db or energy_db)
+            classified.append(updated)
+            continue
         intelligible = _asr_intelligible(
             updated,
             asr_min_logprob=asr_min_logprob,

@@ -26,6 +26,8 @@ def test_web_ui_renders(tmp_data: Path):
     assert "Hindi" in res.text
     assert "fill_uncovered_speech" in res.text
     assert "smart_chunking" in res.text
+    assert 'value="auto"' in res.text
+    assert "Episode chunking" in res.text
     assert 'value="chatterbox-turbo"' in res.text
     assert "Emotion" in res.text
     assert "TTS workers" in res.text

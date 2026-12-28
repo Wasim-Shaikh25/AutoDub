@@ -181,7 +181,7 @@ class NLLBTranslator(Translator):
     ) -> str:
         current = (current_translation or "").strip()
         if current:
-            expanded = expand_english(current, duration_s)
+            expanded = expand_english(current, duration_s, target_lang=target_lang)
             return expanded or current
         fuller = self.translate(
             source_text,
@@ -189,7 +189,7 @@ class NLLBTranslator(Translator):
             target_lang=target_lang,
             duration_s=max(duration_s, duration_s * 1.15),
         )
-        return expand_english(fuller or current_translation, duration_s)
+        return expand_english(fuller or current_translation, duration_s, target_lang=target_lang)
 
     def unload(self) -> None:
         model, tokenizer = self._model, self._tokenizer
