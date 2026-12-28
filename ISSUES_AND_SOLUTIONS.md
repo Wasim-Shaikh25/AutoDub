@@ -40,7 +40,7 @@ This log records every major production issue found while dubbing Korean drama c
 
 - **Symptom:** The same actor’s English intensity jumped between lines when workers landed on different GPUs.
 - **Root cause:** TTS copies were spread across more than one visible GPU.
-- **Solution:** Strict single-GPU rule. All Stage 5 / Stage 7 workers stay on `cuda:0` (the first visible device). RunPod pods must use `gpuCount: 1`. See PRs [#5](https://github.com/Wasim-Shaikh25/AutoDub/pull/5), [#14](https://github.com/Wasim-Shaikh25/AutoDub/pull/14).
+- **Solution:** Strict single-GPU rule. All Stage 5 workers stay on `cuda:0` (the first visible device). RunPod pods must use `gpuCount: 1`. See PRs [#5](https://github.com/Wasim-Shaikh25/AutoDub/pull/5), [#14](https://github.com/Wasim-Shaikh25/AutoDub/pull/14).
 
 ### Female/male voice gender swaps
 
@@ -221,12 +221,31 @@ Full analysis: [docs/V9_ANALYSIS_AND_PLAN.md](docs/V9_ANALYSIS_AND_PLAN.md).
 | Question marks were labelled urgent; only 9 emotions | Six more emotions (surprised, disgusted, tender, anxious, determined, playful); context pass tags emotion and intensity for every line |
 | No whole-episode check | `flow_report.json` data in the sync report: per-minute dialogue level, music-to-dialogue ratio, voice switches, drift, clicks |
 | Lip-sync (MuseTalk/LatentSync, ~2.3k lines) | Removed. Pipeline is 6 stages. Old stage-7 checkpoints are ignored |
-
 | Dubbed line crossing a picture cut the original did not | `ffmpeg` scene-cut detection (cached in `stage1/scene_cuts.json`); lines are pulled back to the cut or shifted up to 0.35 s; `--no-scene-cuts` to disable |
 | Pitch/formants/text could all be wrong together | Optional neural voice-gender vote (`--neural-gender`, small HF model) and optional on-screen face vote (`--face-gender`, needs InsightFace; counts only single-face frames). Both abstain when their model is missing |
 | One translation draft | `--whisper-draft`: Whisper's audio translate task as a second opinion shown to the context pass (off by default; loads Whisper large-v3 in Stage 4) |
 
 The neural, face and Whisper-draft paths are tested with fake models only. No real model weights, GPU or video have been run.
+
+## v9 follow-ups: PRs #22, #25 and #26
+
+Found by the architecture review in [docs/ARCHITECTURE_PROPOSALS.md](docs/ARCHITECTURE_PROPOSALS.md) and by review of each PR. All are tested with stubs and synthetic media only; none has been timed or run on a GPU or a real episode.
+
+| Problem | Fix |
+| --- | --- |
+| Age was not estimated | PR #22: child / teen / young adult / adult / senior from address terms, self cues, the child pitch rule and optional face and neural-model votes; `speaker_overrides.json` accepts `age`; `speaker_eval` scores gender and age against a cast list. PR #25: a face vote needs 5 single-face frames |
+| A job's own LLM URL with no key received the server's `OPENAI_API_KEY` | The environment key is only sent to the default endpoint, `AUTODUB_LLM_BASE_URL` or api.openai.com, and the job-level key resolution is kept |
+| Resume key covered about 31 of 110 settings and only the file name | Every setting except an explicit exclusion list, plus the video's size and first MiB; Stage 6-only settings use a separate mix key |
+| Deterministic errors (missing file, bad ffmpeg input) were retried 3 x 3 or more | They fail once; an ffmpeg error that already retried is marked and never retried by an outer wrapper; Windows file locks are still retried |
+| A hung ffmpeg, ffprobe or rubberband stalled a job forever | Every external call has a time limit (`ffmpeg_timeout_s`, default 8 h, for whole-episode steps) and a timeout is not retried |
+| `vram.unload` freed nothing | Moves torch modules, and modules a wrapper holds, to the CPU before releasing the cache |
+| Web UI defaulted to 0.0.0.0 with no token | Listens on 127.0.0.1; a network interface needs `AUTODUB_API_TOKEN`; `runpod_start.sh` generates and keeps a token |
+| Formant analysis aliased high frequencies | Band-limited before downsampling |
+| The gender review flag was only logged | Listed after Stage 3, in `sync_report.json`, the chunk merge and the Web UI |
+| Chunk mode redid Demucs, Whisper and speakers in every chunk and could give one character different IDs | Chunks reuse the prepare pass (`--reuse-prepare`); a changed cut or reuse setting restarts the chunk; each chunk keeps its own settings copy so its resume key is stable |
+| Unused `smooth_stretch_max`, `cautious_stretch_max`, `vocal_duck_db`, `speech_vocal_duck_db` and lip-sync leftovers | Removed |
+
+Not a bug: `_video_start()` returns 0.0 on purpose, because Stage 1 aligns the working timeline to the first video frame.
 
 ## How to verify
 
