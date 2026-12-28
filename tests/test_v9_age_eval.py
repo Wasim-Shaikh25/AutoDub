@@ -184,7 +184,7 @@ def test_face_age_voter_and_temporary_routing():
             return [68]
 
     voter = make_face_age_voter(Probe())
-    segs = [seg(i, "A", i * 3.0, i * 3.0 + 2.0, "네") for i in range(4)]
+    segs = [seg(i, "A", i * 3.0, i * 3.0 + 2.0, "네") for i in range(5)]
     vote = voter("A", segs, MONO, 16000)
     assert vote.group == AGE_SENIOR
     with temporary_voters([voter]):
@@ -292,3 +292,14 @@ def test_age_estimation_off_clears_stale_ages_from_a_checkpoint():
         s.age_group = "senior"
     _fuse_genders(segs, np.zeros(16000 * 6, dtype=np.float32), 16000, {}, estimate_age=False)
     assert all(s.age_group == "unknown" for s in segs)
+
+
+def test_face_vote_needs_five_single_face_frames_to_decide():
+    class Probe:
+        def ages_at(self, t):
+            return [70]
+
+    few = [seg(i, "A", i * 3.0, i * 3.0 + 2.0, "네") for i in range(4)]
+    assert make_face_age_voter(Probe())("A", few, MONO, 16000) is None  # 4 frames: too few
+    five = [seg(i, "A", i * 3.0, i * 3.0 + 2.0, "네") for i in range(5)]
+    assert make_face_age_voter(Probe())("A", five, MONO, 16000).group == AGE_SENIOR

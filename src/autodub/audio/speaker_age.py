@@ -247,7 +247,7 @@ def make_neural_age_voter(classify, *, max_weight: float = 1.5, min_conf: float 
     return voter
 
 
-def make_face_age_voter(probe, *, samples_per_speaker: int = 12, max_weight: float = 1.5, min_frames: int = 3):
+def make_face_age_voter(probe, *, samples_per_speaker: int = 12, max_weight: float = 1.5, min_frames: int = 5):
     """Median face age over single-face frames; ``probe.ages_at(t)`` returns ages of faces at t."""
 
     def voter(speaker, segs, mono, sr):
