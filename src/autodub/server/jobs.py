@@ -13,7 +13,7 @@ from typing import Any
 
 from autodub.config import Settings, apply_settings_overrides, get_settings
 from autodub.models import JobRecord
-from autodub.pipeline import DubPipeline
+from autodub.pipeline import TOTAL_STAGES, DubPipeline
 
 SECRET_CONFIG_KEYS = ("llm_api_key", "hf_token", "api_token")
 
@@ -39,8 +39,6 @@ JOB_SETTING_KEYS = (
     "dialogue_pitch_semitones",
     "dialogue_variants",
     "max_variant_synths",
-    "smooth_stretch_max",
-    "cautious_stretch_max",
     "use_line_emotion_ref",
     "hybrid_expressive",
     "audio_only",
@@ -227,7 +225,7 @@ class JobStore:
                 job_id,
                 status="completed",
                 progress=1.0,
-                stage=7,
+                stage=TOTAL_STAGES,
                 message="Completed",
                 outputs=outputs,
             )

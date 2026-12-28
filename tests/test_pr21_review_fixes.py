@@ -527,7 +527,7 @@ def test_fingerprint_covers_every_setting_except_the_excluded_ones(tmp_path):
         if _settings_fingerprint(video, base.model_copy(update={name: changed})) == first:
             unchecked.append(name)
     assert unchecked == []
-    for name in ("loudness_mode", "demucs_model", "min_gap_ms", "vocal_duck_db"):
+    for name in ("loudness_mode", "demucs_model", "min_gap_ms", "duck_db"):
         assert name not in _FINGERPRINT_EXCLUDED
     for name in ("api_token", "host", "tts_workers", "retry_attempts"):
         assert _settings_fingerprint(video, base.model_copy(update={name: "9" if name != "retry_attempts" else 9})) == first

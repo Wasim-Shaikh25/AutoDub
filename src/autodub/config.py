@@ -66,8 +66,6 @@ class Settings(BaseSettings):
     same_speaker_gap_ms: int = 40
     max_stretch_pct: float = 8.0
     allow_hard_stretch: bool = False
-    smooth_stretch_max: float = 1.08
-    cautious_stretch_max: float = 1.08
     max_rewrite_attempts: int = 1
     dialogue_pitch_semitones: float = 0.8
     dialogue_variants: bool = True
@@ -105,7 +103,6 @@ class Settings(BaseSettings):
     cinema_fade_ms: int = 40
     chunk_seconds: float = 300.0
     chunk_workers: int = 1
-    vocal_duck_db: float = 22.0
     vocal_fade_ms: int = 80
 
     duck_db: float = 4.5

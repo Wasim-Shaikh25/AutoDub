@@ -67,7 +67,6 @@ def mix_timeline(
     vocals_path: Path | None = None,
     preserve_bg_vocals: bool = True,
     preserve_ambient_bed: bool = True,
-    vocal_duck_db: float = 22.0,
     vocal_fade_ms: int = 80,
     drums_path: Path | None = None,
     bass_path: Path | None = None,
@@ -80,7 +79,6 @@ def mix_timeline(
     fg_smr_db: float = 10.5,
     bg_smr_db: float = 4.0,
     speech_windows: list[tuple[float, float]] | None = None,
-    speech_vocal_duck_db: float = 48.0,
     duck_attack_ms: float = 100.0,
     duck_release_ms: float = 400.0,
     duck_hold_ms: float = 90.0,
@@ -225,8 +223,6 @@ def mix_timeline(
         windows = list(speech_windows or [])
         recovered = recover_nonspeech_vocals(vocal_bed, sr, windows, fade_ms=float(vocal_fade_ms))
         mixed = mixed + recovered
-    # vocal_duck_db / speech_vocal_duck_db are kept for API compatibility only: raw vocals
-    # are never added back, so there is nothing to duck on that path.
 
     mixed = mixed + background + foreground
     mixed = master_bus(mixed, sr, ceiling=0.891)

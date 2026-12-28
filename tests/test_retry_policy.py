@@ -86,3 +86,24 @@ def test_ffmpeg_timeout_is_raised_once_and_not_retried(tmp_path, monkeypatch):
     with pytest.raises(ffmpeg.FFmpegTimeout):
         ffmpeg.run_ffmpeg(["-i", "x.wav", "y.wav"], timeout=5)
     assert calls == [5]
+
+
+def test_checkpoint_next_stage_matches_the_six_stage_pipeline(tmp_path):
+    from autodub.checkpoint import CheckpointStore
+    from autodub.pipeline import TOTAL_STAGES
+
+    store = CheckpointStore(tmp_path)
+    assert store.next_stage() == 1
+    for stage in range(1, TOTAL_STAGES + 1):
+        store.mark_complete(stage)
+    assert store.next_stage() == TOTAL_STAGES + 1
+
+
+def test_removed_dead_settings_are_gone_and_old_values_are_ignored(monkeypatch):
+    from autodub.config import Settings, apply_settings_overrides
+
+    for name in ("smooth_stretch_max", "cautious_stretch_max", "vocal_duck_db"):
+        assert name not in Settings.model_fields
+    monkeypatch.setenv("AUTODUB_VOCAL_DUCK_DB", "30")
+    Settings()  # an old environment variable must not break startup
+    apply_settings_overrides(Settings(), {"vocal_duck_db": 24.0, "max_rewrite_attempts": 2})
