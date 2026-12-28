@@ -1360,6 +1360,37 @@ def _boost_emotion_from_line(
         return
 
 
+# Gender retry only needs a handful of this speaker's own clips.
+MAX_GENDER_REF_CANDIDATES = 8
+
+
+def _work_dir_from_raw(raw_path: Path) -> Path:
+    raw = Path(raw_path)
+    return raw.parent.parent.parent if raw.parent.name == "raw" else raw.parent
+
+
+def _speaker_segment_ids(work: Path) -> dict[str, list[str]]:
+    """Map each speaker to their segment ids. Loaded once per Stage 5 retry pass."""
+    manifest = work / "stage2" / "segments.json"
+    if not manifest.is_file():
+        return {}
+    try:
+        rows = json.loads(manifest.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    out: dict[str, list[str]] = {}
+    if not isinstance(rows, list):
+        return out
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        speaker = str(row.get("speaker") or "")
+        sid = str(row.get("id") or "")
+        if speaker and sid:
+            out.setdefault(speaker, []).append(sid)
+    return out
+
+
 def _retry_gender_mismatches(
     prepared: list[dict],
     settings: Settings,
@@ -1369,10 +1400,14 @@ def _retry_gender_mismatches(
     if settings.backend == "stub":
         return
     engine = tts
+    cache = _Stage5PrepCache()
+    speaker_ids: dict[str, list[str]] | None = None
     for item in prepared:
         if item["seg"].id in cached_ids:
             continue
-        if _retry_if_gender_mismatch(item, settings, engine):
+        if speaker_ids is None:
+            speaker_ids = _speaker_segment_ids(_work_dir_from_raw(Path(item["raw_path"])))
+        if _retry_if_gender_mismatch(item, settings, engine, cache=cache, speaker_ids=speaker_ids):
             engine = engine or _cached_stage5_tts(settings)
 
 
@@ -1388,12 +1423,16 @@ def _synthesize_kwargs(engine, **kwargs):
     return kwargs
 
 
-def _gender_matching_ref(item: dict, expected: str) -> Path | None:
+def _gender_matching_ref(
+    item: dict,
+    expected: str,
+    cache: _Stage5PrepCache | None = None,
+    speaker_ids: dict[str, list[str]] | None = None,
+) -> Path | None:
     """Only this speaker's own refs. Line clips are ``stage3/lines/{segment_id}.wav``."""
     seg = item.get("seg")
     speaker = str(getattr(seg, "speaker", "") or "")
-    raw = Path(item["raw_path"])
-    work = raw.parent.parent.parent if raw.parent.name == "raw" else raw.parent
+    work = _work_dir_from_raw(Path(item["raw_path"]))
     candidates: list[Path] = []
     if item.get("speaker_ref"):
         candidates.append(Path(item["speaker_ref"]))
@@ -1402,33 +1441,37 @@ def _gender_matching_ref(item: dict, expected: str) -> Path | None:
     own = line_emotion_ref(work, str(getattr(seg, "id", "") or ""))
     if own is not None:
         candidates.append(own)
-    manifest = work / "stage2" / "segments.json"
-    if speaker and manifest.is_file():
-        try:
-            rows = json.loads(manifest.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            rows = []
-        for row in rows if isinstance(rows, list) else []:
-            if str(row.get("speaker") or "") != speaker:
-                continue
-            sid = str(row.get("id") or "")
-            if not sid or sid == str(getattr(seg, "id", "") or ""):
+    if speaker:
+        ids = speaker_ids if speaker_ids is not None else _speaker_segment_ids(work)
+        current = str(getattr(seg, "id", "") or "")
+        for sid in ids.get(speaker, []):
+            if not sid or sid == current:
                 continue
             clip = line_emotion_ref(work, sid)
             if clip is not None:
                 candidates.append(clip)
     seen: set[str] = set()
+    checked = 0
     for candidate in candidates:
         key = str(candidate)
         if key in seen or not candidate.is_file():
             continue
         seen.add(key)
-        if same_gender_ref_ok(expected, _ref_gender(candidate)):
+        if checked >= MAX_GENDER_REF_CANDIDATES:
+            break
+        checked += 1
+        if same_gender_ref_ok(expected, _ref_gender(candidate, cache)):
             return candidate
     return None
 
 
-def _retry_if_gender_mismatch(item: dict, settings: Settings, tts) -> bool:
+def _retry_if_gender_mismatch(
+    item: dict,
+    settings: Settings,
+    tts,
+    cache: _Stage5PrepCache | None = None,
+    speaker_ids: dict[str, list[str]] | None = None,
+) -> bool:
     """Re-synthesize into a temp file when the take's pitch gender conflicts.
 
     Returns True when a model was needed so the caller can keep that instance.
@@ -1444,7 +1487,7 @@ def _retry_if_gender_mismatch(item: dict, settings: Settings, tts) -> bool:
         return tts is not None
     if not genders_conflict(expected, dubbed):
         return tts is not None
-    ref = _gender_matching_ref(item, expected)
+    ref = _gender_matching_ref(item, expected, cache=cache, speaker_ids=speaker_ids)
     if ref is None:
         logger.warning(
             "Stage 5 gender mismatch on %s: speaker=%s dubbed=%s; no same-speaker ref matches, keeping the first take",

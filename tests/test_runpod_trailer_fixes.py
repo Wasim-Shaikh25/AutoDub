@@ -38,7 +38,6 @@ def test_ram_clamp_limits_a40_workers_on_50gb_container():
     assert plan.ram_workers < plan.vram_workers
     assert plan.clamped == plan.ram_workers
     assert plan.clamped >= 1
-    # Measured 3 workers peaked at 50.5 GiB. A 50 GB cgroup must stay at 3–4.
     # 3 workers peaked at 50.5 GiB, which does not fit a 50 GB cap, so this plans 2.
     assert plan.clamped == 2
     ada = plan_tts_workers(
@@ -231,3 +230,62 @@ def test_measure_script_help_lists_tts_workers():
     )
     assert proc.returncode == 0
     assert "--tts-workers" in proc.stdout
+
+
+def _sawtooth(freq: float, duration: float, sr: int = 16000, amp: float = 0.4) -> np.ndarray:
+    n = int(duration * sr)
+    t = np.arange(n, dtype=np.float32) / sr
+    wave = 2.0 * (t * freq - np.floor(0.5 + t * freq))
+    return (amp * wave).astype(np.float32)
+
+
+def test_gender_matching_ref_stays_on_the_same_speaker(tmp_path: Path):
+    from autodub.audio.diarize import clear_wav_analysis_cache, gender_compute_count
+    from autodub.stages.synthesize import (
+        _Stage5PrepCache,
+        _gender_matching_ref,
+        _speaker_segment_ids,
+    )
+
+    work = tmp_path / "work"
+    raw_dir = work / "stage5" / "raw"
+    lines = work / "stage3" / "lines"
+    raw_dir.mkdir(parents=True)
+    lines.mkdir(parents=True)
+    (work / "stage2").mkdir()
+    sr = 16000
+    sf.write(str(work / "stage3" / "SPEAKER_1.wav"), _sawtooth(220.0, 1.2), sr)
+    sf.write(str(lines / "seg_a.wav"), _sawtooth(220.0, 1.0), sr)
+    sf.write(str(lines / "seg_b.wav"), _sawtooth(115.0, 1.0), sr)
+    sf.write(str(lines / "seg_other.wav"), _sawtooth(110.0, 1.0), sr)
+    sf.write(str(lines / "SPEAKER_10_trap.wav"), _sawtooth(110.0, 1.0), sr)
+    (work / "stage2" / "segments.json").write_text(
+        json.dumps(
+            [
+                {"id": "seg_a", "speaker": "SPEAKER_1"},
+                {"id": "seg_b", "speaker": "SPEAKER_1"},
+                {"id": "seg_other", "speaker": "SPEAKER_10"},
+                {"id": "SPEAKER_10_trap", "speaker": "SPEAKER_10"},
+            ]
+        ),
+        encoding="utf-8",
+    )
+    item = {
+        "seg": DialogueSegment("seg_a", 0.0, 1.0, "hello", speaker="SPEAKER_1", gender="male"),
+        "raw_path": raw_dir / "seg_a.wav",
+        "speaker_ref": work / "stage3" / "SPEAKER_1.wav",
+    }
+    (raw_dir / "seg_a.wav").write_bytes(b"")
+    clear_wav_analysis_cache()
+    cache = _Stage5PrepCache()
+    speaker_ids = _speaker_segment_ids(work)
+    chosen = _gender_matching_ref(item, "male", cache=cache, speaker_ids=speaker_ids)
+    assert chosen is not None
+    assert chosen.name == "seg_b.wav"
+    assert "SPEAKER_10" not in chosen.name
+    first = gender_compute_count()
+    again = _gender_matching_ref(item, "male", cache=cache, speaker_ids=speaker_ids)
+    assert again == chosen
+    assert gender_compute_count() == first
+    assert speaker_ids["SPEAKER_1"] == ["seg_a", "seg_b"]
+    assert "SPEAKER_10_trap" not in speaker_ids["SPEAKER_1"]
