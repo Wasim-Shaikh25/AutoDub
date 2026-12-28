@@ -245,6 +245,10 @@ Found by the architecture review in [docs/ARCHITECTURE_PROPOSALS.md](docs/ARCHIT
 | Chunk mode redid Demucs, Whisper and speakers in every chunk and could give one character different IDs | Chunks reuse the prepare pass (`--reuse-prepare`); a changed cut or reuse setting restarts the chunk; each chunk keeps its own settings copy so its resume key is stable |
 | Unused `smooth_stretch_max`, `cautious_stretch_max`, `vocal_duck_db`, `speech_vocal_duck_db` and lip-sync leftovers | Removed |
 
+| Chunks translated and levelled themselves: names, tone and loudness could differ between chunks | The prepare pass translates the whole episode once and measures one loudness target; chunks reuse both (see [docs/CHUNKING_DESIGN.md](docs/CHUNKING_DESIGN.md)) |
+| A slice cut between keyframes repeated footage, so merged audio drifted from the merged video | Cuts snap to keyframes; merge places audio after the footage already in the video; `joins_report.json` records the level step and audio/video gap at each join |
+| Demucs moved the whole-episode mix to the GPU | The mix stays on the CPU; Demucs moves one segment at a time |
+
 Not a bug: `_video_start()` returns 0.0 on purpose, because Stage 1 aligns the working timeline to the first video frame.
 
 ## How to verify

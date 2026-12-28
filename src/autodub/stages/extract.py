@@ -117,7 +117,9 @@ def _demucs_separate(audio_path: Path, vocals_path: Path, bgm_path: Path, settin
         tensor = torchaudio.functional.resample(tensor, sr, model.samplerate)
         sr = model.samplerate
     with torch.no_grad():
-        sources = apply_model(model, tensor.to(device), device=device, split=True, overlap=0.25)[0]
+        # The mix stays on the CPU: apply_model moves one segment at a time to `device` and sums the
+        # result on the input's device, so the whole-episode tensor never has to fit in GPU memory.
+        sources = apply_model(model, tensor, device=device, split=True, overlap=0.25)[0]
     source_names = list(model.sources)
     vocals_idx = source_names.index("vocals")
     vocals = sources[vocals_idx].detach().cpu().numpy().T

@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import math
 import shutil
 import subprocess
 from concurrent.futures import ProcessPoolExecutor, as_completed
@@ -14,12 +15,14 @@ import numpy as np
 
 from autodub.audio.ffmpeg import encode_audio, extract_audio, probe_av_timing, probe_duration, run_ffmpeg
 from autodub.audio.io import load_wav, load_wav_slice, save_wav, to_mono
+from autodub.audio.loudness import resolve_target_lufs
 from autodub.config import Settings
 from autodub.pipeline import DubPipeline
 from autodub.proc import set_long_timeout
 from autodub.stages.extract import run_extract
 from autodub.stages.speakers import run_speaker_refs
 from autodub.stages.transcribe import load_segments, run_transcribe
+from autodub.stages.translate import run_translate
 
 logger = logging.getLogger(__name__)
 
@@ -61,14 +64,39 @@ def plan_chunks(
     return chunks
 
 
+def snap_cuts_to_keyframes(video: Path, chunks: list[dict], *, format_start: float = 0.0) -> list[dict]:
+    """Move each internal cut onto a video keyframe so neighbouring slices share no footage.
+
+    ``ffmpeg -ss T -c copy`` starts at the last keyframe before T. With a cut between keyframes the next
+    slice began seconds early, so the merged video repeated that footage and the audio drifted from it.
+    """
+    out = [dict(c) for c in chunks]
+    for i in range(1, len(out)):
+        cut = float(out[i]["start"])
+        key = keyframe_at_or_before(video, cut + format_start)
+        if key is None:
+            continue
+        snapped = math.ceil((key - format_start) * 1000.0) / 1000.0  # never round below the keyframe
+        if snapped <= float(out[i - 1]["start"]) + 1.0 or snapped >= float(out[i]["end"]) - 1.0:
+            continue
+        out[i]["start"] = snapped
+        out[i - 1]["end"] = snapped
+    return out
+
+
 def prepare_shared_voice_bank(
     video: Path,
     work_dir: Path,
     settings: Settings,
     *,
     voice_bank_dir: Path | None = None,
+    translate: bool = False,
 ) -> dict:
-    """Run extract + transcribe + speaker refs once so every chunk clones the same voices."""
+    """Run extract + transcribe + speaker refs once so every chunk clones the same voices.
+
+    With ``translate`` the whole episode is also translated once (one context pass, one glossary) and
+    the loudness target is measured once on the whole episode, so chunks no longer each decide their own.
+    """
     set_long_timeout(settings.ffmpeg_timeout_s)  # these stages run outside DubPipeline
     video = Path(video).resolve()
     work_dir = Path(work_dir)
@@ -78,6 +106,29 @@ def prepare_shared_voice_bank(
     extract = run_extract(video, work_dir, settings)
     segments = run_transcribe(work_dir, settings, settings.source_lang, video=video)
     refs = run_speaker_refs(work_dir, settings, bank)
+    translated = False
+    shared_translation = work_dir / "stage4" / "translated.json"
+    shared_translation.unlink(missing_ok=True)  # never keep an older episode-wide translation
+    target_lufs = None
+    if translate:
+        # Stage 4 flips settings such as llm_verify; work on a copy so the caller's settings stay put.
+        try:
+            run_translate(work_dir, settings.model_copy(deep=True))
+            translated = shared_translation.exists()
+        except Exception as exc:  # noqa: BLE001 - chunks translate for themselves instead
+            logger.warning("Whole-episode translation failed (%s); each chunk will translate its own lines", exc)
+        try:
+            loud_src = work_dir / "stage1" / "audio.wav"
+            target_lufs = float(
+                resolve_target_lufs(
+                    loud_src if loud_src.exists() else video,
+                    mode=settings.loudness_mode,
+                    fallback_lufs=settings.loudness_lufs,
+                    explicit_lufs=settings.loudness_lufs if settings.loudness_mode == "fixed" else None,
+                )
+            )
+        except Exception as exc:  # noqa: BLE001 - chunks measure their own loudness instead
+            logger.warning("Whole-episode loudness measurement failed (%s)", exc)
     try:
         timing = probe_av_timing(video)
     except Exception:  # noqa: BLE001 - a missing start time just means 0
@@ -94,6 +145,8 @@ def prepare_shared_voice_bank(
         "speakers": sorted({s.speaker for s in segments if s.is_dubbed}),
         "segment_count": len(segments),
         "work_dir": str(work_dir),
+        "translated": translated,
+        "target_lufs": target_lufs,
     }
     (work_dir / "voice_bank.json").write_text(json.dumps(payload, indent=2), encoding="utf-8")
     return payload
@@ -142,6 +195,50 @@ def keyframe_at_or_before(video: Path, t: float, *, lookback_s: float = 60.0) ->
         if value <= t + 1e-3:
             times.append(value)
     return max(times) if times else None
+
+
+def _shift_row(item: dict, k: float, chunk_duration: float) -> dict | None:
+    """Move a prepared segment onto a chunk's own timeline (which starts at ``k``)."""
+    a, b = float(item.get("start", 0.0)), float(item.get("end", 0.0))
+    moved = dict(item)
+    moved["start"] = max(0.0, a - k)
+    moved["end"] = min(chunk_duration, b - k)
+    if moved["end"] <= moved["start"]:
+        return None
+    words = []
+    for w in item.get("words") or []:
+        w = dict(w)
+        for field in ("start", "end"):
+            if field in w and w[field] is not None:
+                w[field] = min(chunk_duration, max(0.0, float(w[field]) - k))
+        words.append(w)
+    moved["words"] = words
+    return moved
+
+
+def _seed_translation(prep_dir: Path, work_dir: Path, kept_ids: set[str], k: float, chunk_duration: float) -> bool:
+    """Give a chunk its lines from the whole-episode translation; False means it translates itself."""
+    src = Path(prep_dir) / "stage4" / "translated.json"
+    out4 = Path(work_dir) / "stage4"
+    shutil.rmtree(out4, ignore_errors=True)
+    try:
+        items = json.loads(src.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    by_id = {str(item.get("id")): item for item in items}
+    if not kept_ids <= set(by_id):
+        return False  # a line has no shared translation; do the stage normally rather than guess
+    rows = []
+    for item in items:
+        if str(item.get("id")) not in kept_ids:
+            continue
+        moved = _shift_row(item, k, chunk_duration)
+        if moved is None:
+            return False
+        rows.append(moved)
+    out4.mkdir(parents=True, exist_ok=True)
+    (out4 / "translated.json").write_text(json.dumps(rows, indent=2, ensure_ascii=False), encoding="utf-8")
+    return True
 
 
 def make_prepare_seeder(
@@ -203,19 +300,9 @@ def make_prepare_seeder(
             a, b = float(item.get("start", 0.0)), float(item.get("end", 0.0))
             if not (k <= (a + b) / 2.0 < window_end):
                 continue
-            moved = dict(item)
-            moved["start"] = max(0.0, a - k)
-            moved["end"] = min(chunk_duration, b - k)
-            if moved["end"] <= moved["start"]:
+            moved = _shift_row(item, k, chunk_duration)
+            if moved is None:
                 continue
-            words = []
-            for w in item.get("words") or []:
-                w = dict(w)
-                for field in ("start", "end"):
-                    if field in w and w[field] is not None:
-                        w[field] = min(chunk_duration, max(0.0, float(w[field]) - k))
-                words.append(w)
-            moved["words"] = words
             rows.append(moved)
             kept_ids.add(str(item.get("id")))
         (out2 / "segments.json").write_text(json.dumps(rows, indent=2, ensure_ascii=False), encoding="utf-8")
@@ -250,10 +337,26 @@ def make_prepare_seeder(
         ckpt.mark_complete(1, base)
         ckpt.mark_complete(2)
         ckpt.mark_complete(3)
-        logger.info("Chunk reuses the prepare pass: %s lines, timeline starts at %.3fs", len(rows), k)
+        shared4 = _seed_translation(prep_dir, work_dir, kept_ids, k, chunk_duration)
+        if shared4:
+            ckpt.mark_complete(4)
+        logger.info(
+            "Chunk reuses the prepare pass: %s lines, timeline starts at %.3fs%s",
+            len(rows), k, ", translation shared" if shared4 else "",
+        )
         return True
 
     return seed
+
+
+def _shared_loudness_target(prep_dir: Path | None) -> float | None:
+    if prep_dir is None:
+        return None
+    try:
+        value = json.loads((Path(prep_dir) / "voice_bank.json").read_text(encoding="utf-8")).get("target_lufs")
+    except (OSError, ValueError):
+        return None
+    return float(value) if isinstance(value, (int, float)) else None
 
 
 def run_chunk(
@@ -296,14 +399,24 @@ def run_chunk(
     )
     # Stage 4 flips fields such as llm_verify on the settings it is given, and those fields are part of
     # the resume key. A private copy keeps one chunk's run from changing the next chunk's key.
-    pipeline = DubPipeline(settings.model_copy(deep=True))
+    chunk_settings = settings.model_copy(deep=True)
+    shared_target = _shared_loudness_target(reuse_prepared)
+    if shared_target is not None and chunk_settings.loudness_mode == "match":
+        # One target for the whole episode instead of each chunk matching its own five minutes.
+        chunk_settings.loudness_mode = "fixed"
+        chunk_settings.loudness_lufs = shared_target
+    pipeline = DubPipeline(chunk_settings)
     seeder = None
     if reuse_prepared is not None:
         seeder = make_prepare_seeder(reuse_prepared, source_video=video, sliced_video=sliced, start=start, end=end)
     seed_tag = "none"
     if reuse_prepared is not None:
         try:
-            seed_tag = hashlib.sha1((Path(reuse_prepared) / "stage2" / "segments.json").read_bytes()).hexdigest()[:12]
+            digest = hashlib.sha1((Path(reuse_prepared) / "stage2" / "segments.json").read_bytes())
+            shared = Path(reuse_prepared) / "stage4" / "translated.json"
+            if shared.exists():
+                digest.update(shared.read_bytes())
+            seed_tag = digest.hexdigest()[:12]
         except OSError:
             seed_tag = "missing"
     # The resume key records the cut and whether/what stages 1-3 were seeded from, so changing chunk_seconds
@@ -346,10 +459,11 @@ def run_chunked_episode(
     output_dir.mkdir(parents=True, exist_ok=True)
     prep_dir = output_dir / "_prepare"
     bank = output_dir / "voice_bank"
-    prepared = prepare_shared_voice_bank(video, prep_dir, settings, voice_bank_dir=bank)
+    prepared = prepare_shared_voice_bank(video, prep_dir, settings, voice_bank_dir=bank, translate=reuse_prepare)
     duration = float(prepared["duration"])
     spans = _speech_spans_from_prepare(prep_dir)
     chunks = plan_chunks(duration, chunk_seconds=chunk_seconds, speech_spans=spans)
+    chunks = snap_cuts_to_keyframes(video, chunks, format_start=float(prepared.get("format_start") or 0.0))
     (output_dir / "chunks.json").write_text(json.dumps(chunks, indent=2), encoding="utf-8")
 
     selected = chunks
@@ -424,6 +538,7 @@ def merge_chunks(
         raise FileNotFoundError(f"No chunk_meta.json files under {chunk_root}")
     metas.sort(key=lambda m: int(m["index"]))
 
+    offsets = chunk_offsets(metas)
     videos = []
     wavs = []
     srt_parts = []
@@ -436,12 +551,13 @@ def merge_chunks(
         if video.is_file():
             videos.append(video)
             chunk_audio_only = False
+        offset = offsets[int(meta["index"])]
         if wav.is_file():
-            wavs.append((float(meta["start"]), wav))
+            wavs.append((offset, wav))
         elif Path(out.get("dubbed_audio") or "").is_file():
-            wavs.append((float(meta["start"]), Path(out["dubbed_audio"])))
+            wavs.append((offset, Path(out["dubbed_audio"])))
         if srt.is_file():
-            srt_parts.append((float(meta["start"]), srt))
+            srt_parts.append((offset, srt))
         if out.get("video"):
             chunk_audio_only = False
 
@@ -497,6 +613,11 @@ def merge_chunks(
             **{k: v for k, v in outputs.items() if k != "dubbed_audio"},
         }
         outputs["video"] = ""
+    try:
+        report = check_joins(chunk_root, metas, offsets, merged_wav, merged_video if outputs.get("video") else None)
+        outputs["joins_report"] = str(report)
+    except Exception as exc:  # noqa: BLE001 - the report is advice; never fail a finished merge for it
+        logger.warning("Join check skipped (%s)", exc)
     flagged = _collect_speakers_needing_review(metas)
     if flagged:
         review_path = chunk_root / f"{stem}.speakers_review.json"
@@ -600,6 +721,113 @@ def _nearest_gap_mid(target: float, gaps: list[tuple[float, float]], *, search: 
             best = mid
             best_dist = dist
     return best
+
+
+def _meta_media_seconds(meta: dict) -> float | None:
+    out = meta.get("outputs") or {}
+    for candidate in (out.get("video"), meta.get("video"), out.get("mixed_wav"), out.get("dubbed_audio")):
+        if candidate and Path(candidate).is_file():
+            try:
+                value = float(probe_duration(Path(candidate)))
+            except Exception:  # noqa: BLE001
+                continue
+            if value > 0.0:
+                return value
+    return None
+
+
+def chunk_offsets(metas: list[dict]) -> dict[int, float]:
+    """Where each chunk's audio goes: right after the footage the concatenated video already holds.
+
+    The merged video is the chunk videos end to end, so its position of chunk i is the summed length of
+    the chunks before it. Placing audio at the planned cut time instead drifts by any footage a slice
+    repeats (a cut between keyframes). Falls back to the planned start when a length can't be read.
+    """
+    offsets: dict[int, float] = {}
+    cursor = 0.0
+    exact = True
+    for meta in metas:
+        index = int(meta["index"])
+        offsets[index] = cursor if exact else float(meta["start"])
+        length = _meta_media_seconds(meta)
+        if length is None:
+            exact = False
+            cursor = float(meta["end"])
+        else:
+            cursor += length
+    if not exact:
+        return {int(m["index"]): float(m["start"]) for m in metas}
+    return offsets
+
+
+def _speech_level_db(audio: np.ndarray, sr: int) -> float | None:
+    mono = to_mono(audio)
+    win = max(1, int(0.5 * sr))
+    levels = []
+    for i in range(0, len(mono) - win + 1, win):
+        rms = float(np.sqrt(np.mean(np.square(mono[i : i + win]))))
+        if rms > 1e-4:  # about -80 dBFS: ignore digital silence
+            levels.append(20.0 * math.log10(rms))
+    levels = [v for v in levels if v > -60.0]
+    return float(np.median(levels)) if levels else None
+
+
+def check_joins(
+    chunk_root: Path,
+    metas: list[dict],
+    offsets: dict[int, float],
+    merged_wav: Path,
+    merged_video: Path | None,
+    *,
+    window_s: float = 3.0,
+    jump_warn_db: float = 4.0,
+    drift_warn_s: float = 0.12,
+) -> Path:
+    """Write ``joins_report.json``: level step and audio/video length gap at every chunk join."""
+    report: dict = {"joins": [], "chunks": [], "warnings": []}
+    for meta in metas:
+        out = meta.get("outputs") or {}
+        entry = {"index": int(meta["index"]), "offset_s": round(offsets[int(meta["index"])], 3)}
+        try:
+            a = probe_duration(Path(out["mixed_wav"] if out.get("mixed_wav") else out["dubbed_audio"]))
+            v = probe_duration(Path(out["video"])) if out.get("video") else None
+            entry["audio_s"] = round(float(a), 3)
+            if v is not None:
+                entry["video_s"] = round(float(v), 3)
+                entry["audio_minus_video_s"] = round(float(a) - float(v), 3)
+                if abs(float(a) - float(v)) > drift_warn_s:
+                    report["warnings"].append(f"chunk {entry['index']}: audio and video differ by {float(a) - float(v):+.2f}s")
+        except Exception:  # noqa: BLE001
+            pass
+        report["chunks"].append(entry)
+    for meta in metas[1:]:
+        index = int(meta["index"])
+        t = offsets[index]
+        try:
+            before, sr = load_wav_slice(merged_wav, max(0.0, t - window_s), t)
+            after, _ = load_wav_slice(merged_wav, t, t + window_s)
+        except Exception:  # noqa: BLE001
+            continue
+        lo, hi = _speech_level_db(before, sr), _speech_level_db(after, sr)
+        join = {"chunk": index, "at_s": round(t, 3), "level_before_db": lo, "level_after_db": hi}
+        if lo is not None and hi is not None:
+            join["jump_db"] = round(hi - lo, 2)
+            if abs(hi - lo) > jump_warn_db:
+                report["warnings"].append(f"join before chunk {index}: level steps {hi - lo:+.1f} dB at {t:.1f}s")
+        report["joins"].append(join)
+    if merged_video is not None and Path(merged_video).is_file() and Path(merged_wav).is_file():
+        try:
+            gap = float(probe_duration(merged_wav)) - float(probe_duration(merged_video))
+            report["merged_audio_minus_video_s"] = round(gap, 3)
+            if abs(gap) > drift_warn_s:
+                report["warnings"].append(f"merged audio is {gap:+.2f}s against the merged video")
+        except Exception:  # noqa: BLE001
+            pass
+    for line in report["warnings"]:
+        logger.warning("Chunk join check: %s", line)
+    path = Path(chunk_root) / "joins_report.json"
+    path.write_text(json.dumps(report, indent=2), encoding="utf-8")
+    return path
 
 
 def _merge_wavs_crossfade(
