@@ -639,7 +639,14 @@ def run_synthesize(
         )
         logger.info("Scene cuts: %s cuts, adjusted %s lines that crossed a cut", len(scene_cuts), moved)
         if settings.frame_snap and fps and fps > 0:
-            snap_cut_safe_frames(decisions, scene_cuts, fps, start_time=start_time)
+            snap_cut_safe_frames(
+                decisions,
+                scene_cuts,
+                fps,
+                start_time=start_time,
+                min_speed=config.min_speed,
+                max_speed=config.max_speed,
+            )
     by_id = {s.id: s for s in segments}
     prepared_by_id = {item["seg"].id: item for item in prepared}
     fitted: list[dict] = []

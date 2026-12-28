@@ -111,10 +111,23 @@ def test_frame_snap_then_cut_avoid_cannot_cross_scene_cut():
     d.placed_end = 2.36
     d.target_duration = d.placed_end - d.placed_start
     moved = avoid_cut_straddle([d], [2.10], min_speed=0.5, max_speed=1.5, fps=fps)
-    snap_cut_safe_frames([d], [2.10], fps)
+    snap_cut_safe_frames([d], [2.10], fps, min_speed=0.5, max_speed=1.5)
     assert moved == 1
     assert d.placed_end <= 2.10 + 1e-9
     assert abs(d.placed_end * fps - round(d.placed_end * fps)) < 1e-6
+
+
+def test_cut_just_after_line_start_does_not_collapse_the_line():
+    fps = 25.0
+    d = _dec(0, 2.0, 5.0, 3.0, status="ok")
+    d.placed_end = 5.0
+    d.target_duration = 3.0
+    d.speed_factor = 1.0
+    snap_cut_safe_frames([d], [2.05], fps, min_speed=0.92, max_speed=1.08)
+    assert d.placed_start == 2.0
+    assert d.placed_end == 5.0
+    assert d.target_duration == 3.0
+    assert abs(d.speed_factor - 1.0) < 1e-9
 
 
 def test_background_line_does_not_block_foreground_cut_shift():
@@ -394,9 +407,80 @@ def test_face_probe_releases_capture_when_video_cannot_open():
     probe._cv2 = None
     probe._app = None
     probe._max_width = 640
-    probe._start_time = 1.888
     assert probe.opened is False
     probe.close()
     assert released["n"] == 1
     probe.close()
     assert released["n"] == 1
+
+
+def test_face_probe_seeks_on_aligned_timeline_without_container_start_offset():
+    from autodub.audio.face_gender import _FaceProbe
+
+    seeks: list[float] = []
+
+    class FakeCap:
+        def isOpened(self):
+            return True
+
+        def set(self, prop, value):
+            seeks.append(float(value))
+            return True
+
+        def read(self):
+            return False, None
+
+        def release(self):
+            return None
+
+    class FakeCV2:
+        CAP_PROP_POS_MSEC = 0
+
+    probe = _FaceProbe.__new__(_FaceProbe)
+    probe._cap = FakeCap()
+    probe._cv2 = FakeCV2()
+    probe._app = type("App", (), {"get": staticmethod(lambda frame: [])})()
+    probe._max_width = 640
+    assert probe(1.25) == []
+    assert seeks == [1250.0]
+
+
+def test_opencv_pos_msec_is_zero_at_first_frame_even_with_container_start(tmp_path):
+    import shutil
+
+    import pytest
+
+    cv2 = pytest.importorskip("cv2")
+    if not shutil.which("ffmpeg"):
+        pytest.skip("ffmpeg missing")
+    from autodub.audio.ffmpeg import probe_av_timing, run_ffmpeg
+
+    base = tmp_path / "base.mp4"
+    offset = tmp_path / "offset.mkv"
+    run_ffmpeg(
+        [
+            "-f", "lavfi", "-i", "testsrc=size=160x120:rate=25:duration=2.0",
+            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=44100:duration=2.0",
+            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(base),
+        ]
+    )
+    run_ffmpeg(
+        [
+            "-itsoffset", "1.888", "-i", str(base), "-i", str(base),
+            "-map", "0:v:0", "-map", "1:a:0", "-c", "copy", str(offset),
+        ]
+    )
+    timing = probe_av_timing(offset)
+    assert timing["video_start"] > 1.0
+    cap = cv2.VideoCapture(str(offset))
+    try:
+        assert cap.isOpened()
+        ok, _frame = cap.read()
+        assert ok
+        assert cap.get(cv2.CAP_PROP_POS_MSEC) < 50.0
+        cap.set(cv2.CAP_PROP_POS_MSEC, 1000.0)
+        ok, _frame = cap.read()
+        assert ok
+        assert 900.0 <= cap.get(cv2.CAP_PROP_POS_MSEC) <= 1100.0
+    finally:
+        cap.release()

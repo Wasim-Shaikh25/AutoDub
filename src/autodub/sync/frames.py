@@ -108,6 +108,9 @@ def snap_cut_safe_frames(
     *,
     start_time: float = 0.0,
     margin_s: float = 0.12,
+    min_speed: float = 0.92,
+    max_speed: float = 1.08,
+    min_duration_s: float = 0.2,
 ) -> int:
     """After cut avoidance, land each edited boundary on a frame that stays on the safe side of the cut."""
     if not fps or fps <= 0 or not cuts:
@@ -126,16 +129,31 @@ def snap_cut_safe_frames(
         for cut in cuts:
             if cut in original_cross:
                 continue
-            if start + margin_s < cut < end - 1e-9 or (d.placed_start < cut < d.placed_end):
-                # Last whole frame that still ends at or before the cut.
-                n = int((cut - origin) / frame)
-                while n > start_frame and origin + n * frame > cut + 1e-9:
-                    n -= 1
-                if origin + n * frame >= cut - 1e-9:
-                    n -= 1
-                if n > start_frame:
-                    end_frame = n
-                    end = origin + end_frame * frame
+            # Same margin rule as avoid_cut_straddle._crosses. A cut within
+            # margin_s of the start is left alone; do not collapse the line.
+            crosses_now = start + margin_s < cut < end - margin_s
+            # If avoidance already ended the line at/before the cut, keep the
+            # snapped end on the safe side of that cut.
+            snap_crossed_avoided = d.placed_end <= cut + 1e-9 and start < cut < end + 1e-9
+            if not crosses_now and not snap_crossed_avoided:
+                continue
+            # Last whole frame that still ends at or before the cut.
+            n = int((cut - origin) / frame)
+            while n > start_frame and origin + n * frame > cut + 1e-9:
+                n -= 1
+            if origin + n * frame >= cut - 1e-9:
+                n -= 1
+            if n <= start_frame:
+                continue
+            candidate_end = origin + n * frame
+            candidate_dur = candidate_end - start
+            if candidate_dur + 1e-9 < float(min_duration_s):
+                continue
+            speed = d.tts_duration / candidate_dur if candidate_dur else 0.0
+            if not (min_speed - 1e-9 <= speed <= max_speed + 1e-9):
+                continue
+            end_frame = n
+            end = candidate_end
         if abs(start - d.placed_start) < 1e-9 and abs(end - d.placed_end) < 1e-9:
             d.start_frame = start_frame
             d.end_frame = end_frame
@@ -143,9 +161,12 @@ def snap_cut_safe_frames(
             continue
         if end <= start:
             continue
+        new_duration = end - start
+        if new_duration + 1e-9 < float(min_duration_s) and (d.placed_end - d.placed_start) >= float(min_duration_s):
+            continue
         d.placed_start = start
         d.placed_end = end
-        d.target_duration = end - start
+        d.target_duration = new_duration
         if d.target_duration > 0:
             d.speed_factor = d.tts_duration / d.target_duration
             d.stretch_ratio = d.speed_factor
