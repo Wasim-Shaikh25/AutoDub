@@ -499,3 +499,46 @@ def test_opencv_pos_msec_is_zero_at_first_frame_even_with_container_start(tmp_pa
         assert 900.0 <= cap.get(cv2.CAP_PROP_POS_MSEC) <= 1100.0
     finally:
         cap.release()
+
+
+def test_fingerprint_covers_every_setting_except_the_excluded_ones(tmp_path):
+    from autodub.config import Settings
+    from autodub.pipeline import _FINGERPRINT_EXCLUDED
+
+    video = tmp_path / "episode.mp4"
+    video.write_bytes(b"x" * 100)
+    base = Settings()
+    first = _settings_fingerprint(video, base)
+    unchecked = []
+    for name, field in Settings.model_fields.items():
+        if name in _FINGERPRINT_EXCLUDED:
+            continue
+        value = getattr(base, name)
+        if isinstance(value, bool):
+            changed = not value
+        elif isinstance(value, (int, float)):
+            changed = value + 1
+        elif isinstance(value, str):
+            changed = value + "x"
+        elif value is None:
+            continue
+        else:
+            continue
+        if _settings_fingerprint(video, base.model_copy(update={name: changed})) == first:
+            unchecked.append(name)
+    assert unchecked == []
+    for name in ("loudness_mode", "demucs_model", "min_gap_ms", "vocal_duck_db"):
+        assert name not in _FINGERPRINT_EXCLUDED
+    for name in ("api_token", "host", "tts_workers", "retry_attempts"):
+        assert _settings_fingerprint(video, base.model_copy(update={name: "9" if name != "retry_attempts" else 9})) == first
+
+
+def test_fingerprint_changes_when_a_different_video_has_the_same_name(tmp_path):
+    from autodub.config import Settings
+
+    video = tmp_path / "episode.mp4"
+    video.write_bytes(b"first cut" * 1000)
+    first = _settings_fingerprint(video, Settings())
+    video.write_bytes(b"second cut" * 1000)
+    assert _settings_fingerprint(video, Settings()) != first
+    assert _settings_fingerprint(tmp_path / "missing.mp4", Settings()) == _settings_fingerprint(tmp_path / "missing.mp4", Settings())

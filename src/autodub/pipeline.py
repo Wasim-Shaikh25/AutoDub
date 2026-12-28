@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import shutil
 from pathlib import Path
@@ -217,6 +218,33 @@ def _file_digest(path: Path | str | None) -> str:
         return str(p)
 
 
+# Settings that cannot change what a stage produces: secrets, network binding, paths of caches and
+# models, parallelism, retry and cost knobs, and the files that are hashed by content below.
+_FINGERPRINT_EXCLUDED = frozenset(
+    {
+        "api_token", "hf_token", "llm_api_key", "host", "port",
+        "data_dir", "models_dir", "media_root", "indextts_model_dir",
+        "device", "tts_workers", "chunk_seconds", "chunk_workers",
+        "retry_attempts", "retry_backoff_s", "tts_retry_attempts", "llm_timeout_s",
+        "gpu_hourly_usd", "auto_stop_pod",
+        "glossary_path", "subtitle_path", "speaker_overrides",
+    }
+)
+
+
+def _video_identity(video: Path) -> str:
+    """Size plus a hash of the first MiB, so a different video with the same file name is not resumed."""
+    import hashlib
+
+    try:
+        p = Path(video)
+        with p.open("rb") as handle:
+            head = handle.read(1024 * 1024)
+        return f"{p.stat().st_size}:{hashlib.sha1(head).hexdigest()[:12]}"
+    except OSError:
+        return ""
+
+
 def _settings_fingerprint(video: Path, settings: Settings, work_dir: Path | None = None) -> str:
     """Short hash of inputs that change Stage 2/4/5 output, so resume never reuses stale work."""
     import hashlib
@@ -238,38 +266,16 @@ def _settings_fingerprint(video: Path, settings: Settings, work_dir: Path | None
         work_overrides = Path(work_dir) / "speaker_overrides.json"
         if work_overrides.exists():
             override_parts.append(_file_digest(work_overrides))
+    # Every setting counts unless it is listed in _FINGERPRINT_EXCLUDED, so a newly added setting changes
+    # the key by default instead of silently resuming stale output.
+    payload = settings.model_dump(mode="json")
+    for name in _FINGERPRINT_EXCLUDED:
+        payload.pop(name, None)
     parts = [
-        str(settings.source_lang),
-        str(settings.translator),
-        str(settings.llm_verify),
-        str(bool(settings.one_shot_llm)),
-        str(settings.llm_model),
-        str(settings.whisper_model),
-        str(settings.nllb_model),
-        str(bool(settings.use_subtitles)),
-        str(bool(settings.subtitle_first)),
+        json.dumps(payload, sort_keys=True, default=str),
+        _video_identity(video),
         sub_part,
-        str(settings.sync_mode),
-        str(settings.dialogue_pitch_semitones),
-        str(bool(settings.dialogue_variants)),
-        str(settings.words_per_second),
-        str(bool(settings.context_translate)),
-        str(settings.glossary_path or ""),
         glossary_part,
-        str(settings.neural_gender_model),
-        str(bool(settings.age_estimation)),
-        str(settings.neural_age_model),
-        str(settings.scene_cut_threshold),
-        str(bool(settings.crosscheck_subtitles)),
-        str(bool(settings.length_from_original)),
-        str(bool(settings.frame_snap)),
-        str(bool(settings.scene_cut_avoid)),
-        str(bool(settings.neural_gender)),
-        str(bool(settings.face_gender)),
-        str(bool(settings.whisper_draft)),
-        str(bool(settings.dialogue_anchor)),
-        str(settings.max_stretch_pct),
-        str(settings.speaker_overrides or ""),
         "|".join(override_parts),
     ]
     return hashlib.sha1("|".join(parts).encode("utf-8")).hexdigest()[:8]
