@@ -27,6 +27,9 @@ from autodub.vram import release_cuda_memory, unload
 logger = logging.getLogger(__name__)
 
 ProgressCb = Callable[[int, float, str], None]
+
+# A stage that failed in ffmpeg already retried inside the helper, so the stage does not repeat it.
+STAGE_NO_RETRY = (*NEVER_RETRY, FFmpegError)
 TOTAL_STAGES = 6
 
 
@@ -158,7 +161,7 @@ class DubPipeline:
                 fn,
                 attempts=attempts,
                 backoff_s=backoff,
-                no_retry=(*NEVER_RETRY, FFmpegError),
+                no_retry=STAGE_NO_RETRY,
                 label=f"stage {stage} {STAGE_NAMES[stage]}",
             )
             if isinstance(result, dict):

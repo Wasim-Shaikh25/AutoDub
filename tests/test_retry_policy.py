@@ -45,16 +45,76 @@ def test_missing_input_file_is_not_retried_by_ffmpeg_helper(tmp_path, monkeypatc
     assert len(calls) == 1
 
 
-def test_stage_level_retry_does_not_repeat_an_exhausted_ffmpeg_failure():
+def test_pipeline_runs_a_stage_once_when_ffmpeg_already_gave_up(tmp_path, monkeypatch, synth_video):
+    """Drives DubPipeline.run itself, so reverting the pipeline's no-retry set makes this fail."""
+    from autodub import pipeline as pipeline_mod
+    from autodub.config import get_settings
+
     runs = []
 
-    def stage():
+    def broken_extract(*args, **kwargs):
         runs.append(1)
-        raise FFmpegError("bad input")
+        raise FFmpegError("corrupt input")
 
+    monkeypatch.setattr(pipeline_mod, "run_extract", broken_extract)
+    settings = get_settings(backend="stub", tts="stub", translator="stub", device="cpu", retry_attempts=3, retry_backoff_s=0.0)
     with pytest.raises(FFmpegError):
-        retry_call(stage, attempts=3, backoff_s=0.0, no_retry=(*NEVER_RETRY, FFmpegError))
+        pipeline_mod.DubPipeline(settings).run(synth_video, tmp_path / "out", resume=False)
     assert len(runs) == 1
+    assert FFmpegError in pipeline_mod.STAGE_NO_RETRY
+
+
+def test_stage_local_retry_around_run_ffmpeg_does_not_multiply(monkeypatch):
+    """run_extract / the stretch loop wrap run_ffmpeg in their own retry_call; ffmpeg's own 3 tries are the only ones."""
+    import subprocess
+
+    from autodub.audio import ffmpeg
+
+    calls = []
+    monkeypatch.setattr(ffmpeg, "run_capture", lambda cmd, timeout: calls.append(1) or subprocess.CompletedProcess(cmd, 1, "", "bad"))
+    monkeypatch.setattr(ffmpeg, "require_ffmpeg", lambda: None)
+    with pytest.raises(FFmpegError):
+        retry_call(lambda: ffmpeg.run_ffmpeg(["-i", "x", "y"], backoff_s=0.0), attempts=3, backoff_s=0.0)
+    assert len(calls) == 3  # not 9
+
+
+def test_ffmpeg_timeout_is_not_retried_by_an_outer_wrapper(monkeypatch):
+    import subprocess
+
+    from autodub.audio import ffmpeg
+    from autodub.proc import TIMEOUT_RETURNCODE
+
+    calls = []
+    monkeypatch.setattr(ffmpeg, "run_capture", lambda cmd, timeout: calls.append(1) or subprocess.CompletedProcess(cmd, TIMEOUT_RETURNCODE, "", "timed out"))
+    monkeypatch.setattr(ffmpeg, "require_ffmpeg", lambda: None)
+    with pytest.raises(ffmpeg.FFmpegTimeout):
+        retry_call(lambda: ffmpeg.run_ffmpeg(["-i", "x", "y"]), attempts=3, backoff_s=0.0)
+    assert len(calls) == 1
+
+
+def test_windows_file_lock_permission_errors_are_still_retried():
+    calls = []
+
+    def locked_then_ok():
+        calls.append(1)
+        if len(calls) < 3:
+            err = PermissionError(13, "in use")
+            err.winerror = 32
+            raise err
+        return "ok"
+
+    assert retry_call(locked_then_ok, attempts=3, backoff_s=0.0) == "ok"
+    assert len(calls) == 3
+
+    denied = []
+
+    def real_denial():
+        denied.append(1)
+        raise PermissionError(13, "denied")
+
+    with pytest.raises(PermissionError):
+        retry_call(real_denial, attempts=3, backoff_s=0.0)
+    assert len(denied) == 1
 
 
 def test_run_capture_stops_a_hung_process_and_reports_exit_124(tmp_path):
