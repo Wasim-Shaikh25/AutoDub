@@ -281,3 +281,40 @@ def test_ffmpeg_timeout_setting_reaches_the_pipeline(monkeypatch):
     assert proc.long_timeout_s() == 1234.0
     monkeypatch.setenv("AUTODUB_FFMPEG_TIMEOUT_S", "4321")
     assert Settings().ffmpeg_timeout_s == 4321.0
+
+
+def test_unused_environment_key_is_reported_not_silently_dropped(monkeypatch, caplog):
+    import logging
+
+    from autodub import config
+    from autodub.config import Settings
+
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-server-secret")
+    monkeypatch.delenv("AUTODUB_LLM_BASE_URL", raising=False)
+    config._WARNED_ENV_KEY_URLS.clear()
+    with caplog.at_level(logging.WARNING, logger="autodub.config"):
+        assert Settings(llm_base_url="http://runpod.example/v1").llm_api_key == ""
+        Settings(llm_base_url="http://runpod.example/v1")
+    messages = [r.getMessage() for r in caplog.records if "not sent to" in r.getMessage()]
+    assert len(messages) == 1 and "--llm-api-key" in messages[0]
+
+
+def test_prepare_pass_and_batch_use_the_ffmpeg_timeout_setting(monkeypatch, tmp_path):
+    import pytest
+
+    from autodub import chunks, proc
+    from autodub.cli import app
+    from autodub.config import Settings
+    monkeypatch.setattr(proc, "_long_timeout", 28800.0)
+
+    def stop(*a, **k):
+        raise RuntimeError("stop after the timeout is set")
+
+    monkeypatch.setattr(chunks, "run_extract", stop)
+    with pytest.raises(RuntimeError):
+        chunks.prepare_shared_voice_bank(tmp_path / "v.mp4", tmp_path / "w", Settings(ffmpeg_timeout_s=777.0))
+    assert proc.long_timeout_s() == 777.0
+    import typer.main
+
+    batch = typer.main.get_command(app).commands["batch"]
+    assert any("--ffmpeg-timeout-s" in getattr(p, "opts", []) for p in batch.params)

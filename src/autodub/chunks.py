@@ -15,6 +15,7 @@ import numpy as np
 from autodub.audio.ffmpeg import encode_audio, extract_audio, probe_av_timing, probe_duration, run_ffmpeg
 from autodub.audio.io import load_wav, load_wav_slice, save_wav, to_mono
 from autodub.config import Settings
+from autodub.proc import set_long_timeout
 from autodub.pipeline import DubPipeline
 from autodub.stages.extract import run_extract
 from autodub.stages.speakers import run_speaker_refs
@@ -68,6 +69,7 @@ def prepare_shared_voice_bank(
     voice_bank_dir: Path | None = None,
 ) -> dict:
     """Run extract + transcribe + speaker refs once so every chunk clones the same voices."""
+    set_long_timeout(settings.ffmpeg_timeout_s)  # these stages run outside DubPipeline
     video = Path(video).resolve()
     work_dir = Path(work_dir)
     work_dir.mkdir(parents=True, exist_ok=True)

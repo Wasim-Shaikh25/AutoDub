@@ -200,8 +200,12 @@ class Settings(BaseSettings):
             alt = os.environ.get("AUTODUB_LLM_BASE_URL") or ""
             if alt:
                 self.llm_base_url = alt
-        if not (self.llm_api_key or "").strip() and _env_key_may_go_to(self.llm_base_url):
-            self.llm_api_key = os.environ.get("OPENAI_API_KEY", "") or os.environ.get("AUTODUB_LLM_API_KEY", "")
+        if not (self.llm_api_key or "").strip():
+            env_key = os.environ.get("OPENAI_API_KEY", "") or os.environ.get("AUTODUB_LLM_API_KEY", "")
+            if _env_key_may_go_to(self.llm_base_url):
+                self.llm_api_key = env_key
+            elif env_key:
+                _warn_env_key_not_used(self.llm_base_url)
         if not (self.llm_model or "").strip():
             self.llm_model = os.environ.get("AUTODUB_LLM_MODEL", "") or "Qwen/Qwen2.5-7B-Instruct"
         if self.one_shot_llm and self.translator == "nllb":
@@ -211,6 +215,23 @@ class Settings(BaseSettings):
     @property
     def keep_ambient_bed(self) -> bool:
         return bool(self.preserve_ambient_bed and self.preserve_bg_vocals)
+
+
+_WARNED_ENV_KEY_URLS: set[str] = set()
+
+
+def _warn_env_key_not_used(base_url: str) -> None:
+    """Say once per URL why a configured key is not sent, instead of failing later with a bare 401."""
+    import logging
+
+    if base_url in _WARNED_ENV_KEY_URLS:
+        return
+    _WARNED_ENV_KEY_URLS.add(base_url)
+    logging.getLogger(__name__).warning(
+        "OPENAI_API_KEY / AUTODUB_LLM_API_KEY is set but is not sent to %s (it is only used for the default "
+        "endpoint, AUTODUB_LLM_BASE_URL or api.openai.com). Pass --llm-api-key for this endpoint.",
+        base_url,
+    )
 
 
 def _env_key_may_go_to(base_url: str) -> bool:

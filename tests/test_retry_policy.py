@@ -170,3 +170,20 @@ def test_removed_dead_settings_are_gone_and_old_values_are_ignored(monkeypatch, 
     updated = apply_settings_overrides(Settings(), {"vocal_duck_db": 24.0, "max_rewrite_attempts": 2})
     assert updated.max_rewrite_attempts == 2  # the valid key survives; the removed one is dropped
     assert not hasattr(updated, "vocal_duck_db")
+
+def test_a_locked_file_is_retried_inside_ffmpeg_once_not_again_by_an_outer_wrapper(monkeypatch):
+    from autodub.audio import ffmpeg
+
+    calls = []
+
+    def locked(cmd, timeout):
+        calls.append(1)
+        err = PermissionError(13, "in use")
+        err.winerror = 32
+        raise err
+
+    monkeypatch.setattr(ffmpeg, "run_capture", locked)
+    monkeypatch.setattr(ffmpeg, "require_ffmpeg", lambda: None)
+    with pytest.raises(PermissionError):
+        retry_call(lambda: ffmpeg.run_ffmpeg(["-i", "x", "y"], backoff_s=0.0), attempts=3, backoff_s=0.0)
+    assert len(calls) == 3  # ffmpeg's own three tries, not 3 x 3

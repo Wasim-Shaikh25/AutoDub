@@ -48,8 +48,8 @@ def retry_call(
 
     Exceptions in ``no_retry`` (deterministic by default, see ``NEVER_RETRY``) are raised at once, and
     ``no_retry`` wins over ``retry_on``: a caller that wants to retry one of those types must pass
-    ``no_retry=()``. Two kinds of exception are retried anyway: a Windows file lock (``PermissionError``
-    with winerror 5 or 32, which usually clears in moments) and nothing else. An exception that carries
+    ``no_retry=()``. The one exception to ``no_retry`` is a Windows file lock (``PermissionError`` with
+    winerror 5 or 32), which usually clears in moments and is retried. An exception that carries
     ``retries_exhausted`` (an ffmpeg helper that already retried) is never retried again here, so nested
     retries do not multiply. Exceptions that are raised at once skip the CUDA cache cleanup.
     """

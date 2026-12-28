@@ -73,7 +73,7 @@ def run_ffmpeg(
             no_retry=(*NEVER_RETRY, FFmpegTimeout),
             label="ffmpeg",
         )
-    except FFmpegError as exc:
+    except (FFmpegError, OSError, json.JSONDecodeError) as exc:
         exc.retries_exhausted = True  # callers wrapping this in their own retry must not repeat it
         raise
 
@@ -109,7 +109,7 @@ def _ffprobe_json(path: Path | str, entries: str) -> dict:
             no_retry=(*NEVER_RETRY, FFmpegTimeout),
             label="ffprobe",
         )
-    except FFmpegError as exc:
+    except (FFmpegError, OSError, json.JSONDecodeError) as exc:
         exc.retries_exhausted = True
         raise
 
@@ -321,7 +321,7 @@ def probe_duration(path: Path | str) -> float:
             no_retry=(*NEVER_RETRY, FFmpegTimeout),
             label="ffprobe",
         )
-    except FFmpegError as exc:
+    except (FFmpegError, OSError, json.JSONDecodeError) as exc:
         exc.retries_exhausted = True
         raise
 
