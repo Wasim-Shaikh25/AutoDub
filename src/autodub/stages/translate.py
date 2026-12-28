@@ -378,13 +378,26 @@ def _verify_suspicious_translations(
             if meaning_check:
                 suspicious, reason = True, "source_meaning_check"
             try:
-                candidate = verifier.repair_translation(
-                    seg.text,
-                    current,
-                    source_lang=settings.source_lang,
-                    target_lang=settings.target_lang,
-                    duration_s=seg.duration,
-                )
+                if meaning_check:
+                    verdict, judged = verifier.judge_translation(
+                        seg.text,
+                        current,
+                        source_lang=settings.source_lang,
+                        target_lang=settings.target_lang,
+                        duration_s=seg.duration,
+                    )
+                    if str(verdict).strip().lower() != "rewrite" or not (judged or "").strip():
+                        kept += 1
+                        continue
+                    candidate = judged
+                else:
+                    candidate = verifier.repair_translation(
+                        seg.text,
+                        current,
+                        source_lang=settings.source_lang,
+                        target_lang=settings.target_lang,
+                        duration_s=seg.duration,
+                    )
             except Exception as exc:  # noqa: BLE001
                 logger.warning("LLM verify failed for %s (%s); keeping original", seg.id, exc)
                 faults.append({"segment_id": seg.id, "stage": 4, "error": str(exc), "fallback": "keep_nllb"})

@@ -26,14 +26,21 @@ class _NllbLike(StubTranslator):
 class _RepairLLM(StubTranslator):
     name = "repair-llm"
 
-    def __init__(self, repaired: str = "Don't go, please.") -> None:
+    def __init__(self, repaired: str = "Don't go, please.", *, force_rewrite: bool = False) -> None:
         self.repaired = repaired
+        self.force_rewrite = force_rewrite
         self.calls = 0
         self.unloaded = False
 
     def repair_translation(self, source_text: str, current_translation: str, **kwargs) -> str:
         self.calls += 1
         return self.repaired
+
+    def judge_translation(self, source_text: str, current_translation: str, **kwargs) -> tuple[str, str]:
+        self.calls += 1
+        if self.force_rewrite:
+            return "rewrite", self.repaired
+        return "keep", current_translation
 
     def unload(self) -> None:
         self.unloaded = True
@@ -122,7 +129,7 @@ def test_llm_verify_replaces_fluent_wrong_nllb(tmp_path: Path):
         def translate(self, text, *, source_lang, target_lang, duration_s, speaker=""):
             return "South Korea is no longer a drug control agency."
 
-    verifier = _RepairLLM("South Korea is no longer a drug-free country.")
+    verifier = _RepairLLM("South Korea is no longer a drug-free country.", force_rewrite=True)
     translated = run_translate(work, settings, translator=_Wrong(), llm_verifier=verifier)
     assert verifier.calls == 1
     assert translated[0].translated == "South Korea is no longer a drug-free country."

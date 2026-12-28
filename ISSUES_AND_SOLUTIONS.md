@@ -259,7 +259,7 @@ These findings come from a real GPU measurement run (`scripts/measure_chunking.p
 
 - **Symptom:** `auto` TTS workers sized only from VRAM spawned ~11 Chatterbox-Turbo processes (~41 GB VRAM). Each worker also used ~4–5 GB host RAM. The Secure A40 cgroup hit `memory.max = 50 GB` (`oom_kill = 5`) and Stage 5 died with no traceback.
 - **Root cause:** `plan_tts_workers` ignored container RAM. A Secure RTX 4000 Ada with `AUTODUB_TTS_WORKERS=3` finished with 0 OOMs and peaked at 50.5 GiB.
-- **Fix:** Detect the effective RAM limit from cgroup v2 `memory.max`, cgroup v1 `memory.limit_in_bytes` (ignore huge sentinels above host RAM), and host RAM. Reserve 28 GB for the parent, cached artifacts, and page cache seen in the 50.5 GiB peak, budget 6 GB per Chatterbox worker, and clamp `auto` by `min(vram, ram, cpu, pending)` (at least 1). A 50 GB cgroup plans 3 workers, not ~11. Logs print both limits. Explicit `AUTODUB_TTS_WORKERS=N` / `--tts-workers N` still override auto. `scripts/measure_chunking.py` now accepts `--tts-workers`.
+- **Fix:** Detect the effective RAM limit from cgroup v2 `memory.max`, cgroup v1 `memory.limit_in_bytes` (ignore huge sentinels above host RAM), and host RAM. Reserve 34 GB for the parent, cached artifacts, and page cache (3 workers peaked at 50.5 GiB, so the base is about 32.5 GiB), budget 6 GB per Chatterbox worker, and clamp `auto` by `min(vram, ram, cpu, pending)` (at least 1). A 50 GB cgroup and the 57.7 GiB Ada pod both plan at most 3 workers, not ~11. Logs print both limits. Explicit `AUTODUB_TTS_WORKERS=N` / `--tts-workers N` still override auto. `scripts/measure_chunking.py` now accepts `--tts-workers`.
 
 ### 2. Chunk `reuse_prepare=True` still redid Stages 1–3
 

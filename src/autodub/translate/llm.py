@@ -228,6 +228,43 @@ class LLMTranslator(Translator):
             duration_s=duration_s,
         )
 
+    def judge_translation(
+        self,
+        source_text: str,
+        current_translation: str,
+        *,
+        source_lang: str,
+        target_lang: str,
+        duration_s: float,
+    ) -> tuple[str, str]:
+        """Keep a faithful line. Rewrite only when the model says the draft is wrong."""
+        budget = target_word_budget(duration_s)
+        prompt = (
+            f"Does this {target_lang} dub already mean the {source_lang} line?\n"
+            f"If it is faithful, return verdict \"keep\" and repeat the current line.\n"
+            f"If it is wrong, truncated, or changes the meaning, return verdict \"rewrite\" "
+            f"and a new spoken {target_lang} line of about {budget} words.\n"
+            f"Original ({source_lang}): {source_text}\n"
+            f"Current ({target_lang}): {current_translation}\n"
+            f'Return JSON only: {{"verdict": "keep", "translation": "..."}}'
+        )
+        raw = ""
+        try:
+            raw = self._complete_raw(prompt)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Meaning check failed (%s); keeping the current line", exc)
+            return "keep", current_translation
+        from autodub.translate.verify import parse_structured_output
+
+        payload, err = parse_structured_output(raw)
+        if err or not payload:
+            return "keep", current_translation
+        verdict = str(payload.get("verdict") or payload.get("action") or "").strip().lower()
+        text = str(payload.get("translation") or "").strip()
+        if verdict == "rewrite" and text:
+            return "rewrite", text
+        return "keep", current_translation
+
     def _verified_rewrite(
         self,
         prompt: str,

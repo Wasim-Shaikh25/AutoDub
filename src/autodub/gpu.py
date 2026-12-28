@@ -42,9 +42,9 @@ LOCAL_LLM_FOOTPRINT_GIB = 6.5
 # workers on a 57.7 GiB container, so most of that peak is parent + page cache.
 TTS_RAM_PER_WORKER_GB = 6.0
 INDEXTTS_RAM_PER_WORKER_GB = 6.5
-# Leave the measured base (parent, cached artifacts, page cache) before counting workers.
-# A 50 GB cgroup then fits 3 Chatterbox workers, not the VRAM-only plan of ~11.
-TTS_RAM_BASE_RESERVE_GB = 28.0
+# 3 workers peaked at 50.5 GiB, so the base is about 32.5 GiB. Reserve 34 GB
+# so that same 57.7 GiB pod, and a 50 GB cgroup, both plan at most 3 workers.
+TTS_RAM_BASE_RESERVE_GB = 34.0
 TTS_RAM_AVAILABLE_RESERVE_GB = 6.0
 # cgroup v1 reports this (or similar) when no limit is set.
 _CGROUP_UNLIMITED_SENTINEL = 1 << 60

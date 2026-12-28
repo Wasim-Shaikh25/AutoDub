@@ -246,19 +246,16 @@ class ChatterboxTurboTTSBackend(TTSBackend):
                         call_kwargs["temperature"] = max(0.45, 0.7 - 0.08 * attempt)
                         call_kwargs = filter_turbo_generate_kwargs(generate, call_kwargs)
                 watch = _TokenRepetitionWatch()
-                warned = {"text": ""}
-                previous_show = warnings.showwarning
-
-                def _show(message, category, filename, lineno, file=None, line=None):
-                    warned["text"] = f"{warned['text']} {message}"
-                    previous_show(message, category, filename, lineno, file=file, line=line)
-
                 chat_log = logging.getLogger("chatterbox")
+                previous_level = chat_log.level
                 chat_log.addHandler(watch)
-                warnings.showwarning = _show
+                chat_log.setLevel(logging.DEBUG)
                 try:
-                    wav = generate(candidate, **call_kwargs)
-                    if (watch.hit or _repetition_warned(warned["text"])) and attempt + 1 < CHATTERBOX_RETRY_ATTEMPTS:
+                    with warnings.catch_warnings(record=True) as caught:
+                        warnings.simplefilter("always")
+                        wav = generate(candidate, **call_kwargs)
+                    repeated = watch.hit or any(_repetition_warned(str(item.message)) for item in caught)
+                    if repeated and attempt + 1 < CHATTERBOX_RETRY_ATTEMPTS:
                         logger.warning(
                             "Chatterbox-Turbo token_repetition for %r; retrying with safer sampling",
                             candidate,
@@ -282,7 +279,7 @@ class ChatterboxTurboTTSBackend(TTSBackend):
                         break
                 finally:
                     chat_log.removeHandler(watch)
-                    warnings.showwarning = previous_show
+                    chat_log.setLevel(previous_level)
             if not is_short_utterance(text):
                 break
         assert last is not None

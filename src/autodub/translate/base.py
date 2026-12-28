@@ -86,6 +86,18 @@ class Translator(ABC):
         """Default offline expansion used when a line is shorter than the window."""
         return expand_english(current_translation, duration_s)
 
+    def judge_translation(
+        self,
+        source_text: str,
+        current_translation: str,
+        *,
+        source_lang: str,
+        target_lang: str,
+        duration_s: float,
+    ) -> tuple[str, str]:
+        """``("keep", current)`` or ``("rewrite", new text)`` for a fluent machine line."""
+        return "keep", current_translation
+
     def repair_translation(
         self,
         source_text: str,

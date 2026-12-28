@@ -122,6 +122,29 @@ class FallbackTranslator(Translator):
             logger.warning("Primary fuller rewrite failed (%s); using fallback", exc)
         return self.fallback.rewrite_fuller(source_text, current_translation, **kwargs)
 
+    def judge_translation(
+        self,
+        source_text: str,
+        current_translation: str,
+        *,
+        source_lang: str,
+        target_lang: str,
+        duration_s: float,
+    ) -> tuple[str, str]:
+        judge = getattr(self.primary, "judge_translation", None)
+        if callable(judge):
+            try:
+                return judge(
+                    source_text,
+                    current_translation,
+                    source_lang=source_lang,
+                    target_lang=target_lang,
+                    duration_s=duration_s,
+                )
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Primary meaning check failed (%s); keeping current line", exc)
+        return "keep", current_translation
+
     def repair_translation(
         self,
         source_text: str,

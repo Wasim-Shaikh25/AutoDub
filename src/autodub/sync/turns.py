@@ -166,8 +166,10 @@ def merge_speaker_turns(
         # Extra speech beyond the window is borrowed before the turn, which moves
         # this cue earlier than seg.start. merged_start is always current[0].start.
         excess = max(0.0, estimated_tts - would_duration)
-        start_drift = excess
-        end_overrun = excess
+        # Placement may borrow at most 0.25 s before the true start. Anything
+        # beyond that lands as end overrun, which has its own 0.35 s cap.
+        start_drift = min(excess, MAX_MERGE_START_DRIFT_S)
+        end_overrun = max(0.0, excess - start_drift)
         if (
             is_continuation_cue(current[-1], seg, max_gap_s=max_gap_s)
             and would_duration <= float(max_duration_s)

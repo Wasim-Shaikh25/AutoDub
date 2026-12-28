@@ -1389,16 +1389,26 @@ def _synthesize_kwargs(engine, **kwargs):
 
 
 def _gender_matching_ref(item: dict, expected: str) -> Path | None:
+    """Only this speaker's own refs. Never borrow another character or a default voice."""
+    speaker = str(getattr(item.get("seg"), "speaker", "") or "")
     current = Path(item["speaker_ref"]) if item.get("speaker_ref") else None
-    if current and current.exists() and same_gender_ref_ok(expected, _ref_gender(current)):
-        return current
+    candidates: list[Path] = []
+    if current is not None:
+        candidates.append(current)
     raw = Path(item["raw_path"])
     work = raw.parent.parent.parent if raw.parent.name == "raw" else raw.parent
     stage3 = work / "stage3"
-    if stage3.is_dir():
-        for candidate in sorted(stage3.glob("*.wav")):
-            if same_gender_ref_ok(expected, _ref_gender(candidate)):
-                return candidate
+    if speaker and stage3.is_dir():
+        candidates.append(stage3 / f"{speaker}.wav")
+        candidates.extend(sorted((stage3 / "lines").glob(f"{speaker}*.wav")))
+    seen: set[str] = set()
+    for candidate in candidates:
+        key = str(candidate)
+        if key in seen or not candidate.exists():
+            continue
+        seen.add(key)
+        if same_gender_ref_ok(expected, _ref_gender(candidate)):
+            return candidate
     return None
 
 
@@ -1418,8 +1428,16 @@ def _retry_if_gender_mismatch(item: dict, settings: Settings, tts) -> bool:
         return tts is not None
     if not genders_conflict(expected, dubbed):
         return tts is not None
-    engine = tts or _cached_stage5_tts(settings)
     ref = _gender_matching_ref(item, expected)
+    if ref is None:
+        logger.warning(
+            "Stage 5 gender mismatch on %s: speaker=%s dubbed=%s; no same-speaker ref matches, keeping the first take",
+            seg.id,
+            expected,
+            dubbed,
+        )
+        return tts is not None
+    engine = tts or _cached_stage5_tts(settings)
     logger.warning(
         "Stage 5 gender mismatch on %s: speaker=%s dubbed=%s; retrying with ref %s",
         seg.id,

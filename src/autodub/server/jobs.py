@@ -55,6 +55,7 @@ JOB_SETTING_KEYS = (
     "cinema_blend",
     "context_translate",
     "frame_snap",
+    "recover_speech_gaps",
     "length_from_original",
     "scene_cut_avoid",
     "neural_gender",
