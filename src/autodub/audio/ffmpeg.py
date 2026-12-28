@@ -371,20 +371,10 @@ def apply_loudnorm_two_pass(src: Path, dst: Path, lufs: float = -23.0) -> Path:
     or stepped material, so the gain here comes from ebur128. The gain is capped so the
     true peak stays under -1 dBTP; falls back to single-pass loudnorm when measurement fails.
     """
-    from autodub.audio.loudness import measure_integrated_lufs
+    from autodub.audio.loudness import measure_loudness_and_peak
 
     dst.parent.mkdir(parents=True, exist_ok=True)
-    measured = measure_integrated_lufs(src)
-    peak_db = None
-    try:
-        probe = run_ffmpeg(
-            ["-i", str(src), "-af", f"loudnorm=I={lufs}:TP=-1.0:LRA=30:print_format=json", "-f", "null", "-"]
-        )
-        stats = _parse_loudnorm_json(probe.stderr or "")
-        if stats:
-            peak_db = float(stats["input_tp"])
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("true-peak probe failed (%s)", exc)
+    measured, peak_db = measure_loudness_and_peak(src)
     if measured is None:
         return apply_loudnorm(src, dst, lufs=lufs)
     gain = float(lufs) - float(measured)

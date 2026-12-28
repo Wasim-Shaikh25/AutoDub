@@ -23,12 +23,27 @@ logger = logging.getLogger(__name__)
 _PTS = re.compile(r"pts_time:([0-9.]+)")
 
 
+def _video_key(video: Path | str) -> str:
+    try:
+        st = Path(video).stat()
+        return f"{Path(video).name}:{st.st_size}:{int(st.st_mtime)}"
+    except OSError:
+        return str(video)
+
+
 def detect_scene_cuts(video: Path | str, *, threshold: float = 0.4, cache: Path | None = None) -> list[float]:
     """Cut times in seconds (ffmpeg scene score). Cached when ``cache`` is given."""
+    video_key = _video_key(video)
     if cache and Path(cache).exists():
         try:
-            return [float(x) for x in json.loads(Path(cache).read_text(encoding="utf-8"))]
-        except (OSError, ValueError):
+            data = json.loads(Path(cache).read_text(encoding="utf-8"))
+            if (
+                isinstance(data, dict)
+                and data.get("video") == video_key
+                and abs(float(data.get("threshold", -1.0)) - float(threshold)) < 1e-9
+            ):
+                return [float(x) for x in data["cuts"]]
+        except (OSError, ValueError, KeyError, TypeError):
             pass
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
@@ -40,7 +55,9 @@ def detect_scene_cuts(video: Path | str, *, threshold: float = 0.4, cache: Path 
     cuts = sorted({round(float(m.group(1)), 3) for m in _PTS.finditer(proc.stderr or "")})
     if cache:
         try:
-            Path(cache).write_text(json.dumps(cuts), encoding="utf-8")
+            Path(cache).write_text(
+                json.dumps({"video": video_key, "threshold": float(threshold), "cuts": cuts}), encoding="utf-8"
+            )
         except OSError:
             pass
     return cuts
@@ -79,10 +96,12 @@ def avoid_cut_straddle(
         length = new_end - d.placed_start
         if length > 0.2 and min_speed <= d.tts_duration / length <= max_speed:
             d.placed_end, d.target_duration = new_end, length
+            # The clip is stretched to target_duration for every status, so the speed fields
+            # must follow it.
             d.speed_factor = d.stretch_ratio = d.tts_duration / length
             changed += 1
             continue
-        # 2) otherwise start the whole line just after the cut, or move it before it.
+        # 2) otherwise shift the whole line earlier so it ends just before the cut (small shifts only).
         # Only the previous foreground line constrains the shift; background speech
         # must never block foreground cut avoidance.
         prev_end = foreground[i - 1].placed_end if i > 0 else 0.0

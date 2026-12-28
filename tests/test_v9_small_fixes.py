@@ -137,3 +137,97 @@ def test_flow_report_flags_quiet_minute_and_clicks(tmp_path):
     assert 60.0 in flow["quiet_dialogue_minutes"]
     assert flow["clicks"] and flow["ok"] is False
     assert flow["timing"]["frame_aligned_lines"] == 3
+
+
+# --- review fixes for PR 21 -----------------------------------------------------
+
+
+def _dec(i, start, end, tts, status="polish"):
+    from autodub.models import SyncDecision
+
+    return SyncDecision(
+        segment_id=f"s{i}", speaker="A", original_start=start, original_end=end,
+        original_duration=end - start, tts_duration=tts, placed_start=start,
+        placed_end=start + tts, target_duration=tts, stretch_ratio=1.0, speed_factor=1.0,
+        rewrite_count=0, borrowed_before=0.0, borrowed_after=0.0, sync_mode="natural", status=status,
+    )
+
+
+def test_frame_snap_never_pulls_start_into_previous_line():
+    from autodub.sync.frames import snap_decisions_to_frames
+
+    fps = 10.0  # 0.1 s frames
+    a = _dec(0, 1.0, 2.0, 1.0)
+    b = _dec(1, 2.04, 3.0, 0.9)  # 2.04 would round down to 2.0 == a.placed_end
+    snap_decisions_to_frames([a, b], fps, min_speed=0.92, max_speed=1.08, gap_s=0.03, media_duration=10.0)
+    assert b.placed_start >= a.placed_end + 0.03 - 1e-6
+
+
+def test_frame_snap_does_not_restretch_unstretched_lines_by_more_than_a_few_percent():
+    from autodub.sync.frames import snap_decisions_to_frames
+
+    d = _dec(0, 1.0, 1.3, 0.3, status="ok")  # 0.3 s at 10 fps; nearest frames: 3 -> same
+    d.placed_end = 1.0 + 0.34  # unsnapped window 0.34 s
+    d.target_duration = 0.34
+    snap_decisions_to_frames([d], 10.0, min_speed=0.92, max_speed=1.08, gap_s=0.0, media_duration=10.0)
+    assert abs(d.tts_duration / d.target_duration - d.speed_factor) < 1e-6
+    assert d.tts_duration / d.target_duration <= 1.08 + 1e-6
+
+
+def test_fingerprint_changes_with_overrides_glossary_model_and_threshold(tmp_path):
+    from autodub.config import Settings
+    from autodub.pipeline import _settings_fingerprint
+
+    video = tmp_path / "v.mp4"
+    video.write_bytes(b"x")
+    ov = tmp_path / "ov.json"
+    ov.write_text("{}", encoding="utf-8")
+    gl = tmp_path / "gl.json"
+    gl.write_text("{}", encoding="utf-8")
+    base = Settings(speaker_overrides=ov, glossary_path=gl)
+    fp = _settings_fingerprint(video, base)
+    ov.write_text('{"SPEAKER_01": {"gender": "male"}}', encoding="utf-8")
+    assert _settings_fingerprint(video, base) != fp
+    fp2 = _settings_fingerprint(video, base)
+    gl.write_text('{"a": "b"}', encoding="utf-8")
+    assert _settings_fingerprint(video, base) != fp2
+    assert _settings_fingerprint(video, Settings(speaker_overrides=ov, glossary_path=gl, scene_cut_threshold=0.2)) != _settings_fingerprint(video, base)
+    assert _settings_fingerprint(video, Settings(speaker_overrides=ov, glossary_path=gl, neural_gender_model="x/y")) != _settings_fingerprint(video, base)
+
+
+def test_scene_cut_cache_is_ignored_when_threshold_changes(tmp_path, monkeypatch):
+    import json
+    import subprocess
+
+    from autodub.sync import scenes
+
+    video = tmp_path / "v.mp4"
+    video.write_bytes(b"x")
+    cache = tmp_path / "cuts.json"
+    calls = []
+
+    class P:
+        stderr = "pts_time:1.5 pts_time:3.25"
+
+    monkeypatch.setattr(scenes.shutil, "which", lambda _n: "ffmpeg")
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: calls.append(1) or P())
+    assert scenes.detect_scene_cuts(video, threshold=0.4, cache=cache) == [1.5, 3.25]
+    assert scenes.detect_scene_cuts(video, threshold=0.4, cache=cache) == [1.5, 3.25]
+    assert len(calls) == 1
+    scenes.detect_scene_cuts(video, threshold=0.2, cache=cache)
+    assert len(calls) == 2
+    assert json.loads(cache.read_text())["threshold"] == 0.2
+
+
+def test_loudness_and_peak_from_one_pass(tmp_path):
+    import soundfile as sf
+
+    from autodub.audio.loudness import measure_loudness_and_peak
+
+    sr = 16000
+    t = np.arange(sr * 3) / sr
+    wav = tmp_path / "t.wav"
+    sf.write(wav, (0.5 * np.sin(2 * np.pi * 440 * t)).astype(np.float32), sr)
+    lufs, peak = measure_loudness_and_peak(wav)
+    assert lufs is not None and peak is not None
+    assert -8.0 < peak < -4.5

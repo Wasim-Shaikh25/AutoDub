@@ -3,11 +3,18 @@
 from __future__ import annotations
 
 import logging
+import math
 from typing import Sequence
 
 from autodub.models import SyncDecision
 
 logger = logging.getLogger(__name__)
+
+_UNSTRETCHED = {"ok", "natural_extend", "short"}
+
+
+def _band_distance(speed: float, lo: float, hi: float) -> float:
+    return max(0.0, lo - speed, speed - hi)
 
 
 def snap_decisions_to_frames(
@@ -34,8 +41,17 @@ def snap_decisions_to_frames(
     ordered = sorted(decisions, key=lambda d: (d.original_start, d.original_end))
     foreground = [d for d in ordered if (d.layer or "foreground") == "foreground"]
     changed = 0
+    prev_end = 0.0
+    has_prev = False
     for i, d in enumerate(foreground):
         start_frame = max(0, int(round((d.placed_start - origin) / frame)))
+        if has_prev:
+            # Never let rounding pull a start into (or too close to) the previous placed line.
+            lower = prev_end + gap_s
+            if origin + start_frame * frame < lower - 1e-9 <= d.placed_start + 1e-9:
+                start_frame = int(math.ceil((lower - 1e-9 - origin) / frame))
+            elif origin + start_frame * frame < lower - 1e-9:
+                start_frame = max(0, int(math.ceil((d.placed_start - origin) / frame - 1e-9)))
         start = origin + start_frame * frame
         nxt = foreground[i + 1] if i + 1 < len(foreground) else None
         limit = (nxt.original_start - gap_s) if nxt is not None else (media_duration or d.placed_end + 1.0)
@@ -50,23 +66,33 @@ def snap_decisions_to_frames(
             speed = d.tts_duration / target if target else 0.0
             if start + target > limit + 1e-6:
                 continue
-            if min_speed - 1e-9 <= speed <= max_speed + 1e-9 or d.status in {"ok", "natural_extend", "short"}:
+            if min_speed - 1e-9 <= speed <= max_speed + 1e-9:
                 chosen = target
                 break
+            # A line that was not stretched (ok/short) may already sit outside the band; allow the
+            # snap only if it does not move the speed further outside, so the clip is not re-stretched.
+            if d.status in _UNSTRETCHED:
+                current = d.tts_duration / max(1e-6, d.placed_end - d.placed_start)
+                if _band_distance(speed, min_speed, max_speed) <= _band_distance(current, min_speed, max_speed) + 1e-9:
+                    chosen = target
+                    break
         if chosen is None:
+            prev_end, has_prev = d.placed_end, True
             continue
         if abs(start - d.placed_start) < 1e-9 and abs(start + chosen - d.placed_end) < 1e-9:
             d.start_frame = start_frame
             d.end_frame = start_frame + int(round(chosen / frame))
+            prev_end, has_prev = d.placed_end, True
             continue
         d.placed_start = start
         d.placed_end = start + chosen
         d.target_duration = chosen
-        if d.status in {"polish", "capped"}:
-            d.speed_factor = d.tts_duration / chosen
-            d.stretch_ratio = d.speed_factor
+        # The clip is stretched to target_duration for every status, so the speed fields follow it.
+        d.speed_factor = d.tts_duration / chosen
+        d.stretch_ratio = d.speed_factor
         d.start_frame = start_frame
         d.end_frame = start_frame + int(round(chosen / frame))
+        prev_end, has_prev = d.placed_end, True
         changed += 1
     for d in ordered:
         d.fps = float(fps)

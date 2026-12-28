@@ -18,34 +18,32 @@ _I_RE = re.compile(r"I:\s+(-?\d+(?:\.\d+)?)\s+LUFS")
 _SUMMARY_RE = re.compile(r"Integrated loudness:.*?I:\s+(-?\d+(?:\.\d+)?)\s+LUFS", re.S)
 
 
-def measure_integrated_lufs(path: Path | str) -> float | None:
-    """Measure integrated loudness with FFmpeg ebur128. Returns None on failure."""
-    cmd = [
-        "ffmpeg",
-        "-hide_banner",
-        "-nostats",
-        "-i",
-        str(path),
-        "-af",
-        "ebur128=peak=true",
-        "-f",
-        "null",
-        "-",
-    ]
+_TP_RE = re.compile(r"Peak:\s+(-?\d+(?:\.\d+)?)\s+dBFS")
+
+
+def measure_loudness_and_peak(path: Path | str) -> tuple[float | None, float | None]:
+    """One ebur128 pass: (integrated LUFS, true peak dBTP). Either is None when unavailable."""
+    cmd = ["ffmpeg", "-hide_banner", "-nostats", "-i", str(path), "-af", "ebur128=peak=true", "-f", "null", "-"]
     try:
         result = subprocess.run(cmd, capture_output=True, text=True)
     except Exception as exc:
         logger.warning("LUFS measurement failed: %s", exc)
-        return None
+        return None, None
     text = (result.stderr or "") + "\n" + (result.stdout or "")
     match = _SUMMARY_RE.search(text) or _I_RE.search(text)
     if not match:
         logger.warning("Could not parse ebur128 output for %s", path)
-        return None
+        return None, None
     value = float(match.group(1))
     if value < -70 or value > 0:
-        return None
-    return value
+        return None, None
+    peaks = _TP_RE.findall(text)
+    return value, (float(peaks[-1]) if peaks else None)
+
+
+def measure_integrated_lufs(path: Path | str) -> float | None:
+    """Measure integrated loudness with FFmpeg ebur128. Returns None on failure."""
+    return measure_loudness_and_peak(path)[0]
 
 
 def resolve_target_lufs(

@@ -233,6 +233,8 @@ def _settings_fingerprint(video: Path, settings: Settings, work_dir: Path | None
         str(bool(settings.context_translate)),
         str(settings.glossary_path or ""),
         glossary_part,
+        str(settings.neural_gender_model),
+        str(settings.scene_cut_threshold),
         str(bool(settings.crosscheck_subtitles)),
         str(bool(settings.length_from_original)),
         str(bool(settings.frame_snap)),
