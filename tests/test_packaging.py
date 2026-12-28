@@ -168,10 +168,70 @@ def test_ci_runs_pytest_before_publish_and_on_pull_request():
     assert "Validate Dockerfile syntax" in text
     assert "docker buildx build --check" in text
     assert "test_dockerfile_heredocs_parse_as_separate_run_instructions" in text
+    assert "test_dockerfile_stays_on_slim_runtime_stack" in text
+    assert "check_image_size.sh" in text
+    assert "MAX_COMPRESSED_GB" in text
+    assert "Report and guard image size" in text
     test_pos = text.index("pytest")
     check_pos = text.index("Validate Dockerfile syntax")
-    push_pos = text.index("Build and push")
-    assert test_pos < check_pos < push_pos
+    size_pos = text.index("Report and guard image size")
+    push_pos = text.index("Push image")
+    assert test_pos < check_pos < size_pos < push_pos
+
+
+def test_dockerfile_stays_on_slim_runtime_stack():
+    text = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+    assert "FROM nvidia/cuda:12.4.1-runtime-ubuntu22.04" in text
+    assert "cuda12.4.1-devel" not in text
+    assert "runpod/pytorch" not in text
+    assert text.count("FROM ") == 1
+    torch_runs = [
+        block
+        for block in text.split("\nRUN ")
+        if "torch==2.6.0" in block
+    ]
+    assert len(torch_runs) == 1, "PyTorch must be installed in a single RUN layer"
+    assert "docker_gpu_setup.py" in text
+    assert "constraints-gpu.txt" in text
+    assert "openssh-server" in text
+    assert "COPY scripts/start.sh /start.sh" in text
+    setup = (ROOT / "scripts/docker_gpu_setup.py").read_text(encoding="utf-8")
+    assert "nvidia-cudnn-cu12==9.1.0.70" in setup
+    assert "--force-reinstall" in setup
+    start = (ROOT / "scripts/start.sh").read_text(encoding="utf-8")
+    assert "PUBLIC_KEY" in start
+    assert "authorized_keys" in start
+    assert "sshd" in start or "service ssh start" in start
+    assert "sleep infinity" in start
+
+
+def test_dockerignore_excludes_local_artifacts():
+    text = (ROOT / ".dockerignore").read_text(encoding="utf-8")
+    for required in (
+        ".git",
+        ".github",
+        "tests",
+        "docs",
+        "data",
+        "models",
+        "outputs",
+        "work",
+        ".venv",
+        "__pycache__",
+        "*.mp4",
+        "*.wav",
+    ):
+        assert required in text, required
+    assert "!README.md" in text
+
+
+def test_image_size_guardrail_script_is_executable_policy():
+    text = (ROOT / "scripts/check_image_size.sh").read_text(encoding="utf-8")
+    assert "MAX_COMPRESSED_GB" in text
+    assert "IMAGE SIZE GUARDRAIL FAILED" in text
+    workflow = (ROOT / ".github/workflows/docker-publish.yml").read_text(encoding="utf-8")
+    assert "gzip" in workflow or "check_image_size.sh" in workflow
+    assert "zstd" not in workflow.lower() or "do not" in workflow.lower()
 
 
 def test_runpod_requires_successful_cache_and_has_no_lipsync():

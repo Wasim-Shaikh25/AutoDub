@@ -139,6 +139,8 @@ Stages load one heavy model family at a time and unload VRAM before the next sta
 
 See [RUNPOD_GUIDE.md](RUNPOD_GUIDE.md) for the end-to-end RunPod path (single GPU, model cache, clean 10-minute cuts, CLI, shutdown). [RUNPOD.md](RUNPOD.md) still covers compose, the start script, and model caching. Production bugs and fixes from v1 through v8 are listed in [ISSUES_AND_SOLUTIONS.md](ISSUES_AND_SOLUTIONS.md).
 
+The published image `ghcr.io/wasim-shaikh25/autodub:latest` is built from `nvidia/cuda:12.4.1-runtime-ubuntu22.04` with one PyTorch 2.6.0+cu124 stack. `/start.sh` honours RunPod `PUBLIC_KEY` / `startSsh` on port 22; start the Web UI with `bash /app/scripts/runpod_start.sh` (port 7860).
+
 ```bash
 docker compose up --build
 ```

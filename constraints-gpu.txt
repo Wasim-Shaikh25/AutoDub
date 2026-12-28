@@ -1,0 +1,16 @@
+# Keep the published GPU stack from drifting during later pip installs.
+# CUDA wheels still have to be installed from the PyTorch cu124 index.
+torch==2.6.0
+torchaudio==2.6.0
+torchvision==0.21.0
+numpy>=1.26,<2.0
+transformers==5.2.0
+diffusers==0.29.0
+chatterbox-tts==0.1.7
+faster-whisper==1.1.0
+ctranslate2>=4.5.0,<5
+whisperx==3.3.1
+pyannote.audio==3.3.2
+safetensors==0.5.3
+librosa==0.11.0
+av<17

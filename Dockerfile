@@ -1,8 +1,9 @@
 # Pre-baked AutoDub GPU image for RunPod (published to ghcr.io/wasim-shaikh25/autodub:latest).
-# Base = official RunPod PyTorch image (CUDA 12.4 / py3.11, SSH via /start.sh).
-# Main env pins torch 2.6.0 + chatterbox-tts 0.1.7.
+# Base = CUDA 12.4 runtime (no devel toolkit, no preinstalled PyTorch).
+# SSH uses /start.sh + PUBLIC_KEY, matching RunPod startSsh.
+# Main env pins torch 2.6.0+cu124 + chatterbox-tts 0.1.7.
 # Model weights are NOT baked in; they download into /workspace/models on the pod.
-FROM runpod/pytorch:2.4.0-py3.11-cuda12.4.1-devel-ubuntu22.04
+FROM nvidia/cuda:12.4.1-runtime-ubuntu22.04
 
 ARG INSTALL_INDEXTTS=false
 
@@ -11,6 +12,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONUNBUFFERED=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
     PIP_NO_CACHE_DIR=1 \
+    PIP_BREAK_SYSTEM_PACKAGES=1 \
     AUTODUB_DATA_DIR=/workspace/data \
     AUTODUB_MODELS_DIR=/workspace/models \
     AUTODUB_MEDIA_ROOT=/workspace/data \
@@ -25,23 +27,49 @@ ENV DEBIAN_FRONTEND=noninteractive \
 # needs those cuDNN 9 / cuBLAS 12 .so files on the loader path.
 ENV LD_LIBRARY_PATH="/usr/local/lib/python3.11/dist-packages/nvidia/cudnn/lib:/usr/local/lib/python3.11/dist-packages/nvidia/cublas/lib:/usr/local/lib/python3.11/dist-packages/nvidia/cuda_runtime/lib:${LD_LIBRARY_PATH}"
 
+# Ubuntu 22.04's archive python3.11 is 3.11.0~rc1. Use deadsnakes for a real 3.11.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        ffmpeg rubberband-cli git wget curl libsndfile1 libgl1 libglib2.0-0 ca-certificates \
+        gnupg ca-certificates curl \
+    && curl -fsSL "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0xF23C5A6CF475977595C89F51BA6932366A755776" \
+        | gpg --dearmor -o /usr/share/keyrings/deadsnakes.gpg \
+    && echo "deb [signed-by=/usr/share/keyrings/deadsnakes.gpg] https://ppa.launchpadcontent.net/deadsnakes/ppa/ubuntu jammy main" \
+        > /etc/apt/sources.list.d/deadsnakes.list \
+    && apt-get update && apt-get install -y --no-install-recommends \
+        python3.11 python3.11-dev python3.11-venv \
+        ffmpeg rubberband-cli git wget curl libsndfile1 libgl1 libglib2.0-0 \
+        openssh-server \
+    && ln -sf /usr/bin/python3.11 /usr/bin/python \
+    && ln -sf /usr/bin/python3.11 /usr/bin/python3 \
+    && python3.11 --version | grep -E '^Python 3\.11\.[0-9]+' \
+    && curl -fsSL https://bootstrap.pypa.io/get-pip.py -o /tmp/get-pip.py \
+    && python3.11 /tmp/get-pip.py \
+    && rm -f /tmp/get-pip.py \
+    && mkdir -p /var/run/sshd /root/.ssh /workspace/models /workspace/data \
+    && rm -f /etc/ssh/ssh_host_* \
     && rm -rf /var/lib/apt/lists/*
 
+COPY scripts/start.sh /start.sh
+RUN chmod +x /start.sh
+
 WORKDIR /app
-COPY pyproject.toml README.md ./
+COPY pyproject.toml README.md constraints-gpu.txt ./
+COPY scripts/docker_gpu_setup.py /tmp/docker_gpu_setup.py
 # Stub package so dependency layers cache independently of application source.
 RUN mkdir -p src/autodub \
     && printf '%s\n' '"""AutoDub package stub for Docker dependency install."""' > src/autodub/__init__.py
 
 # ---- pinned main GPU stack (installed BEFORE COPY src/) ----------------------
+# One layer: CUDA torch, app wheels, CUDA 12 pin. A second torch install or a
+# later --force-reinstall of NVIDIA wheels would duplicate multi-GB files.
+# docker_gpu_setup.py pins nvidia-cudnn-cu12==9.1.0.70 and drops nvidia-*-cu13
+# / libcudnn.so.9.2 shadows that crash Demucs with CUDNN_STATUS_NOT_INITIALIZED.
 RUN python -m pip install --upgrade pip "setuptools<81" wheel \
+    && python -m pip install "numpy>=1.26,<2.0" \
     && python -m pip install \
         torch==2.6.0 torchaudio==2.6.0 torchvision==0.21.0 \
         --index-url https://download.pytorch.org/whl/cu124 \
-    && python -m pip install "numpy>=1.26,<2.0" \
-    && python -m pip install \
+    && python -m pip install -c constraints-gpu.txt \
+        "numpy>=1.26,<2.0" \
         "av<17" \
         "transformers==5.2.0" \
         "diffusers==0.29.0" \
@@ -55,83 +83,29 @@ RUN python -m pip install --upgrade pip "setuptools<81" wheel \
         "opencv-python-headless>=4.8" \
         "safetensors==0.5.3" \
         "librosa==0.11.0" \
-    && python -m pip install ".[gpu]" \
-    && python -m pip install "bitsandbytes>=0.43" "accelerate>=0.30" \
-    && python -m pip install "av<17" pyrubberband pyloudnorm gradio gdown huggingface_hub soundfile \
+        ".[gpu]" \
+        pyrubberband pyloudnorm gradio gdown huggingface_hub soundfile \
+        "nltk>=3.8" "pandas>=2.0" "matplotlib>=3.7" "pyannote.audio==3.3.2" \
     && python -m pip install "whisperx==3.3.1" --no-deps \
-    && python -m pip install "faster-whisper==1.1.0" "ctranslate2>=4.5.0,<5" "nltk>=3.8" "pandas>=2.0" "matplotlib>=3.7" "pyannote.audio==3.3.2" \
-    && python -m pip install "av<17" "numpy>=1.26,<2.0" \
-    && python -m pip install \
+    && python -m pip install -c constraints-gpu.txt \
+        "faster-whisper==1.1.0" "ctranslate2>=4.5.0,<5" "av<17" "numpy>=1.26,<2.0" \
+    && python -m pip install --force-reinstall --no-deps \
         torch==2.6.0 torchaudio==2.6.0 torchvision==0.21.0 \
         --index-url https://download.pytorch.org/whl/cu124 \
-    && (python -c "import pkg_resources" || python -m pip install "setuptools<81")
-
-# Each Python heredoc is its own RUN. Docker ends a RUN at the heredoc
-# terminator, so a following `&&` is parsed as a new instruction.
-# torch 2.6.0+cu124 needs CUDA 12 cuDNN 9.1. Later wheels (ctranslate2 /
-# transformers) can install nvidia-*-cu13, which overwrite nvidia/cudnn/lib
-# with a CUDA 13 build (9.28) and crash Demucs with CUDNN_STATUS_NOT_INITIALIZED.
-RUN python - <<'PY'
-import importlib.metadata as metadata
-import subprocess
-import sys
-
-installed = []
-for dist in metadata.distributions():
-    name = (dist.metadata.get("Name") or "").strip()
-    if name:
-        installed.append(name)
-drop = [name for name in installed if name.lower().endswith("-cu13") or name.lower().endswith("_cu13")]
-if drop:
-    subprocess.check_call([sys.executable, "-m", "pip", "uninstall", "-y", *drop])
-subprocess.check_call(
-    [
-        sys.executable,
-        "-m",
-        "pip",
-        "install",
-        "--force-reinstall",
-        "--no-cache-dir",
-        "nvidia-cudnn-cu12==9.1.0.70",
-        "nvidia-cublas-cu12",
-        "nvidia-cuda-runtime-cu12",
-    ]
-)
-print("PINNED CUDA12", "removed", drop or "none")
-PY
-
-RUN python - <<'PY'
-import sysconfig
-from pathlib import Path
-
-purelib = Path(sysconfig.get_paths()["purelib"])
-cudnn = purelib / "nvidia" / "cudnn" / "lib"
-cublas = purelib / "nvidia" / "cublas" / "lib"
-cudart = purelib / "nvidia" / "cuda_runtime" / "lib"
-assert cudnn.is_dir(), f"missing {cudnn}"
-assert cublas.is_dir(), f"missing {cublas}"
-assert any(cudnn.glob("libcudnn_ops.so.9*")), f"cuDNN 9 ops library missing in {cudnn}"
-assert any(cublas.glob("libcublas.so.12*")), f"cuBLAS 12 missing in {cublas}"
-cudnn_bins = sorted(path.name for path in cudnn.glob("libcudnn.so.9*"))
-assert any(name.startswith("libcudnn.so.9.1") or name == "libcudnn.so.9" for name in cudnn_bins) or any(
-    cudnn.glob("libcudnn.so.9.1*")
-), f"CUDA 12 cuDNN 9.1 missing in {cudnn}: {cudnn_bins}"
-assert not any(cudnn.glob("libcudnn.so.9.2*")), f"CUDA 13 cuDNN shadowed CUDA 12 libs in {cudnn}: {cudnn_bins}"
-conf = Path("/etc/ld.so.conf.d/autodub-nvidia.conf")
-lines = [str(path) for path in (cudnn, cublas, cudart) if path.is_dir()]
-conf.write_text("\n".join(lines) + "\n", encoding="utf-8")
-print("NVIDIA LIBS", purelib, *lines, "cudnn", cudnn_bins)
-PY
-
-RUN ldconfig
+    && (python -c "import pkg_resources" || python -m pip install "setuptools<81") \
+    && python /tmp/docker_gpu_setup.py \
+    && ldconfig \
+    && find /usr/local /usr/lib -type d -name '__pycache__' -prune -exec rm -rf {} + \
+    && rm -rf /root/.cache /tmp/docker_gpu_setup.py /tmp/pip-*
 
 COPY src ./src
 COPY scripts ./scripts
 RUN python -m pip install . --no-deps \
-    && chmod +x /app/scripts/*.sh
+    && chmod +x /app/scripts/*.sh /start.sh
 
-RUN python3 - <<'PY'
+RUN python - <<'PY'
 import os
+import sysconfig
 from pathlib import Path
 
 import ctranslate2
@@ -149,8 +123,9 @@ assert transformers.__version__.startswith("5.2."), transformers.__version__
 ct2 = tuple(int(part) for part in ctranslate2.__version__.split(".")[:2])
 assert ct2 >= (4, 5), ctranslate2.__version__
 assert os.environ.get("TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD") in {"1", "true", "yes", "y"}
-cudnn = Path("/usr/local/lib/python3.11/dist-packages/nvidia/cudnn/lib")
-cublas = Path("/usr/local/lib/python3.11/dist-packages/nvidia/cublas/lib")
+purelib = Path(sysconfig.get_paths()["purelib"])
+cudnn = purelib / "nvidia" / "cudnn" / "lib"
+cublas = purelib / "nvidia" / "cublas" / "lib"
 assert any(cudnn.glob("libcudnn_ops.so.9*")), cudnn
 assert any(cublas.glob("libcublas.so.12*")), cublas
 assert any(cudnn.glob("libcudnn.so.9.1*")) or any(cudnn.glob("libcudnn.so.9")), cudnn
@@ -172,6 +147,8 @@ print(
     "chatterbox",
     "whisperx",
     "turbo",
+    "purelib",
+    purelib,
 )
 PY
 
@@ -184,5 +161,5 @@ RUN if [ "$INSTALL_INDEXTTS" = "true" ]; then \
     fi
 
 EXPOSE 7860 22
-# Keep the base image CMD (/start.sh starts SSH); launch_pod.py deploys over SSH.
+# /start.sh installs PUBLIC_KEY and starts sshd; launch over SSH as before.
 CMD ["/start.sh"]

@@ -12,6 +12,10 @@ permissions:
 
 env:
   IMAGE: ghcr.io/wasim-shaikh25/autodub
+  # Previous :latest pull was ~14.0 GB compressed. Keep a hard ceiling so a
+  # devel base, second PyTorch, or duplicate NVIDIA wheel layer fails CI.
+  MAX_COMPRESSED_GB: "9"
+  MAX_INSPECT_GB: "20"
 
 jobs:
   test:
@@ -44,6 +48,8 @@ jobs:
       - name: Validate Dockerfile syntax
         run: |
           python -m pytest -q tests/test_packaging.py::test_dockerfile_heredocs_parse_as_separate_run_instructions
+          python -m pytest -q tests/test_packaging.py::test_dockerfile_stays_on_slim_runtime_stack
+          python -m pytest -q tests/test_packaging.py::test_dockerignore_excludes_local_artifacts
           if docker buildx build --help 2>/dev/null | grep -q -- '--check'; then
             docker buildx build --check --file Dockerfile .
           else
@@ -52,7 +58,6 @@ jobs:
 
   build:
     needs: test
-    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - name: Free disk space
@@ -66,13 +71,34 @@ jobs:
       - uses: docker/setup-buildx-action@v3
 
       - name: Log in to GHCR
+        if: github.event_name != 'pull_request'
         uses: docker/login-action@v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build and push
+      - name: Build image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          load: true
+          push: false
+          tags: autodub:ci
+          # Keep gzip/OCI layers. RunPod pulls standard Docker/OCI gzip; do not
+          # switch the published image to zstd unless that support is verified.
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Report and guard image size
+        run: |
+          docker image inspect autodub:ci --format 'uncompressed={{.Size}}'
+          docker history --human --no-trunc autodub:ci
+          bash scripts/check_image_size.sh autodub:ci
+
+      - name: Push image
+        if: github.event_name != 'pull_request'
         uses: docker/build-push-action@v6
         with:
           context: .
