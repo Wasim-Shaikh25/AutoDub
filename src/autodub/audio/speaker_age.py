@@ -252,8 +252,10 @@ def make_neural_age_voter(classify, *, max_weight: float = 1.5, min_conf: float 
 def make_face_age_voter(probe, *, samples_per_speaker: int = 12, max_weight: float = 1.5, min_frames: int = 5):
     """Median face age over single-face frames; ``probe.ages_at(t)`` returns ages of faces at t.
 
-    Needs ``min_frames=5`` single-face frames (fewer abstains). At exactly 5 frames, 4 of 5
-    must agree on the median group for the vote to reach ``MIN_AGE_EVIDENCE`` alone
+    Samples one midpoint frame per segment (the longest ``samples_per_speaker`` segments).
+    Needs ``min_frames=5`` usable single-face frames, so speakers with fewer than
+    ``min_frames`` usable segments always abstain. At exactly 5 frames, 4 of 5 must agree
+    on the median group for the vote to reach ``MIN_AGE_EVIDENCE`` alone
     (weight is ``max_weight * share``).
     """
 
