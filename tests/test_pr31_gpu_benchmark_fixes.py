@@ -160,6 +160,35 @@ def test_turbo_retries_the_next_line_after_a_one_line_fallback(tmp_path: Path, m
     assert second.read_bytes() == b"turbo"
 
 
+def test_short_slice_logs_a_line_clipped_at_the_slice_end(tmp_path: Path, monkeypatch, caplog):
+    prep = tmp_path / "_prepare"
+    for name in ("stage1", "stage2", "stage3"):
+        (prep / name).mkdir(parents=True)
+    (prep / "stage1" / "vocals.wav").write_bytes(b"wav")
+    rows = [{"id": "clip", "start": 57.9, "end": 58.3, "text": "across", "layer": "foreground"}]
+    (prep / "stage2" / "segments.json").write_text(json.dumps(rows), encoding="utf-8")
+    (prep / "stage3" / "refs.json").write_text("{}", encoding="utf-8")
+    (prep / "voice_bank.json").write_text(json.dumps({"video_start": 0.0, "format_start": 0.0}), encoding="utf-8")
+    sliced = tmp_path / "chunk.mp4"
+    sliced.write_bytes(b"mp4")
+    monkeypatch.setattr("autodub.chunks.keyframe_at_or_before", lambda *_a, **_k: 0.0)
+    monkeypatch.setattr("autodub.chunks.probe_duration", lambda _path: 58.05)
+    monkeypatch.setattr("autodub.chunks.load_wav_slice", lambda *_a, **_k: (__import__("numpy").zeros(8), 16000))
+    monkeypatch.setattr("autodub.chunks.save_wav", lambda *_a, **_k: None)
+
+    class _Ckpt:
+        def mark_complete(self, *_args, **_kwargs) -> None:
+            return None
+
+    seed = make_prepare_seeder(prep, source_video=tmp_path / "src.mp4", sliced_video=sliced, start=0.0, end=58.8)
+    with caplog.at_level("WARNING", logger="autodub.chunks"):
+        assert seed(tmp_path / "work", _Ckpt()) is True
+    kept = json.loads((tmp_path / "work" / "stage2" / "segments.json").read_text(encoding="utf-8"))
+    assert kept[0]["id"] == "clip"
+    assert kept[0]["end"] == 58.05
+    assert "runs past slice end" in caplog.text
+
+
 def test_next_chunk_adopts_a_line_the_short_previous_slice_could_not_hold(tmp_path: Path, monkeypatch):
     prep = tmp_path / "_prepare"
     for name in ("stage1", "stage2", "stage3"):
@@ -290,6 +319,31 @@ def test_hybrid_groups_calm_and_angry_lines_into_one_swap():
     routes = ["calm" if job_id in {"1", "3"} else "angry" for job_id in grouped]
     swaps = sum(1 for left, right in zip(routes, routes[1:]) if left != right)
     assert swaps == 1
+
+
+def test_inprocess_hybrid_results_stay_in_input_order(tmp_path: Path):
+    from autodub.tts.parallel import synthesize_jobs_inprocess
+
+    spoken: list[str] = []
+
+    class _TTS:
+        def route_name(self, emotion, intensity):
+            return "expressive" if emotion == "angry" else "calm"
+
+        def synthesize(self, text, output, **_kwargs):
+            spoken.append(text)
+            Path(output).write_bytes(text.encode())
+            return output
+
+    jobs = [
+        {"id": "1", "text": "calm-a", "output": str(tmp_path / "1.wav"), "language": "en", "emotion": "neutral", "emotion_intensity": 0.2},
+        {"id": "2", "text": "angry-a", "output": str(tmp_path / "2.wav"), "language": "en", "emotion": "angry", "emotion_intensity": 0.9},
+        {"id": "3", "text": "calm-b", "output": str(tmp_path / "3.wav"), "language": "en", "emotion": "neutral", "emotion_intensity": 0.2},
+        {"id": "4", "text": "angry-b", "output": str(tmp_path / "4.wav"), "language": "en", "emotion": "angry", "emotion_intensity": 0.9},
+    ]
+    results = synthesize_jobs_inprocess(jobs, _TTS())
+    assert spoken == ["calm-a", "calm-b", "angry-a", "angry-b"]
+    assert [row["id"] for row in results] == ["1", "2", "3", "4"]
 
 
 def test_child_lock_needs_a_majority_of_the_speakers_lines():

@@ -484,6 +484,15 @@ def make_prepare_seeder(
                     float(prev_window_end),
                     float(start),
                 )
+            if b > window_end + 1e-3:
+                logger.warning(
+                    "Chunk line %s (%.3f-%.3f) runs past slice end %.3f and was clipped to %.3f",
+                    item.get("id"),
+                    a,
+                    b,
+                    window_end,
+                    float(moved["end"]) + k,
+                )
             rows.append(moved)
             kept_ids.add(str(item.get("id")))
         (out2 / "segments.json").write_text(json.dumps(rows, indent=2, ensure_ascii=False), encoding="utf-8")
