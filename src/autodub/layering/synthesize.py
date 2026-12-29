@@ -215,8 +215,14 @@ def _synth_one_line(
                 mono = np.interp(np.linspace(0, 1, n), np.linspace(0, 1, len(mono)), mono).astype(np.float32)
         mono = match_line_level(mono, orig_rms)
         raw_dur = len(mono) / float(sr)
-        heard = current if stub else _back_asr(mono, sr, settings)
+        hard_end = min(next_start - 0.05, line.start + max(0.35, next_start - line.start))
+        placed_dur = min(raw_dur, max(0.0, hard_end - line.start))
+        check_wav = mono[: max(1, int(round(placed_dur * sr)))] if placed_dur + 0.01 < raw_dur else mono
+        heard = current if stub else _back_asr(check_wav, sr, settings)
         back_gate = gate_back_asr(current, heard, min_overlap=0.55 if stub else 0.80)
+        if (not stub) and raw_dur - placed_dur > 0.05:
+            back_gate.passed = False
+            back_gate.detail = f"placed audio truncated by {raw_dur - placed_dur:.2f}s"
         if stub:
             back_gate.passed = True
             back_gate.detail = "stub TTS skips back-ASR"
@@ -271,6 +277,8 @@ def _synth_one_line(
         needed_ms = int(round(((line.end - line.start) - raw_dur) * 1000.0))
         rewritten = _rewrite_line(translator, settings, line.source_text, current, shorter=shorter, duration_s=max(0.3, line.end - line.start), tts_duration_s=raw_dur)
         rewritten = apply_glossary(rewritten, glossary_terms)
+        if rewritten.strip() == current.strip():
+            rewritten = heuristic_rewrite(current, shorter=shorter)
         meaning = strict_meaning_gate(target, rewritten, source_asr=line.source_text)
         note = meaning.to_note(
             current,

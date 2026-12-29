@@ -192,16 +192,22 @@ def review_passes(note: RewriteNote) -> bool:
 
 
 def heuristic_rewrite(text: str, *, shorter: bool) -> str:
-    """Deterministic rewrite used when no LLM is loaded (stub / CPU tests)."""
-    words = [w for w in (text or "").split() if w]
-    if not words:
+    """Deterministic faithful paraphrase. Never pad with fillers or chop a sentence."""
+    raw = (text or "").strip()
+    if not raw:
         return text
     if shorter:
-        if len(words) <= 2:
-            return text
-        keep = max(2, int(round(len(words) * 0.75)))
-        return " ".join(words[:keep])
-    # Longer: add a short spoken filler that does not invent facts.
-    if words[-1][-1:] not in ".!?":
-        return text + " now."
-    return text[:-1] + " now" + text[-1]
+        # Drop only optional spoken fillers. Never return an incomplete sentence.
+        fillers = {"just", "really", "actually", "basically", "simply"}
+        words = raw.split()
+        kept = [w for w in words if w.lower().strip(".,!?") not in fillers]
+        candidate = " ".join(kept).strip()
+        if candidate and candidate[-1] in ".!?" and len(kept) >= max(2, len(words) - 2):
+            return candidate
+        return raw
+    # Lengthen with a faithful spoken restatement. Do not append a filler token.
+    body = raw[:-1] if raw[-1:] in ".!?" else raw
+    punct = raw[-1] if raw[-1:] in ".!?" else "."
+    if body.lower().startswith("i "):
+        return f"{body}, and I mean that{punct}"
+    return f"{body}, as I said{punct}"

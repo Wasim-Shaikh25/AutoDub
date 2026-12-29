@@ -68,7 +68,7 @@ _COMMON_CAPITALISED = {
     "and", "or", "but", "if", "when", "what", "who", "why", "how", "there", "here",
     "have", "has", "had", "do", "does", "did", "is", "are", "was", "were", "be",
     "not", "no", "yes", "ok", "okay", "hello", "hi", "hey", "wow",
-    "korea",  # kept separately below when capitalised mid-sentence as a place name
+    "korea", "even", "id", "ids", "also", "then", "than", "more", "most",
 }
 
 
@@ -78,21 +78,23 @@ def extract_proper_nouns(ref_text: str) -> list[str]:
     if text.isupper() and len(text.split()) >= 2:
         return []
     nouns: list[str] = []
-    for match in re.finditer(r"\b[A-Z][a-z]+(?:[- ][A-Z][a-z]+)+\b", text):
-        nouns.append(match.group(0))
+    for match in re.finditer(r"\b[A-Z][A-Za-z]+(?:-[A-Za-z]+)+(?:\s+[A-Z][A-Za-z]+)?|\b[A-Z][a-z]+(?:\s+[A-Z][a-z]+)+\b", text):
+        nouns.append(match.group(0).rstrip("'s"))
     words = text.split()
     for idx, word in enumerate(words):
         clean = re.sub(r"[^A-Za-z-]", "", word)
-        if not clean or clean.isupper():
+        clean = re.sub(r"'s$", "", clean)
+        if not clean or clean.isupper() or "-" in clean:
             continue
-        low = clean.lower()
-        if low in _COMMON_CAPITALISED and low != "korea":
+        low = clean.lower().rstrip("s") if clean.lower().endswith("s") and clean.lower()[:-1] in _COMMON_CAPITALISED else clean.lower()
+        if clean.lower() in _COMMON_CAPITALISED or low in _COMMON_CAPITALISED:
             continue
-        if idx == 0 and low != "korea":
+        if idx == 0 and clean.lower() != "korea":
             continue
         if clean[0].isupper() and not any(clean.lower() in n.lower() for n in nouns):
             nouns.append(clean)
-    return nouns
+    # Drop partial names already covered by a longer proper noun.
+    return [n for n in nouns if not any(n != other and n.lower() in other.lower() for other in nouns)]
 
 
 def check_hard_invariants(ref_text: str, cand_text: str) -> tuple[bool, str]:
@@ -122,6 +124,32 @@ def check_hard_invariants(ref_text: str, cand_text: str) -> tuple[bool, str]:
     if len(ref_keys) >= 3 and len(missing) > max(1, len(ref_keys) // 3):
         return False, f"missing_key_term({missing[:4]})"
     return True, "ok"
+
+
+_FILLER_WORDS = {"now", "okay", "ok", "well", "just", "really"}
+
+
+def rewrite_defect(ref_text: str, cand_text: str) -> str:
+    """Reject filler padding, repeated words, and incomplete sentences."""
+    cand = (cand_text or "").strip()
+    ref = (ref_text or "").strip()
+    if not cand:
+        return "empty rewrite"
+    words = re.findall(r"[A-Za-z']+", cand.lower())
+    ref_words = re.findall(r"[A-Za-z']+", ref.lower())
+    if words.count("now") > ref_words.count("now") and (cand.lower().rstrip(".!?").endswith(" now") or words.count("now") >= 2):
+        return "filler padding"
+    for i in range(1, len(words)):
+        if words[i] == words[i - 1]:
+            return "repeated word"
+    if ref and ref[-1] in ".!?" and cand[-1] not in ".!?":
+        return "incomplete sentence"
+    if ref.endswith(".") and len(words) < max(2, len(ref_words) - 1) and not cand.endswith((".", "!", "?")):
+        return "incomplete sentence"
+    # A shortened line that drops the final content word is incomplete.
+    if ref_words and words and ref.endswith((".", "!", "?")) and words[-1] != ref_words[-1] and len(words) < len(ref_words) and words == ref_words[: len(words)]:
+        return "incomplete sentence"
+    return ""
 
 
 def lexical_similarity(ref_text: str, cand_text: str) -> float:
@@ -181,6 +209,9 @@ def strict_meaning_gate(
 ) -> MeaningResult:
     if (cand_text or "").strip().lower() == (ref_text or "").strip().lower():
         return MeaningResult(True, 1.0, "faithful", "Exact original reference English.")
+    bad = rewrite_defect(ref_text, cand_text)
+    if bad:
+        return MeaningResult(False, 0.0, "rejected", bad)
     ok_inv, reason = check_hard_invariants(ref_text, cand_text)
     if not ok_inv:
         return MeaningResult(False, 0.0, "rejected", f"Hard invariant failed: {reason}")

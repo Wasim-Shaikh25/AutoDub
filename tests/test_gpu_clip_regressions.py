@@ -171,6 +171,55 @@ def test_matched_character_keeps_saved_voice_and_gender(tmp_path: Path):
     assert saved["gender"] == "F"
 
 
+def test_rewrite_gate_rejects_filler_padding_and_incomplete_sentences():
+    from autodub.layering.meaning import strict_meaning_gate
+    from autodub.layering.rewrite import heuristic_rewrite
+
+    padded = heuristic_rewrite("I did that repeatedly.", shorter=False)
+    assert " now" not in padded.lower()
+    assert not strict_meaning_gate("I did that repeatedly.", "I did that repeatedly now now.").passed
+    assert not strict_meaning_gate("Hello?", "Hello now?").passed
+    assert not strict_meaning_gate("I wanted it more than my family.", "I wanted it more than my").passed
+    short = heuristic_rewrite("I wanted it more than my family.", shorter=True)
+    assert short.endswith(".")
+    assert "family" in short
+
+
+def test_v32_golden_windows_and_line_text_parity():
+    golden = json.loads((Path(__file__).parent / "fixtures" / "v32_golden_lines.json").read_text(encoding="utf-8"))
+    clip = _fixture()
+    cues = [
+        SubtitleCue(index=i, start=float(c["start"]), end=float(c["end"]), text=c["text"])
+        for i, c in enumerate(clip["dialogue_cues"], start=1)
+    ]
+    merged = merge_subtitle_cues(cues)
+    assert len(merged) == len(golden) == 24
+    for cue, row in zip(merged, golden):
+        assert cue.text.lower() == row["ref_text"].lower()
+        assert abs(cue.start - float(row["cue_start"])) < 0.02
+        assert abs(cue.end - float(row["cue_end"])) < 0.02
+        assert row["ko_asr"]
+        assert row["ko_asr"] != row["ref_text"]
+
+
+def test_source_alignment_dedupes_repeated_asr_and_rejects_english_source():
+    from autodub.layering.lines import _dedupe_repeated_phrase, _looks_like_target_language
+    from autodub.models import DialogueSegment
+    from autodub.layering.lines import _source_asr_for_window
+
+    assert _dedupe_repeated_phrase("여보세요 여보세요") == "여보세요"
+    assert _looks_like_target_language("I did that repeatedly.", "en")
+    segs = [
+        DialogueSegment(id="a", start=2.2, end=4.0, text="반복이였어요 계속"),
+        DialogueSegment(id="b", start=2.3, end=3.9, text="반복이였어요 계속"),
+        DialogueSegment(id="c", start=55.5, end=57.7, text="Burning Sun Korean should not attach here"),
+    ]
+    text = _source_asr_for_window(segs, 2.25, 4.0, "ko")
+    assert text.count("반복이였어요") == 1
+    other = _source_asr_for_window(segs, 67.25, 70.5, "ko")
+    assert "Burning" not in other
+
+
 def test_mux_keeps_full_video_when_subtitles_end_early(tmp_path: Path, synth_video: Path):
     wav = write_tone(tmp_path / "dub.wav", duration=6.0, freq=220)
     srt = tmp_path / "early.srt"

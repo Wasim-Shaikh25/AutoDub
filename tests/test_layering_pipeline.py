@@ -208,7 +208,7 @@ def test_stub_layering_pipeline_end_to_end(tmp_data: Path, synth_video: Path):
 
 
 def test_meaning_gate_rejects_fact_drift_and_accepts_faithful_rewrite():
-    ok = strict_meaning_gate("Please wait here.", "Please wait here now.")
+    ok = strict_meaning_gate("Please wait here.", "Please wait here, as I said.")
     assert ok.passed
     bad = strict_meaning_gate("Wait 30 minutes", "Wait a bit")
     assert not bad.passed

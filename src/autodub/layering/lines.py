@@ -209,10 +209,15 @@ def extract_lines(
                 continue
             speaker = _speaker_for_window(asr_segments, cue.start, cue.end)
             spoken = _source_asr_for_window(asr_segments, cue.start, cue.end, source_lang)
+            if settings.backend != "stub":
+                window_asr = _transcribe_window(vocals_path, float(cue.start), float(cue.end), settings, source_lang)
+                if window_asr:
+                    spoken = window_asr
+            spoken = _dedupe_repeated_phrase(spoken)
             source_text = cue.text
             target_text = cue.text if already_target else ""
-            # Target subtitles: attach source-language ASR for this window only.
-            if already_target and spoken:
+            # Target subtitles: source text is the window ASR, never the English subtitle.
+            if already_target and spoken and not _looks_like_target_language(spoken, target_lang):
                 source_text = spoken
             cue_seg = slice_time(mono, sr, float(cue.start), float(cue.end))
             snap_start, snap_end = speech_bounds(cue_seg, sr, float(cue.start))
@@ -364,10 +369,28 @@ def _source_asr_for_window(segments: list[DialogueSegment], start: float, end: f
         seg_dur = max(0.05, float(seg.end) - float(seg.start))
         if seg.text and (start - 0.05 <= mid <= end + 0.05 or ov >= 0.6 * seg_dur):
             parts.append(seg.text.strip())
-    text = " ".join(parts).strip()
+    text = _dedupe_repeated_phrase(" ".join(parts).strip())
     if source_lang and source_lang not in {"en", "eng"} and _mostly_latin(text) and not _mostly_latin_ok_for_source(source_lang):
         return ""
     return text
+
+
+def _dedupe_repeated_phrase(text: str) -> str:
+    words = (text or "").split()
+    if len(words) < 2:
+        return (text or "").strip()
+    # Collapse an immediately repeated phrase, which overlapping ASR windows produce.
+    for size in range(len(words) // 2, 0, -1):
+        if words[:size] == words[size : size * 2]:
+            return " ".join(words[:size] + words[size * 2 :]).strip()
+    return " ".join(words)
+
+
+def _looks_like_target_language(text: str, target_lang: str) -> bool:
+    from autodub.subtitles.language import detect_text_language
+
+    detected = detect_text_language(text)
+    return bool(detected) and detected == target_lang and _mostly_latin(text)
 
 
 def _mostly_latin(text: str) -> bool:

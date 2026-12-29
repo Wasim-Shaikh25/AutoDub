@@ -127,11 +127,14 @@ def cluster_characters(
             ch = next(c for c in characters if c.character_id == best_id)
             ch.line_ids.append(line.id)
         elif conf < LOW_CONFIDENCE and characters:
-            # Low-confidence lines fall back to the nearest known character.
-            assigned[line.id] = best_id or characters[0].character_id
-            ch = next(c for c in characters if c.character_id == assigned[line.id])
-            ch.line_ids.append(line.id)
-        else:
+            # Same-gender fallback only. Never attach a line to the opposite gender.
+            same = [c for c in characters if gender not in {"M", "F"} or c.gender == gender]
+            if same:
+                pick = best_id if any(c.character_id == best_id for c in same) else same[0].character_id
+                assigned[line.id] = pick
+                ch = next(c for c in characters if c.character_id == pick)
+                ch.line_ids.append(line.id)
+        if line.id not in assigned:
             cid = f"CHAR_{len(characters):02d}"
             characters.append(
                 CharacterVoice(

@@ -226,7 +226,8 @@ def match_characters_to_registry(
             if row.get("gender") in {"M", "F"} and ch.gender in {"M", "F"} and row.get("gender") != ch.gender:
                 continue
             f0_gap = abs(float(row.get("f0_hz") or 0.0) - float(ch.f0_hz or 0.0))
-            if f0_gap > F0_MATCH_GAP_HZ:
+            # Gender is a hard constraint. F0 may drift between episodes of the same speaker.
+            if f0_gap > 70.0:
                 continue
             ref = np.asarray(row.get("embedding_centroid") or [], dtype=np.float32)
             if vec.size == 0 or ref.size == 0 or vec.size != ref.size:

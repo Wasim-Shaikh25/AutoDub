@@ -1,0 +1,330 @@
+[
+  {
+    "dialogue_id": "sent_0001",
+    "source_ids": [
+      "dlg_0001"
+    ],
+    "cue_start": 2.25,
+    "cue_end": 4,
+    "snap_start": 2.37,
+    "snap_end": 4.17,
+    "ko_asr": "반복이였어요 계속",
+    "ref_text": "I did that repeatedly.",
+    "orig_gender": "M"
+  },
+  {
+    "dialogue_id": "sent_0002",
+    "source_ids": [
+      "dlg_0003",
+      "dlg_0004"
+    ],
+    "cue_start": 5,
+    "cue_end": 8,
+    "snap_start": 4.96,
+    "snap_end": 7.82,
+    "ko_asr": "24시간 어디서나 살 수 있으니까",
+    "ref_text": "You could buy them anywhere, 24 hours a day.",
+    "orig_gender": "M"
+  },
+  {
+    "dialogue_id": "sent_0003",
+    "source_ids": [
+      "dlg_0005",
+      "dlg_0006",
+      "dlg_0007"
+    ],
+    "cue_start": 9,
+    "cue_end": 16.5,
+    "snap_start": 8.98,
+    "snap_end": 16.5,
+    "ko_asr": "한국도 더 이상 마약청정국이 아닙니다. 인터넷을 통해서 보통 사람들도 손쉽게 마약을 구할 수 있을 만큼",
+    "ref_text": "Korea is no longer a drug-free country with even ordinary people now able to easily obtain drugs online.",
+    "orig_gender": "F"
+  },
+  {
+    "dialogue_id": "sent_0004",
+    "source_ids": [
+      "dlg_0008"
+    ],
+    "cue_start": 16.5,
+    "cue_end": 18.5,
+    "snap_start": 16.5,
+    "snap_end": 18.48,
+    "ko_asr": "한 30분 정도밖에 안 걸렸던 것 같아요",
+    "ref_text": "I think it only took 30 minutes.",
+    "orig_gender": "M"
+  },
+  {
+    "dialogue_id": "sent_0005",
+    "source_ids": [
+      "dlg_0009"
+    ],
+    "cue_start": 18.5,
+    "cue_end": 21.25,
+    "snap_start": 18.56,
+    "snap_end": 21.24,
+    "ko_asr": "식당 가면 메뉴덕혀 있는 것처럼",
+    "ref_text": "It was like a menu at a restaurant.",
+    "orig_gender": "M"
+  },
+  {
+    "dialogue_id": "sent_0006",
+    "source_ids": [
+      "dlg_0011"
+    ],
+    "cue_start": 24.5,
+    "cue_end": 25.75,
+    "snap_start": 24.38,
+    "snap_end": 25.45,
+    "ko_asr": "여보세요?",
+    "ref_text": "Hello?",
+    "orig_gender": "F"
+  },
+  {
+    "dialogue_id": "sent_0007",
+    "source_ids": [
+      "dlg_0012"
+    ],
+    "cue_start": 25.75,
+    "cue_end": 28.5,
+    "snap_start": 25.83,
+    "snap_end": 28.75,
+    "ko_asr": "제가 김기현은 통화 못하고",
+    "ref_text": "I can't talk for long.",
+    "orig_gender": "M"
+  },
+  {
+    "dialogue_id": "sent_0008",
+    "source_ids": [
+      "dlg_0013",
+      "dlg_0014"
+    ],
+    "cue_start": 28.75,
+    "cue_end": 34.25,
+    "snap_start": 28.75,
+    "snap_end": 33.95,
+    "ko_asr": "제가 인터뷰에 응할까라고 생각을 한 이인 것들",
+    "ref_text": "This is actually the reason I considered doing this interview.",
+    "orig_gender": "F"
+  },
+  {
+    "dialogue_id": "sent_0009",
+    "source_ids": [
+      "dlg_0015",
+      "dlg_0016"
+    ],
+    "cue_start": 34.75,
+    "cue_end": 39.25,
+    "snap_start": 34.91,
+    "snap_end": 39.25,
+    "ko_asr": "어차피 나중에는 한번 해야 되지 않나 이런 생각 들더라고요",
+    "ref_text": "I figured I'd have to do it at some point anyway.",
+    "orig_gender": "M"
+  },
+  {
+    "dialogue_id": "sent_0010",
+    "source_ids": [
+      "dlg_0017",
+      "dlg_0018",
+      "dlg_0019"
+    ],
+    "cue_start": 40,
+    "cue_end": 46.25,
+    "snap_start": 40.06,
+    "snap_end": 46.3,
+    "ko_asr": "저처럼 그냥 일반인이 회사 다니다가 갑자기 마약 딜러가 됐다?",
+    "ref_text": "If an ordinary person like me working an office job suddenly became a drug dealer...",
+    "orig_gender": "M"
+  },
+  {
+    "dialogue_id": "sent_0011",
+    "source_ids": [
+      "dlg_0020",
+      "dlg_0021",
+      "dlg_0022"
+    ],
+    "cue_start": 49.25,
+    "cue_end": 54.75,
+    "snap_start": 49.47,
+    "snap_end": 54.45,
+    "ko_asr": "가방열이 만들어 오는 시스템이 거대 기업화됐고 고착화되었기 때문에",
+    "ref_text": "The system Park Wang-yeol created has grown into a giant corporation and become entrenched.",
+    "orig_gender": "M"
+  },
+  {
+    "dialogue_id": "sent_0012",
+    "source_ids": [
+      "dlg_0023"
+    ],
+    "cue_start": 55.5,
+    "cue_end": 57.75,
+    "snap_start": 55.4,
+    "snap_end": 57.64,
+    "ko_asr": "대한민국 저녁에 이제 흐려진 거죠",
+    "ref_text": "Park Wang-Yeol's drugs spread all over Korea.",
+    "orig_gender": "M"
+  },
+  {
+    "dialogue_id": "sent_0013",
+    "source_ids": [
+      "dlg_0024",
+      "dlg_0025",
+      "dlg_0026"
+    ],
+    "cue_start": 60,
+    "cue_end": 67,
+    "snap_start": 60.06,
+    "snap_end": 67.24,
+    "ko_asr": "가정, 중고, 학생, 교호사, 일반 회사, 심지어는 10대들까지 아주 평범한...",
+    "ref_text": "Housewives, students, teachers, office workers... Even completely ordinary teenagers.",
+    "orig_gender": "M"
+  },
+  {
+    "dialogue_id": "sent_0014",
+    "source_ids": [
+      "dlg_0027",
+      "dlg_0028"
+    ],
+    "cue_start": 67.25,
+    "cue_end": 70.5,
+    "snap_start": 67.24,
+    "snap_end": 70.5,
+    "ko_asr": "평범한 한 가정이 다 살았다니까 그 마약 때문에",
+    "ref_text": "Drugs completely destroyed an ordinary family.",
+    "orig_gender": "F"
+  },
+  {
+    "dialogue_id": "sent_0015",
+    "source_ids": [
+      "dlg_0029"
+    ],
+    "cue_start": 70.5,
+    "cue_end": 72.25,
+    "snap_start": 70.5,
+    "snap_end": 72.4,
+    "ko_asr": "저는 슬럽고 작은 걸 제외할 거예요",
+    "ref_text": "I regret taking meth the most.",
+    "orig_gender": "M"
+  },
+  {
+    "dialogue_id": "sent_0016",
+    "source_ids": [
+      "dlg_0030"
+    ],
+    "cue_start": 73.75,
+    "cue_end": 75.75,
+    "snap_start": 73.97,
+    "snap_end": 75.45,
+    "ko_asr": "가족보다 간절해요",
+    "ref_text": "I wanted it more than my family.",
+    "orig_gender": "M"
+  },
+  {
+    "dialogue_id": "sent_0017",
+    "source_ids": [
+      "dlg_0031"
+    ],
+    "cue_start": 75.75,
+    "cue_end": 77.5,
+    "snap_start": 75.83,
+    "snap_end": 77.2,
+    "ko_asr": "부모님보다 간절해요",
+    "ref_text": "I wanted it more than my parents.",
+    "orig_gender": "M"
+  },
+  {
+    "dialogue_id": "sent_0018",
+    "source_ids": [
+      "dlg_0032",
+      "dlg_0033"
+    ],
+    "cue_start": 79,
+    "cue_end": 83.75,
+    "snap_start": 79.22,
+    "snap_end": 83.48,
+    "ko_asr": "한국의 마약사건들은 이 버닝싼의 그 전과후로 많이 나린다고 생각하거든요.",
+    "ref_text": "Drug cases in Korea are divided into before and after the Burning Sun Scandal.",
+    "orig_gender": "M"
+  },
+  {
+    "dialogue_id": "sent_0019",
+    "source_ids": [
+      "dlg_0034",
+      "dlg_0035"
+    ],
+    "cue_start": 84.25,
+    "cue_end": 86.75,
+    "snap_start": 84.47,
+    "snap_end": 86.99,
+    "ko_asr": "원인 선에 대한 죄값은 치러지지 않았어요.",
+    "ref_text": "No price was paid for what happened at Burning Sun.",
+    "orig_gender": "M"
+  },
+  {
+    "dialogue_id": "sent_0020",
+    "source_ids": [
+      "dlg_0036",
+      "dlg_0037"
+    ],
+    "cue_start": 87,
+    "cue_end": 90,
+    "snap_start": 86.99,
+    "snap_end": 90.13,
+    "ko_asr": "결과적으로 보자면 여긴에서 책임진 사람은 단 한 명도 없어요.",
+    "ref_text": "Ultimately, not a single person was held accountable.",
+    "orig_gender": "M"
+  },
+  {
+    "dialogue_id": "sent_0021",
+    "source_ids": [
+      "dlg_0038",
+      "dlg_0039"
+    ],
+    "cue_start": 91.25,
+    "cue_end": 94.75,
+    "snap_start": 91.31,
+    "snap_end": 94.83,
+    "ko_asr": "고등학생들이 이렇게까지 마약을 한단 말이야 제가 보고 굉장히 충격을 받았습니다",
+    "ref_text": "I was shocked to see that high schoolers were so deep into drugs.",
+    "orig_gender": "M"
+  },
+  {
+    "dialogue_id": "sent_0022",
+    "source_ids": [
+      "dlg_0040"
+    ],
+    "cue_start": 96,
+    "cue_end": 98,
+    "snap_start": 95.94,
+    "snap_end": 97.88,
+    "ko_asr": "금방 크게 커져가지고",
+    "ref_text": "It blew up in an instant.",
+    "orig_gender": "M"
+  },
+  {
+    "dialogue_id": "sent_0023",
+    "source_ids": [
+      "dlg_0041"
+    ],
+    "cue_start": 98.5,
+    "cue_end": 100.5,
+    "snap_start": 98.36,
+    "snap_end": 100.36,
+    "ko_asr": "진짜 일주일도 안 됐어요, 커지는 게.",
+    "ref_text": "It took less than a week,",
+    "orig_gender": "M"
+  },
+  {
+    "dialogue_id": "sent_0024",
+    "source_ids": [
+      "dlg_0042"
+    ],
+    "cue_start": 109,
+    "cue_end": 110.5,
+    "snap_start": 108.78,
+    "snap_end": 110.7,
+    "ko_asr": "바사항일보다 많이 빠르지",
+    "ref_text": "I sold more than Park Wang-yeol.",
+    "orig_gender": "M"
+  }
+]
