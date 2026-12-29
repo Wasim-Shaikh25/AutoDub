@@ -1,0 +1,37 @@
+=== SIDE-BY-SIDE SOURCE vs ENGLISH METADATA REPORT (v33_2m09s) ===
+Total lines: 24 | Strict All-Column PASS: 13/24 | Within +/-150ms: 17/24 | Median End Delta: -60 ms
+SER Emotion Match: 12/24 | 1s-Sweep Source Leaks: 0 | 1s-Sweep Silence Windows: 7
+
+--- ISSUE TAXONOMY ---
+  early_end             :  5 | 4.95-8.09s (sent_0002), 28.60-33.54s (sent_0008), 40.07-46.43s (sent_0010), 74.08-75.22s (sent_0016), 98.35-100.39s (sent_0023)
+  age_mismatch          :  3 | 8.97-16.50s (sent_0003), 49.66-54.32s (sent_0011), 91.30-94.84s (sent_0021)
+  late_end              :  2 | 55.39-57.67s (sent_0012), 79.21-83.49s (sent_0018)
+  robotic_voice         :  1 | 24.37-25.19s (sent_0006)
+  low_back_asr          :  1 | 24.37-25.19s (sent_0006)
+
+ID        Char        Ko(s)       En(s)       EnMs  F0(K->E)   dF0%  G   Age(K->E)     Emo(K->E)  UTMOS MOS  Jit%  OV  | Fails
+---------------------------------------------------------------------------------------------------------------------------------------
+sent_0001 char_01_M     1.8-  4.2   1.9-  4.2   -20   152->120  -21.1% M>M adult ->adult  ang->ang 4.16  3.90 2.44 1.00 | PASS
+sent_0002 char_02_M     4.9-  8.1   5.1-  7.5  -600   134->135   +0.6% M>M adult ->adult  neu->neu 4.40  3.11 2.49 1.00 | early_end
+sent_0003 char_03_F     9.0- 17.1   9.0- 17.1    +0   268->287   +7.2% F>F teen  ->child  ang->ang 3.73  3.20 3.04 1.00 | age_mismatch
+sent_0004 char_04_M    16.4- 19.1  16.4- 19.1    +0   121->125   +3.2% M>M adult ->adult  ang->ang 4.32  3.57 3.69 1.00 | PASS
+sent_0005 char_05_M    18.4- 21.4  18.4- 21.3   -20   131->139   +6.2% M>M adult ->adult  hap->neu 4.43  3.08 3.17 1.00 | PASS
+sent_0006 char_06_F    24.3- 25.2  24.4- 25.1   -60   254->229   -9.9% F>F teen  ->teen   neu->neu 2.33  1.51 3.01 0.00 | robotic_voice;low_back_asr
+sent_0007 char_07_M    25.8- 29.3  25.8- 29.3    +0   164->156   -4.5% M>M adult ->adult  ang->neu 4.46  3.13 3.48 1.00 | PASS
+sent_0008 char_08_F    28.6- 33.5  28.4- 32.7  -800   180->194   +7.9% F>F adult ->adult  hap->ang 4.49  3.62 2.40 1.00 | early_end
+sent_0009 char_09_M    34.9- 39.3  34.9- 39.2   -80   156->156   +0.6% M>M adult ->adult  neu->neu 4.44  3.37 3.42 1.00 | PASS
+sent_0010 char_10_M    40.1- 46.4  40.1- 45.8  -640   146->146   +0.5% M>M adult ->adult  neu->neu 4.49  3.09 4.28 1.00 | early_end
+sent_0011 char_11_M    49.6- 54.3  49.7- 54.3   -40    97->117  +20.3% M>M elderly->adult  neu->neu 4.49  3.26 3.05 0.87 | age_mismatch
+sent_0012 char_12_M    55.4- 57.7  55.4- 57.8  +180   132->127   -4.0% M>M adult ->adult  neu->neu 4.38  3.40 2.99 0.88 | late_end
+sent_0013 char_13_M    60.0- 67.8  60.1- 67.8   -60   145->148   +2.3% M>M adult ->adult  hap->neu 4.49  2.70 4.32 1.00 | PASS
+sent_0014 char_14_F    67.2- 71.1  67.2- 71.0   -60   170->196  +14.9% F>F adult ->adult  ang->ang 4.42  3.37 3.39 1.00 | PASS
+sent_0015 char_15_M    70.4- 72.4  70.5- 72.3  -100   157->138  -12.5% M>M adult ->adult  sad->neu 4.43  3.41 3.11 1.00 | PASS
+sent_0016 char_16_M    74.1- 75.2  74.1- 75.0  -260   141->139   -1.2% M>M adult ->adult  hap->hap 4.20  2.82 2.33 1.00 | early_end
+sent_0017 char_16_M    75.8- 77.1  75.8- 77.1   +80   146->133   -9.3% M>M adult ->adult  hap->neu 4.40  3.74 2.70 1.00 | PASS
+sent_0018 char_17_M    79.2- 83.5  79.2- 83.8  +260   119->140  +17.5% M>M adult ->adult  neu->ang 4.48  3.22 3.48 1.00 | late_end
+sent_0019 char_17_M    84.5- 87.6  84.5- 87.5   -80   143->125  -12.5% M>M adult ->adult  neu->ang 4.41  2.53 4.41 1.00 | PASS
+sent_0020 char_17_M    86.8- 90.1  86.7- 90.1   -80   145->132   -9.1% M>M adult ->adult  neu->neu 4.48  2.96 3.64 1.00 | PASS
+sent_0021 char_18_M    91.3- 94.8  91.3- 94.7  -100   104->100   -4.5% M>M adult ->elderly neu->ang 4.39  2.43 3.57 1.00 | age_mismatch
+sent_0022 char_19_M    95.9- 98.5  95.9- 98.5   -20   117->144  +23.5% M>M adult ->adult  ang->neu 4.39  2.03 3.69 1.00 | PASS
+sent_0023 char_20_M    98.4-100.4  98.4-100.1  -320   118->138  +17.9% M>M adult ->adult  neu->ang 4.40  3.04 3.05 1.00 | early_end
+sent_0024 char_21_M   108.5-110.9 108.7-110.8  -100   151->127  -15.7% M>M adult ->adult  sad->neu 4.43  3.18 2.84 0.86 | PASS

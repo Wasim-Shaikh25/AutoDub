@@ -1,0 +1,31 @@
+=== SIDE-BY-SIDE SOURCE vs ENGLISH METADATA REPORT (v34_clip3) ===
+Total lines: 18 | Strict All-Column PASS: 4/18 | Within +/-150ms: 6/18 | Median End Delta: -300 ms
+SER Emotion Match: 4/18 | 1s-Sweep Source Leaks: 0 | 1s-Sweep Silence Windows: 19
+
+--- ISSUE TAXONOMY ---
+  early_end             : 11 | 3.39-5.49s (sent_0002), 7.11-7.83s (sent_0003), 13.61-17.09s (sent_0006), 20.10-21.64s (sent_0007), 25.21-29.73s (sent_0009), 30.60-32.30s (sent_0010), 47.36-53.34s (sent_0012), 57.04-59.16s (sent_0013) (+3 more)
+  age_mismatch          :  6 | 3.39-5.49s (sent_0002), 7.11-7.83s (sent_0003), 9.01-10.23s (sent_0004), 34.16-34.52s (sent_0011), 57.04-59.16s (sent_0013), 64.26-66.86s (sent_0014)
+  low_back_asr          :  1 | 7.11-7.83s (sent_0003)
+  late_end              :  1 | 34.16-34.52s (sent_0011)
+  robotic_voice         :  1 | 34.16-34.52s (sent_0011)
+
+ID        Char        Ko(s)       En(s)       EnMs  F0(K->E)   dF0%  G   Age(K->E)     Emo(K->E)  UTMOS MOS  Jit%  OV  | Fails
+---------------------------------------------------------------------------------------------------------------------------------------
+sent_0001 char_01_M     1.1-  1.9   1.1-  2.0   +80     0->0     +0.0% M>U adult ->adult  neu->ang 4.17  1.50 0.00 1.00 | PASS
+sent_0002 char_02_M     3.4-  5.5   3.6-  5.2  -300    91->108  +18.3% M>M elderly->adult  hap->neu 4.37  2.00 2.45 1.00 | early_end;age_mismatch
+sent_0003 char_03_M     7.1-  7.9   7.1-  7.7  -220   113->101  -10.4% M>M elderly->adult  hap->hap 3.67  2.21 4.73 0.50 | early_end;age_mismatch;low_back_asr
+sent_0004 char_04_M     9.0- 10.8   9.0- 10.8    +0   110->121   +9.7% M>M elderly->adult  hap->neu 4.22  3.43 3.40 1.00 | age_mismatch
+sent_0005 char_05_F    10.1- 14.2  10.1- 14.1   -60   208->217   +4.4% F>F adult ->adult  hap->ang 4.46  2.84 3.93 1.00 | PASS
+sent_0006 char_06_F    13.5- 17.7  13.6- 16.9  -760   209->237  +13.5% F>F adult ->adult  hap->ang 4.42  3.26 3.76 1.00 | early_end
+sent_0007 char_07_F    19.9- 22.2  20.1- 21.4  -820     0->190   +0.0% F>F adult ->adult  neu->ang 4.33  2.58 2.81 1.00 | early_end
+sent_0008 char_08_F    23.3- 26.0  23.5- 26.0   -80   272->205  -24.9% F>F adult ->adult  hap->hap 4.29  3.34 2.92 0.75 | PASS
+sent_0009 char_09_F    25.1- 29.9  25.1- 28.6 -1360   341->210  -38.4% F>F adult ->adult  sad->ang 4.41  2.98 3.38 1.00 | early_end
+sent_0010 char_10_F    30.6- 32.6  30.6- 32.3  -300   290->240  -17.4% F>F adult ->adult  sad->ang 4.19  2.63 3.15 1.00 | early_end
+sent_0011 char_11_F    34.2- 34.5  34.2- 34.8  +300   261->309  +18.6% F>F child ->teen   neu->neu 3.16  2.33 1.43 1.00 | late_end;age_mismatch;robotic_voice
+sent_0012 char_12_F    47.2- 53.9  47.4- 53.3  -620   280->211  -24.7% F>F adult ->adult  hap->ang 4.35  3.40 3.68 1.00 | early_end
+sent_0013 char_13_F    56.9- 59.7  57.0- 59.0  -700   198->219  +10.3% F>F elderly->adult  ang->ang 4.43  3.49 2.02 1.00 | early_end;age_mismatch
+sent_0014 char_14_F    64.1- 67.4  64.3- 67.5   +60   215->190  -11.5% F>F elderly->adult  neu->ang 4.05  3.38 2.42 1.00 | age_mismatch
+sent_0015 char_15_F    67.1- 70.0  67.3- 69.4  -620   209->195   -6.7% F>F adult ->adult  ang->neu 4.19  1.78 4.29 1.00 | early_end
+sent_0016 char_16_F    71.1- 73.5  71.1- 73.5    +0   212->233   +9.7% F>F adult ->adult  hap->neu 4.09  3.58 3.03 1.00 | PASS
+sent_0017 char_17_F    72.5- 77.7  72.6- 76.8  -920   245->219  -10.9% F>F adult ->adult  hap->ang 4.42  3.73 2.95 1.00 | early_end
+sent_0018 char_18_F    88.9- 91.9  89.1- 91.3  -620   376->214  -43.2% F>F adult ->adult  ang->neu 4.36  3.40 2.17 1.00 | early_end
