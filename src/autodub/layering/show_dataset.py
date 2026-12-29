@@ -294,10 +294,13 @@ def register_new_characters(
             prev["embedding_centroid"] = _blend_centroid(prev.get("embedding_centroid") or [], ch.embedding)
             prev.setdefault("embeddings", []).append(list(ch.embedding or []))
             prev["line_ids"] = sorted(set(list(prev.get("line_ids") or []) + list(ch.line_ids)))
-            if ch.anchor_voice:
+            # A matched character keeps the voice already saved for the show.
+            if not prev.get("anchor_voice") and ch.anchor_voice:
                 prev["anchor_voice"] = ch.anchor_voice
-            if ch.anchor_path:
+            if not prev.get("anchor_path") and ch.anchor_path:
                 prev["anchor_path"] = ch.anchor_path
+            if prev.get("gender") and ch.gender and prev.get("gender") != ch.gender:
+                ch.gender = prev["gender"]
             prev["locked"] = bool(prev.get("locked") or ch.locked)
             by_id[ch.character_id] = prev
             continue
@@ -338,11 +341,12 @@ def upsert_glossary_terms(dataset: ShowDataset, terms: list[dict]) -> list[dict]
         if prev:
             # Keep the first fixed spelling. Later episodes must stay consistent.
             continue
+        target = str(term.get("target") or source)
         existing[source] = {
             "source": source,
-            "target": str(term.get("target") or source),
-            "tts_respelling": str(term.get("tts_respelling") or term.get("target") or source),
-            "kind": str(term.get("kind") or "term"),
+            "target": target,
+            "tts_respelling": str(term.get("tts_respelling") or target.replace("-", " ")),
+            "kind": str(term.get("kind") or "name"),
         }
     saved = list(existing.values())
     dataset.save_glossary(saved)

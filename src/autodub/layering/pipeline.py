@@ -6,6 +6,8 @@ import json
 import logging
 import shutil
 import time
+
+import numpy as np
 from pathlib import Path
 from typing import Callable
 
@@ -235,7 +237,12 @@ class LayeringPipeline:
                         ch.anchor_path = row.get("anchor_path") or ch.anchor_path
                         ch.locked = bool(row.get("locked") or ch.locked)
             anchors = build_anchors(work_dir / "layering" / "anchors", self.settings, characters)
-            reserved = {str(row.get("anchor_voice") or "") for row in show.load_characters() if row.get("anchor_voice")}
+            matched_ids = {c.character_id for c in characters}
+            reserved = {
+                str(row.get("anchor_voice") or "")
+                for row in show.load_characters()
+                if row.get("anchor_voice") and str(row.get("id")) not in matched_ids
+            }
             assign_character_anchors(characters, anchors, reserved_voices=reserved)
             pre_register_ids = [c.character_id for c in characters]
             registry = register_new_characters(characters, show.load_characters(), show, episode_id=video.stem)
@@ -367,6 +374,8 @@ class LayeringPipeline:
         stem = video.stem
         mixed_out = output_dir / f"{stem}.dubbed.wav"
         fg_out = output_dir / f"{stem}.dubbed_fg_vocals.wav"
+        self._pad_wav_to_duration(mixed_path, duration, self.settings.sample_rate)
+        self._pad_wav_to_duration(fg_path, duration, self.settings.sample_rate)
         shutil.copy2(mixed_path, mixed_out)
         shutil.copy2(fg_path, fg_out)
         original_srt = output_dir / f"{stem}.original.srt"
@@ -482,6 +491,16 @@ class LayeringPipeline:
         ckpt.mark_complete(6, {"outputs": outputs})
         return outputs
 
+    def _pad_wav_to_duration(self, path: Path, duration: float, sample_rate: int) -> None:
+        from autodub.audio.io import load_wav, save_wav
+
+        audio, sr = load_wav(path)
+        need = int(round(float(duration) * sr))
+        if len(audio) >= need:
+            return
+        pad = np.zeros((need - len(audio),) + audio.shape[1:], dtype=audio.dtype)
+        save_wav(path, np.concatenate([audio, pad], axis=0), sr)
+
     def _archive_episode(self, show: ShowDataset, episode_id: str, reports: list[dict]) -> None:
         glossary_terms = []
         translations = []
@@ -530,6 +549,8 @@ class LayeringPipeline:
             from autodub.layering.meaning import extract_proper_nouns
 
             for noun in extract_proper_nouns(target):
+                glossary_terms.append({"source": noun, "target": noun, "tts_respelling": noun.replace("-", " "), "kind": "name"})
+            for noun in extract_proper_nouns(str(row.get("subtitle_text") or "")):
                 glossary_terms.append({"source": noun, "target": noun, "tts_respelling": noun.replace("-", " "), "kind": "name"})
         if translations:
             show.append_jsonl("translations.jsonl", translations)

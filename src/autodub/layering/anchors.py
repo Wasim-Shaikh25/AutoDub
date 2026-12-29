@@ -66,9 +66,16 @@ def assign_character_anchors(
 ) -> list[CharacterVoice]:
     used_in_show: set[str] = set(reserved_voices or ())
     for ch in characters:
-        if ch.locked and ch.anchor_path and Path(ch.anchor_path).exists():
-            used_in_show.add(ch.anchor_voice or ch.character_id)
-            continue
+        # A matched character always keeps its saved voice, locked or not.
+        if ch.anchor_voice:
+            used_in_show.add(ch.anchor_voice)
+            if ch.anchor_path and Path(ch.anchor_path).exists():
+                continue
+            # Rebuild a missing anchor file for the saved voice when possible.
+            rebuilt = next((meta for meta in anchors.values() if str(meta.get("voice") or "") == ch.anchor_voice), None)
+            if rebuilt:
+                ch.anchor_path = str(rebuilt["path"])
+                continue
         key = pick_anchor_for_character(ch, anchors)
         # Prefer an unused voice so two characters do not share a clone prompt.
         ranked = sorted(
@@ -80,10 +87,14 @@ def assign_character_anchors(
         )
         for cand, meta in ranked:
             voice_id = str(meta.get("voice") or cand)
-            if voice_id not in used_in_show or ch.locked:
+            gender_ok = (not ch.gender) or meta.get("gender") in {"", None, ch.gender}
+            if gender_ok and voice_id not in used_in_show:
                 key = cand
                 break
         meta = anchors.get(key) or next(iter(anchors.values()))
+        if ch.gender in {"M", "F"} and meta.get("gender") in {"M", "F"} and meta.get("gender") != ch.gender:
+            same = next((m for m in anchors.values() if m.get("gender") == ch.gender), meta)
+            meta = same
         ch.anchor_path = str(meta["path"])
         ch.anchor_voice = str(meta.get("voice") or key)
         used_in_show.add(ch.anchor_voice)

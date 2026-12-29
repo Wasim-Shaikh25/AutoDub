@@ -62,21 +62,36 @@ def extract_time_units(text: str) -> set[str]:
     return {TIME_UNITS[tok] for tok in re.findall(r"[a-z]+", (text or "").lower()) if tok in TIME_UNITS}
 
 
+_COMMON_CAPITALISED = {
+    "i", "i'm", "i'd", "i've", "i'll", "the", "a", "an", "this", "that", "these", "those",
+    "it", "its", "you", "your", "he", "she", "they", "we", "his", "her", "their",
+    "and", "or", "but", "if", "when", "what", "who", "why", "how", "there", "here",
+    "have", "has", "had", "do", "does", "did", "is", "are", "was", "were", "be",
+    "not", "no", "yes", "ok", "okay", "hello", "hi", "hey", "wow",
+    "korea",  # kept separately below when capitalised mid-sentence as a place name
+}
+
+
 def extract_proper_nouns(ref_text: str) -> list[str]:
-    """Derive names from the reference text. No show-specific noun list."""
+    """Real proper nouns only: mid-sentence capitals, multi-word names, hyphenated names."""
+    text = ref_text or ""
+    if text.isupper() and len(text.split()) >= 2:
+        return []
     nouns: list[str] = []
-    for match in re.finditer(r"\b[A-Z][a-z]+(?:[- ][A-Z][a-z]+)+\b", ref_text or ""):
+    for match in re.finditer(r"\b[A-Z][a-z]+(?:[- ][A-Z][a-z]+)+\b", text):
         nouns.append(match.group(0))
-    words = (ref_text or "").split()
+    words = text.split()
     for idx, word in enumerate(words):
         clean = re.sub(r"[^A-Za-z-]", "", word)
-        if not clean or clean in {"I", "I'm", "I'd", "I've", "I'll"}:
+        if not clean or clean.isupper():
             continue
-        if idx > 0 and clean[0].isupper() and not any(clean.lower() in n.lower() for n in nouns):
+        low = clean.lower()
+        if low in _COMMON_CAPITALISED and low != "korea":
+            continue
+        if idx == 0 and low != "korea":
+            continue
+        if clean[0].isupper() and not any(clean.lower() in n.lower() for n in nouns):
             nouns.append(clean)
-    for name in extract_names(ref_text or ""):
-        if name not in nouns:
-            nouns.append(name)
     return nouns
 
 

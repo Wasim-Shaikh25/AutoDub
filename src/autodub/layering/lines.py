@@ -133,6 +133,25 @@ def extract_lines(
         enabled=bool(settings.use_subtitles),
     )
     cues = list(discovery.cues or [])
+    raw_cue_count = len(cues)
+    title_skips: list[dict] = []
+    if cues:
+        kept_cues = []
+        for cue in cues:
+            if looks_like_title_card(cue.text):
+                title_skips.append(
+                    {
+                        "id": f"title_{cue.index}",
+                        "start": cue.start,
+                        "end": cue.end,
+                        "text": cue.text,
+                        "evidence": {"reason": "on_screen_text", "title_like": True},
+                    }
+                )
+                logger.info("Skipping on-screen text cue %.2f-%.2f: %s", cue.start, cue.end, cue.text)
+                continue
+            kept_cues.append(cue)
+        cues = merge_subtitle_cues(kept_cues)
     subtitle_lang = ""
     already_target = False
     language_check: dict = {}
@@ -158,7 +177,7 @@ def extract_lines(
 
     asr_segments = list(asr_segments or [])
     lines: list[SpokenLine] = []
-    skipped: list[dict] = []
+    skipped: list[dict] = list(title_skips)
     covered: list[tuple[float, float]] = []
 
     if cues:
@@ -170,15 +189,24 @@ def extract_lines(
                 logger.info("Skipping silent cue %s (%.2f-%.2f): %s", line_id, cue.start, cue.end, evidence.reason)
                 continue
             speaker = _speaker_for_window(asr_segments, cue.start, cue.end)
+            spoken = _source_asr_for_window(asr_segments, cue.start, cue.end, source_lang)
+            title_ev = title_card_evidence(cue.text, spoken, already_target=already_target)
+            if title_ev["is_title_card"]:
+                skipped.append({"id": line_id, "start": cue.start, "end": cue.end, "text": cue.text, "evidence": title_ev})
+                logger.info("Skipping on-screen text cue %s (%.2f-%.2f): %s", line_id, cue.start, cue.end, title_ev["reason"])
+                continue
             source_text = cue.text
             target_text = cue.text if already_target else ""
-            # Prefer ASR text in the source language when the cue is already the target.
-            if already_target:
-                asr_hit = _asr_text_for_window(asr_segments, cue.start, cue.end)
-                if asr_hit:
-                    source_text = asr_hit
+            # Target subtitles: attach source-language ASR for this window only.
+            if already_target and spoken:
+                source_text = spoken
             cue_seg = slice_time(mono, sr, float(cue.start), float(cue.end))
             snap_start, snap_end = speech_bounds(cue_seg, sr, float(cue.start))
+            # Snap to speech, but never pull the end more than 0.30s before the subtitle end.
+            if snap_start < float(cue.start) - 0.05 or snap_start > float(cue.end) - 0.12:
+                snap_start = float(cue.start)
+            if snap_end < float(cue.end) - 0.30 or snap_end > float(cue.end) + 0.05:
+                snap_end = float(cue.end)
             if snap_end - snap_start < 0.18:
                 snap_start, snap_end = float(cue.start), float(cue.end)
             lines.append(
@@ -225,7 +253,7 @@ def extract_lines(
         if is_tonal_sfx(seg, sr):
             skipped.append({"id": f"uncov_skip_{start:.2f}", "start": start, "end": end, "text": "", "evidence": {"reason": "tonal_sfx_or_ringtone"}})
             continue
-        asr_hit = _asr_text_for_window(asr_segments, start, end)
+        asr_hit = _source_asr_for_window(asr_segments, start, end, source_lang)
         if asr_hit and _looks_like_hallucination(asr_hit):
             skipped.append({"id": f"uncov_halluc_{start:.2f}", "start": start, "end": end, "text": asr_hit, "evidence": {"reason": "asr_hallucination"}})
             continue
@@ -252,7 +280,7 @@ def extract_lines(
     lines = _split_overlaps(lines)
     meta = {
         "subtitle_mode": discovery.mode if getattr(discovery, "mode", None) else ("none" if not cues else "external_source"),
-        "subtitle_cue_count": len(cues),
+        "subtitle_cue_count": raw_cue_count,
         "subtitle_already_target": already_target,
         "subtitle_language": subtitle_lang,
         "subtitle_language_check": language_check if cues else {},
@@ -291,12 +319,140 @@ def _speaker_for_window(segments: list[DialogueSegment], start: float, end: floa
 
 
 def _asr_text_for_window(segments: list[DialogueSegment], start: float, end: float) -> str:
-    parts = []
+    return _source_asr_for_window(segments, start, end, "")
+
+
+def _source_asr_for_window(segments: list[DialogueSegment], start: float, end: float, source_lang: str) -> str:
+    """Attach only ASR that belongs to this window, and only in the source language."""
+    parts: list[str] = []
     for seg in segments:
+        words = list(getattr(seg, "words", None) or [])
+        if words:
+            chosen = []
+            for word in words:
+                ws = float(word.get("start", seg.start) or seg.start)
+                we = float(word.get("end", seg.end) or seg.end)
+                mid = 0.5 * (ws + we)
+                if start - 0.05 <= mid <= end + 0.05:
+                    token = str(word.get("word") or word.get("text") or "").strip()
+                    if token:
+                        chosen.append(token)
+            if chosen:
+                parts.append(" ".join(chosen))
+                continue
+        mid = 0.5 * (float(seg.start) + float(seg.end))
         ov = min(end, seg.end) - max(start, seg.start)
-        if ov > 0.08 and seg.text:
-            parts.append(seg.text)
-    return " ".join(parts).strip()
+        seg_dur = max(0.05, float(seg.end) - float(seg.start))
+        if seg.text and (start - 0.05 <= mid <= end + 0.05 or ov >= 0.6 * seg_dur):
+            parts.append(seg.text.strip())
+    text = " ".join(parts).strip()
+    if source_lang and source_lang not in {"en", "eng"} and _mostly_latin(text) and not _mostly_latin_ok_for_source(source_lang):
+        return ""
+    return text
+
+
+def _mostly_latin(text: str) -> bool:
+    letters = [c for c in text or "" if c.isalpha()]
+    if not letters:
+        return False
+    latin = sum(1 for c in letters if "A" <= c <= "Z" or "a" <= c <= "z")
+    return latin / len(letters) >= 0.8
+
+
+def _mostly_latin_ok_for_source(source_lang: str) -> bool:
+    return source_lang in {"en", "es", "fr", "de", "pt", "id", "vi"}
+
+
+def looks_like_title_card(text: str) -> bool:
+    raw = (text or "").strip()
+    letters = [c for c in raw if c.isalpha()]
+    if len(letters) < 2:
+        return False
+    upper_ratio = sum(1 for c in letters if c.isupper()) / len(letters)
+    words = [w for w in raw.replace("?", " ").replace("!", " ").split() if w]
+    if upper_ratio >= 0.85 and len(words) >= 2:
+        return True
+    if upper_ratio >= 0.85 and len(words) == 1 and raw.strip("!.? ").isupper():
+        return True
+    return False
+
+
+def title_card_evidence(cue_text: str, spoken: str, *, already_target: bool) -> dict:
+    title = looks_like_title_card(cue_text)
+    spoken_words = set((spoken or "").lower().split())
+    cue_words = set(re_words(cue_text))
+    overlap = (len(cue_words & spoken_words) / max(1, len(cue_words))) if cue_words and spoken_words else 0.0
+    # Target-language titles sitting on source-language speech will not overlap the ASR text.
+    aligned = overlap >= 0.34 if spoken and (not already_target or not _mostly_latin(spoken) or overlap >= 0.34) else False
+    if spoken and already_target and not _mostly_latin(spoken):
+        aligned = False
+    is_title = bool(title and not aligned)
+    reason = "on_screen_text" if is_title else "cue_aligned_or_dialogue"
+    return {
+        "is_title_card": is_title,
+        "title_like": title,
+        "spoken": spoken,
+        "overlap": round(overlap, 3),
+        "reason": reason,
+    }
+
+
+def re_words(text: str) -> list[str]:
+    import re
+
+    return [w.lower() for w in re.findall(r"[A-Za-zÀ-ÿ']+", text or "")]
+
+
+def merge_subtitle_cues(cues: list, *, max_gap_s: float = 0.55, max_dur_s: float = 12.0, max_words: int = 42) -> list:
+    """Merge consecutive subtitle fragments of the same sentence."""
+    if not cues:
+        return []
+    merged = []
+    current = cues[0]
+    texts = [current.text]
+    start = float(current.start)
+    end = float(current.end)
+    index = getattr(current, "index", 1)
+    for cue in cues[1:]:
+        gap = float(cue.start) - end
+        prev = texts[-1].strip()
+        nxt = (cue.text or "").strip()
+        same_sentence = _continues_sentence(prev, nxt)
+        combined_words = len(" ".join(texts + [nxt]).split())
+        combined_dur = float(cue.end) - start
+        if gap <= max_gap_s and same_sentence and combined_dur <= max_dur_s and combined_words <= max_words:
+            texts.append(nxt)
+            end = float(cue.end)
+            continue
+        merged.append(_cue_clone(current, index, start, end, " ".join(texts)))
+        current = cue
+        texts = [nxt]
+        start = float(cue.start)
+        end = float(cue.end)
+        index = getattr(cue, "index", index + 1)
+    merged.append(_cue_clone(current, index, start, end, " ".join(texts)))
+    return merged
+
+
+def _continues_sentence(prev: str, nxt: str) -> bool:
+    if not prev or not nxt:
+        return False
+    if looks_like_title_card(prev) or looks_like_title_card(nxt):
+        return False
+    if prev.endswith("...") or prev[-1] in ",;:":
+        return True
+    if prev[-1] in ".!?":
+        return False
+    # Next fragment starts lowercase, or previous has no terminal punctuation.
+    first = nxt.lstrip("\"'“”")[:1]
+    # A new sentence starts with a capital. A fragment continues in lowercase.
+    return bool(first) and first.islower()
+
+
+def _cue_clone(template, index: int, start: float, end: float, text: str):
+    from autodub.subtitles.models import SubtitleCue
+
+    return SubtitleCue(index=index, start=start, end=end, text=text)
 
 
 def _uncovered_speech(

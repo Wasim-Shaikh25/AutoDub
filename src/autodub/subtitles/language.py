@@ -179,14 +179,29 @@ def filter_cues_for_language(
     cues: list[SubtitleCue],
     language: str,
 ) -> tuple[list[SubtitleCue], int]:
-    """Drop individual cues whose text is not in the accepted track language."""
+    """Drop only cues that clearly belong to another language.
+
+    Track language is decided at file level. Short or ambiguous Latin cues stay
+    when the file was accepted, so a line such as "24 hours a day." is not lost.
+    """
+    expected = _normalize(language)
     kept: list[SubtitleCue] = []
     dropped = 0
     for cue in cues:
-        if cue_matches_language(cue.text, language):
-            kept.append(cue)
-        else:
+        detected = detect_text_language(cue.text)
+        clear_mismatch = False
+        if detected in SCRIPT_LANGS and expected not in SCRIPT_LANGS:
+            clear_mismatch = True
+        elif detected in SCRIPT_LANGS and expected in SCRIPT_LANGS and detected != expected:
+            clear_mismatch = True
+        elif detected in LATIN_LANGS and expected in LATIN_LANGS and detected != expected:
+            clear_mismatch = True
+        elif expected in SCRIPT_LANGS and detected in LATIN_LANGS:
+            clear_mismatch = True
+        if clear_mismatch:
             dropped += 1
+        else:
+            kept.append(cue)
     return kept, dropped
 
 
@@ -194,9 +209,16 @@ def _detect_latin_language(text: str) -> str:
     words = [w.lower() for w in _WORD_RE.findall(text)]
     if not words:
         return "latin"
-    scores = {lang: sum(1 for w in words if w in vocab) for lang, vocab in _STOPWORDS.items()}
+    # Ignore one- and two-letter articles such as "a", which otherwise mark English as Portuguese.
+    scores = {
+        lang: sum(1 for w in words if len(w) >= 3 and w in vocab)
+        for lang, vocab in _STOPWORDS.items()
+    }
     best, score = max(scores.items(), key=lambda item: item[1])
     if score <= 0:
+        return "latin"
+    # Require a real content vote, not one ambiguous token.
+    if score < 2 and best != "en":
         return "latin"
     # Require a clear winner so a single shared token cannot flip English to Spanish.
     ranked = sorted(scores.values(), reverse=True)

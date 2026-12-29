@@ -267,9 +267,9 @@ def _synth_one_line(
             break
         if attempt >= max_rw:
             break
-        shorter = raw_dur > (orig_en - line.start)
-        needed_ms = int(round(((orig_en - line.start) - raw_dur) * 1000.0))
-        rewritten = _rewrite_line(translator, settings, line.source_text, current, shorter=shorter, duration_s=max(0.3, orig_en - line.start), tts_duration_s=raw_dur)
+        shorter = raw_dur > ((line.end - line.start) - 0.02)
+        needed_ms = int(round(((line.end - line.start) - raw_dur) * 1000.0))
+        rewritten = _rewrite_line(translator, settings, line.source_text, current, shorter=shorter, duration_s=max(0.3, line.end - line.start), tts_duration_s=raw_dur)
         rewritten = apply_glossary(rewritten, glossary_terms)
         meaning = strict_meaning_gate(target, rewritten, source_asr=line.source_text)
         note = meaning.to_note(
@@ -282,7 +282,7 @@ def _synth_one_line(
         notes.append(note.to_dict())
         if meaning.passed and review_passes(note) and rewritten.strip() and rewritten.strip() != current.strip():
             current = rewritten.strip()
-        else:
+        elif attempt >= max_rw:
             break
 
     assert best is not None
