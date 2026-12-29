@@ -898,9 +898,10 @@ def run_synthesize(
         placed_start = float(row.get("placed_start", item.get("start") or 0.0))
         placed_end = float(row.get("placed_end", placed_start + float(item.get("duration") or 0.04)))
         placed_dur = max(0.04, placed_end - placed_start)
+        head_s = max(0.0, placed_start - float(item.get("start") or 0.0))
         item["start"] = placed_start
         item["duration"] = placed_dur
-        _trim_fitted_clip(Path(item["path"]), placed_dur)
+        _trim_fitted_clip(Path(item["path"]), placed_dur, head_s=head_s)
 
     ambient = [s.to_dict() for s in all_segments if s.is_ambient_bed]
     subtitle_meta = load_subtitle_meta(work_dir)
@@ -2378,14 +2379,17 @@ def _gate_with_pitch(result, wav_path: Path, seg) -> object:
     return result
 
 
-def _trim_fitted_clip(path: Path, duration_s: float) -> None:
+def _trim_fitted_clip(path: Path, duration_s: float, *, head_s: float = 0.0) -> None:
     if not path.exists() or duration_s <= 0.04:
         return
     try:
         from autodub.audio.io import duration_seconds, load_wav, save_wav
 
         audio, sr = load_wav(path)
-        if duration_seconds(audio, sr) <= duration_s + 0.01:
+        head = max(0, int(round(max(0.0, head_s) * sr)))
+        if head:
+            audio = audio[head:]
+        if duration_seconds(audio, sr) <= duration_s + 0.01 and head == 0:
             return
         n = max(1, int(round(duration_s * sr)))
         clipped = np.array(audio[:n], copy=True)

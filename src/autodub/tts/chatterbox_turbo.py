@@ -165,20 +165,6 @@ class ChatterboxTurboTTSBackend(TTSBackend):
         target_duration: float | None = None,
         temperature: float | None = None,
     ) -> Path:
-        if self._line_fallback is not None:
-            return self._line_fallback.synthesize(
-                text,
-                output_wav,
-                language=language,
-                speaker_ref=speaker_ref,
-                exaggeration=exaggeration,
-                cfg_weight=cfg_weight,
-                emotion=emotion,
-                emotion_intensity=emotion_intensity,
-                emotion_ref=emotion_ref,
-                target_duration=target_duration,
-                temperature=temperature,
-            )
         self._load()
         if self._fallback is not None:
             return self._fallback.synthesize(
@@ -210,19 +196,23 @@ class ChatterboxTurboTTSBackend(TTSBackend):
                 "Chatterbox-Turbo failed for this line (%s); falling back to standard ChatterboxTTS",
                 exc,
             )
-            return self._ensure_line_fallback().synthesize(
-                text,
-                output_wav,
-                language=language,
-                speaker_ref=speaker_ref,
-                exaggeration=exaggeration,
-                cfg_weight=cfg_weight,
-                emotion=emotion,
-                emotion_intensity=emotion_intensity,
-                emotion_ref=emotion_ref,
-                target_duration=target_duration,
-                temperature=temperature,
-            )
+            try:
+                return self._ensure_line_fallback().synthesize(
+                    text,
+                    output_wav,
+                    language=language,
+                    speaker_ref=speaker_ref,
+                    exaggeration=exaggeration,
+                    cfg_weight=cfg_weight,
+                    emotion=emotion,
+                    emotion_intensity=emotion_intensity,
+                    emotion_ref=emotion_ref,
+                    target_duration=target_duration,
+                    temperature=temperature,
+                )
+            finally:
+                # The fallback covers this line only. The next line tries Turbo again.
+                self._release_line_fallback()
 
     def _synthesize_turbo(
         self,

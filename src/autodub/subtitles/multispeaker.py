@@ -165,6 +165,46 @@ def assign_multispeaker_voices(
     return out
 
 
+def _row_window(row: dict) -> tuple[float, float, float, float]:
+    start = float(row.get("placed_start", row.get("start", 0.0)))
+    end = float(row.get("placed_end", row.get("end", start + 0.04)))
+    original_start = float(row.get("original_start", start))
+    original_end = float(row.get("original_end", end))
+    return start, end, original_start, original_end
+
+
+def _write_window(row: dict, start: float, end: float) -> None:
+    row["placed_start"] = round(start, 3)
+    row["placed_end"] = round(end, 3)
+    row["start"] = row["placed_start"]
+    row["duration"] = round(max(0.04, end - start), 3)
+
+
+def _split_min_keep(original_start: float, original_end: float) -> float:
+    """Keep at least 0.3 s, and half the dash window when a later line runs past it."""
+    return max(0.3, 0.5 * max(0.0, original_end - original_start))
+
+
+def _trim_ordinary_after(row: dict, boundary: float) -> None:
+    """Move an ordinary line to the tail that still sits after ``boundary``."""
+    start, end, _original_start, original_end = _row_window(row)
+    new_start = max(start, boundary)
+    new_end = end if end > new_start else original_end
+    if new_end <= new_start:
+        new_end = new_start + 0.04
+    if new_start > start + 1e-6 or new_end < end - 1e-6:
+        logger.info(
+            "Remerge trimmed ordinary line %s from %.3f-%.3f to %.3f-%.3f",
+            row.get("segment_id"),
+            start,
+            end,
+            new_start,
+            new_end,
+        )
+        row["remerge_trimmed"] = True
+    _write_window(row, new_start, new_end)
+
+
 def remerge_speaker_turns(
     rows: list[dict],
     *,
@@ -194,36 +234,86 @@ def remerge_speaker_turns(
                 # A row that already starts at or after this turn is not an earlier overlap.
                 if float(prev["placed_start"]) >= start:
                     continue
+                # A later ordinary line must not shorten a split turn that already owns this window.
+                if prev.get("split_group") and not item.get("split_group") and start >= float(prev.get("original_start", prev["placed_start"])):
+                    continue
                 trimmed = max(float(prev["placed_start"]) + 0.04, start - min_gap_s)
                 if trimmed < float(prev["placed_end"]):
                     prev["placed_end"] = round(trimmed, 3)
                     prev["duration"] = round(max(0.04, trimmed - float(prev["placed_start"])), 3)
                     prev["remerge_trimmed"] = True
-            # A row that starts after this split turn's original start is kept intact,
-            # and the split turn moves to after it instead of crushing that row.
-            later_ends = [
-                float(prev["placed_end"])
-                for prev in out
-                if float(prev["placed_start"]) >= start and float(prev["placed_end"]) > start
-            ]
-            if item.get("split_group") and later_ends:
-                start = max(start, max(later_ends) + min_gap_s)
-            elif not item.get("split_group"):
-                split_ends = [
-                    float(prev["placed_end"])
+            if item.get("split_group"):
+                later = [
+                    prev
                     for prev in out
-                    if prev.get("split_group") and float(prev["placed_end"]) > start
+                    if float(prev["placed_start"]) >= start and float(prev["placed_end"]) > start
                 ]
-                if split_ends:
-                    shift = max(split_ends) - start
-                    start = max(split_ends)
-                    end = end + shift
+                if later:
+                    candidate = max(float(prev["placed_end"]) for prev in later) + min_gap_s
+                    remaining = original_end - candidate
+                    crosses_end = any(float(prev["placed_end"]) > original_end for prev in later)
+                    min_keep = _split_min_keep(original_start, original_end) if crosses_end else 0.3
+                    if candidate < original_end and remaining + 1e-9 >= min_keep:
+                        logger.info(
+                            "Remerge moved split turn %s from %.3f to %.3f so a later line stays intact",
+                            item.get("segment_id"),
+                            start,
+                            candidate,
+                        )
+                        start = candidate
+                    else:
+                        logger.info(
+                            "Remerge kept split turn %s at %.3f-%.3f; pushing it to %.3f would leave %.3fs",
+                            item.get("segment_id"),
+                            original_start,
+                            original_end,
+                            candidate,
+                            remaining,
+                        )
+                        for prev in later:
+                            if prev.get("split_group"):
+                                continue
+                            _trim_ordinary_after(prev, original_end + min_gap_s)
+            else:
+                for prev in out:
+                    if not prev.get("split_group"):
+                        continue
+                    prev_start, prev_end, _prev_original_start, prev_original_end = _row_window(prev)
+                    if prev_end <= start or prev_start >= end:
+                        continue
+                    # Fully inside the split window: move the split turn after this line
+                    # when that still leaves the turn a usable share of its window.
+                    if start >= prev_start and end <= prev_end:
+                        candidate = end + min_gap_s
+                        remaining = prev_original_end - candidate
+                        if candidate < prev_original_end and remaining + 1e-9 >= 0.3:
+                            logger.info(
+                                "Remerge moved split turn %s to %.3f after ordinary line %s",
+                                prev.get("segment_id"),
+                                candidate,
+                                item.get("segment_id"),
+                            )
+                            _write_window(prev, candidate, prev_original_end)
+                            continue
+                    if start < prev_end:
+                        start = prev_end + min_gap_s
+                        item["remerge_trimmed"] = True
+                        logger.info(
+                            "Remerge trimmed ordinary line %s to start at %.3f after split turn %s",
+                            item.get("segment_id"),
+                            start,
+                            prev.get("segment_id"),
+                        )
         if item.get("split_group"):
-            end = min(max(start + 0.04, end), max(start + 0.04, original_end))
+            end = original_end if original_end > start else start + 0.04
             if end > original_end:
-                end = original_end if original_end > start else start + 0.04
+                end = original_end
         else:
-            end = max(start + 0.04, end)
+            # Do not slide the whole line later or lengthen it past the end it already had.
+            if start >= end:
+                end = original_end if original_end > start else start + 0.04
+            else:
+                end = max(start + 0.04, end)
         item["placed_start"] = round(start, 3)
         item["placed_end"] = round(end, 3)
         item["start"] = item["placed_start"]

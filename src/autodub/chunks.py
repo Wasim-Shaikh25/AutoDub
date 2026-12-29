@@ -329,6 +329,32 @@ def _seed_translation(prep_dir: Path, work_dir: Path, kept_ids: set[str], k: flo
     return True
 
 
+def _slice_window_end(
+    source_video: Path,
+    sliced_video: Path,
+    start: float,
+    *,
+    video_start: float,
+    format_start: float,
+) -> float | None:
+    """End of a copy-sliced chunk on the prepared timeline, or None if it cannot be read."""
+    key = keyframe_at_or_before(source_video, start + format_start)
+    if key is None and float(start) <= 0.1:
+        key = float(video_start or format_start or 0.0)
+    if key is None:
+        return None
+    k = max(0.0, key - video_start)
+    if float(start) <= 0.1 and k <= 0.1:
+        k = 0.0
+    try:
+        duration = float(probe_duration(sliced_video))
+    except Exception:  # noqa: BLE001
+        return None
+    if duration <= 0.05:
+        return None
+    return k + duration
+
+
 def make_prepare_seeder(
     prep_dir: Path,
     *,
@@ -336,6 +362,8 @@ def make_prepare_seeder(
     sliced_video: Path,
     start: float,
     end: float,
+    prev_start: float | None = None,
+    prev_sliced_video: Path | None = None,
 ):
     """Build the ``preseed`` hook that gives a chunk the prepare pass's stage 1-3 results.
 
@@ -409,15 +437,53 @@ def make_prepare_seeder(
 
         kept_ids: set[str] = set()
         rows = []
+        prev_window_end = None
+        if prev_sliced_video is not None and prev_start is not None and Path(prev_sliced_video).exists():
+            prev_window_end = _slice_window_end(
+                source_video,
+                Path(prev_sliced_video),
+                float(prev_start),
+                video_start=video_start,
+                format_start=format_start,
+            )
         for item in json.loads((stage2 / "segments.json").read_text(encoding="utf-8")):
             a, b = float(item.get("start", 0.0)), float(item.get("end", 0.0))
             mid = (a + b) / 2.0
             # One owner per line: the planned half-open cut, not the keyframe overlap.
-            if not (float(start) <= mid < float(end)):
+            owned = float(start) <= mid < float(end)
+            # A short previous slice can end before the planned cut. The next chunk
+            # takes a line the previous slice could not hold, and only that line.
+            adopted = (
+                not owned
+                and prev_window_end is not None
+                and mid < float(start)
+                and a >= float(prev_window_end) - 1e-3
+            )
+            if not owned and not adopted:
                 continue
             moved = _shift_row(item, k, chunk_duration)
             if moved is None:
+                logger.warning(
+                    "Chunk line %s (%.3f-%.3f, midpoint %.3f) is outside slice %.3f-%.3f; planned owner [%.3f, %.3f) could not place it",
+                    item.get("id"),
+                    a,
+                    b,
+                    mid,
+                    k,
+                    window_end,
+                    float(start),
+                    float(end),
+                )
                 continue
+            if adopted:
+                logger.info(
+                    "Chunk adopted line %s at %.3f-%.3f; previous slice ended at %.3f before the planned cut %.3f",
+                    item.get("id"),
+                    a,
+                    b,
+                    float(prev_window_end),
+                    float(start),
+                )
             rows.append(moved)
             kept_ids.add(str(item.get("id")))
         (out2 / "segments.json").write_text(json.dumps(rows, indent=2, ensure_ascii=False), encoding="utf-8")
@@ -526,7 +592,25 @@ def run_chunk(
     pipeline = DubPipeline(chunk_settings)
     seeder = None
     if reuse_prepared is not None:
-        seeder = make_prepare_seeder(reuse_prepared, source_video=video, sliced_video=sliced, start=start, end=end)
+        prev_sliced = None
+        prev_start = None
+        if index > 0:
+            prev_dir = output_dir / f"chunk_{index - 1:03d}"
+            prev_sliced = prev_dir / f"chunk_{index - 1:03d}{Path(video).suffix or '.mp4'}"
+            try:
+                prev_marker = json.loads((prev_dir / "slice.json").read_text(encoding="utf-8"))
+                prev_start = float(prev_marker.get("start"))
+            except (OSError, ValueError, TypeError):
+                prev_start = None
+        seeder = make_prepare_seeder(
+            reuse_prepared,
+            source_video=video,
+            sliced_video=sliced,
+            start=start,
+            end=end,
+            prev_start=prev_start,
+            prev_sliced_video=prev_sliced,
+        )
     seed_tag = "none"
     if reuse_prepared is not None:
         try:

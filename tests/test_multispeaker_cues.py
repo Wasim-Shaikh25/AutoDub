@@ -204,6 +204,66 @@ def test_remerge_does_not_crush_a_line_that_starts_after_a_split_turns_original_
     assert merged["dash"]["placed_start"] >= merged["ordinary"]["placed_end"]
 
 
+def test_remerge_keeps_a_split_turn_when_the_later_line_ends_past_its_window():
+    rows = [
+        {
+            "segment_id": "ordinary",
+            "placed_start": 3.1,
+            "placed_end": 4.6,
+            "original_start": 3.1,
+            "original_end": 4.6,
+        },
+        {
+            "segment_id": "dash",
+            "placed_start": 3.2,
+            "placed_end": 4.4,
+            "original_start": 3.0,
+            "original_end": 4.4,
+            "split_group": "ms",
+        },
+    ]
+    merged = {row["segment_id"]: row for row in remerge_speaker_turns(rows)}
+    assert merged["dash"]["placed_start"] == 3.0
+    assert merged["dash"]["placed_end"] == 4.4
+    assert merged["dash"]["placed_end"] - merged["dash"]["placed_start"] >= 0.3
+    assert merged["ordinary"]["placed_start"] >= merged["dash"]["placed_end"]
+    assert merged["ordinary"]["placed_end"] <= 4.6 + 1e-6
+    assert merged["ordinary"]["placed_start"] < merged["ordinary"]["placed_end"]
+
+
+def test_remerge_does_not_shift_a_later_ordinary_line_past_its_window():
+    rows = [
+        {
+            "segment_id": "ordinary",
+            "placed_start": 3.1,
+            "placed_end": 4.6,
+            "original_start": 3.1,
+            "original_end": 4.6,
+        },
+        {
+            "segment_id": "dash",
+            "placed_start": 3.2,
+            "placed_end": 4.4,
+            "original_start": 3.0,
+            "original_end": 4.4,
+            "split_group": "ms",
+        },
+        {
+            "segment_id": "later",
+            "placed_start": 4.0,
+            "placed_end": 4.5,
+            "original_start": 4.0,
+            "original_end": 4.5,
+        },
+    ]
+    merged = {row["segment_id"]: row for row in remerge_speaker_turns(rows)}
+    assert merged["later"]["placed_end"] <= 4.5 + 1e-6
+    assert merged["later"]["placed_start"] >= 4.0 - 1e-6
+    assert merged["later"]["placed_end"] - merged["later"]["placed_start"] <= 0.5 + 1e-6
+    assert merged["dash"]["placed_end"] <= 4.4 + 1e-6
+    assert merged["ordinary"]["placed_end"] <= 4.6 + 1e-6
+
+
 def test_remerge_leaves_ordinary_overlapping_lines_untrimmed():
     rows = [
         {

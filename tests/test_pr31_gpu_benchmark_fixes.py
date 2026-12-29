@@ -128,6 +128,87 @@ def test_chunk_seed_drops_segments_with_tiny_overlap(tmp_path: Path, monkeypatch
     assert [row["id"] for row in kept] == ["inside"]
 
 
+def test_turbo_retries_the_next_line_after_a_one_line_fallback(tmp_path: Path, monkeypatch):
+    backend = ChatterboxTurboTTSBackend(device="cpu")
+    backend._model = object()
+    calls = {"turbo": 0, "fallback": 0}
+
+    def fake_turbo(text, output_wav, **_kwargs):
+        calls["turbo"] += 1
+        if calls["turbo"] == 1:
+            raise RuntimeError("turbo failed")
+        Path(output_wav).write_bytes(b"turbo")
+        return output_wav
+
+    class _Fallback:
+        def synthesize(self, text, output_wav, **_kwargs):
+            calls["fallback"] += 1
+            Path(output_wav).write_bytes(b"fallback")
+            return output_wav
+
+        def unload(self) -> None:
+            return None
+
+    monkeypatch.setattr(backend, "_synthesize_turbo", fake_turbo)
+    monkeypatch.setattr(backend, "_ensure_line_fallback", lambda: _Fallback())
+    first = tmp_path / "a.wav"
+    second = tmp_path / "b.wav"
+    backend.synthesize("one", first, language="en")
+    assert backend._line_fallback is None
+    backend.synthesize("two", second, language="en")
+    assert calls == {"turbo": 2, "fallback": 1}
+    assert second.read_bytes() == b"turbo"
+
+
+def test_next_chunk_adopts_a_line_the_short_previous_slice_could_not_hold(tmp_path: Path, monkeypatch):
+    prep = tmp_path / "_prepare"
+    for name in ("stage1", "stage2", "stage3"):
+        (prep / name).mkdir(parents=True)
+    (prep / "stage1" / "vocals.wav").write_bytes(b"wav")
+    rows = [
+        {"id": "gap", "start": 58.2, "end": 58.5, "text": "late", "layer": "foreground"},
+        {"id": "inside", "start": 59.0, "end": 60.0, "text": "next", "layer": "foreground"},
+    ]
+    (prep / "stage2" / "segments.json").write_text(json.dumps(rows), encoding="utf-8")
+    (prep / "stage3" / "refs.json").write_text("{}", encoding="utf-8")
+    (prep / "voice_bank.json").write_text(json.dumps({"video_start": 0.0, "format_start": 0.0}), encoding="utf-8")
+    prev_slice = tmp_path / "chunk_000.mp4"
+    sliced = tmp_path / "chunk_001.mp4"
+    prev_slice.write_bytes(b"mp4")
+    sliced.write_bytes(b"mp4")
+    monkeypatch.setattr("autodub.chunks.keyframe_at_or_before", lambda _video, t, **_k: 0.0 if t < 1 else 58.0)
+    monkeypatch.setattr(
+        "autodub.chunks.probe_duration",
+        lambda path: 58.05 if Path(path).name == "chunk_000.mp4" else 62.0,
+    )
+    monkeypatch.setattr("autodub.chunks.load_wav_slice", lambda *_a, **_k: (__import__("numpy").zeros(8), 16000))
+    monkeypatch.setattr("autodub.chunks.save_wav", lambda *_a, **_k: None)
+
+    class _Ckpt:
+        def mark_complete(self, *_args, **_kwargs) -> None:
+            return None
+
+    first = make_prepare_seeder(prep, source_video=tmp_path / "src.mp4", sliced_video=prev_slice, start=0.0, end=58.8)
+    first_work = tmp_path / "chunk0"
+    assert first(first_work, _Ckpt()) is True
+    kept_first = json.loads((first_work / "stage2" / "segments.json").read_text(encoding="utf-8"))
+    assert [row["id"] for row in kept_first] == []
+
+    second = make_prepare_seeder(
+        prep,
+        source_video=tmp_path / "src.mp4",
+        sliced_video=sliced,
+        start=58.8,
+        end=120.0,
+        prev_start=0.0,
+        prev_sliced_video=prev_slice,
+    )
+    second_work = tmp_path / "chunk1"
+    assert second(second_work, _Ckpt()) is True
+    kept_second = json.loads((second_work / "stage2" / "segments.json").read_text(encoding="utf-8"))
+    assert [row["id"] for row in kept_second] == ["gap", "inside"]
+
+
 def test_turbo_unloads_line_fallback_before_the_next_turbo_load(monkeypatch):
     backend = ChatterboxTurboTTSBackend(device="cpu")
     state = {"fallback": True, "turbo": False}
