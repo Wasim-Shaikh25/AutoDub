@@ -1,0 +1,144 @@
+=== SIDE-BY-SIDE SOURCE vs TARGET METADATA REPORT (v35_ep10m_t4) ===
+Total lines: 128 | Strict All-Column PASS: 41/128 | Core PASS: 108/128 | Within +/-150ms: 82/128 | Median End Delta: +25 ms
+Emotion PASS: 81/128 | Emotion Cat Match: 63/128 | Intensity Match: 84/128 | Mean EmoCos: 0.731 | Mean dArousal: 0.120
+1s-Sweep Source Leaks: 0 | 1s-Sweep Silence Windows: 0 | Characters: 52 | Elapsed: 1545.76s (L3=1277.16s)
+
+--- ISSUE TAXONOMY ---
+  EMOTION         : 47 | 2.7s(ep_0002), 3.6s(ep_0003), 9.3s(ep_0005), 28.6s(ep_0009), 30.9s(ep_0010), 37.3s(ep_0012), 38.5s(ep_0013_s1), 43.4s(ep_0015) (+39 more)
+  TIMING          : 46 | 0.1s(ep_0001_s1), 1.4s(ep_0001_s2), 2.7s(ep_0002), 7.0s(ep_0004), 37.3s(ep_0012), 58.8s(ep_0019_s2), 60.1s(ep_0020), 70.1s(ep_0023) (+38 more)
+  BACK_ASR        : 13 | 37.3s(ep_0012), 38.5s(ep_0013_s1), 58.8s(ep_0019_s2), 70.1s(ep_0023), 108.0s(ep_0028), 167.4s(ep_0037), 235.5s(ep_0051), 378.1s(ep_0076) (+5 more)
+  AGE             : 11 | 78.0s(ep_0025_s1), 188.2s(ep_0040_s1), 189.8s(ep_0040_s2), 278.7s(ep_0061_s2), 291.2s(ep_0064), 383.7s(ep_0077_s1), 393.4s(ep_0080_s2), 447.8s(ep_0087_s1) (+3 more)
+  TRUNC           :  8 | 78.0s(ep_0025_s1), 221.0s(ep_0047_s1), 277.6s(ep_0061_s1), 374.6s(ep_0074_s2), 375.4s(ep_0075), 392.3s(ep_0080_s1), 447.8s(ep_0087_s1), 505.5s(ep_0100_s1)
+  ROBOTIC         :  6 | 58.8s(ep_0019_s2), 60.1s(ep_0020), 70.1s(ep_0023), 78.0s(ep_0025_s1), 167.4s(ep_0037), 390.1s(ep_0079)
+  GENDER          :  1 | 0.1s(ep_0001_s1)
+
+ID         Char         Ko(s)       EnMs  G   Age(K->E)     EmoTarget   SER(K->E)  Cos   dAro  UTMOS OV   | Fails
+----------------------------------------------------------------------------------------------------------------------------
+ep_0001_s1 show_char_009_M   0.1-  0.5  +760 M>F adult ->adult  surprised   hap->ang   0.69  0.14  4.34  1.00 | GENDER,TIMING
+ep_0001_s2 show_char_005_M   1.4-  1.9  +200 M>M adult ->adult  neutral     neu->neu   0.71  0.00  4.12  1.00 | TIMING
+ep_0002    show_char_010_M   2.7-  3.1  +205 M>M adult ->adult  angry       ang->neu   0.72  0.22  3.97  1.00 | TIMING,EMOTION
+ep_0003    show_char_001_M   3.6-  6.0  -150 M>M adult ->adult  neutral     neu->neu   0.69  0.18  4.45  1.00 | EMOTION
+ep_0004    show_char_011_F   7.0-  8.1  +250 F>F adult ->adult  neutral     neu->neu   0.77  0.05  4.23  1.00 | TIMING
+ep_0005    show_char_001_M   9.3- 11.9   -55 M>M adult ->adult  happy       hap->ang   0.78  0.09  4.43  1.00 | EMOTION
+ep_0006    show_char_001_M  12.5- 16.0  +135 M>M adult ->adult  happy       hap->ang   0.86  0.11  4.02  1.00 | PASS
+ep_0008    show_char_002_F  21.2- 25.3  +100 F>F adult ->adult  angry       ang->ang   0.82  0.19  4.42  1.00 | PASS
+ep_0009    show_char_007_M  28.6- 30.2   -20 M>M adult ->adult  neutral     neu->neu   0.76  0.31  3.92  1.00 | EMOTION
+ep_0010    show_char_012_F  30.9- 32.9  +150 F>F adult ->adult  happy       hap->ang   0.83  0.34  4.43  1.00 | EMOTION
+ep_0011    show_char_002_F  33.5- 36.8    +0 F>F adult ->adult  angry       ang->neu   0.89  0.18  4.36  1.00 | PASS
+ep_0012    show_char_013_F  37.3- 37.4  +320 F>F adult ->adult  neutral     neu->ang   0.55  0.03  3.71  0.50 | BACK_ASR,TIMING,EMOTION
+ep_0013_s1 show_char_014_F  38.5- 40.1    +0 F>F adult ->adult  angry       ang->ang   0.83  0.32  3.83  0.75 | BACK_ASR,EMOTION
+ep_0014    show_char_002_F  42.0- 42.5  +150 F>F adult ->adult  neutral     neu->neu   0.81  0.07  4.06  1.00 | PASS
+ep_0015    show_char_002_F  43.4- 47.3    +0 F>F adult ->adult  angry       ang->neu   0.82  0.23  4.40  1.00 | EMOTION
+ep_0016    show_char_015_M  48.6- 49.1   +30 M>M adult ->adult  happy       hap->neu   0.74  0.08  4.03  1.00 | PASS
+ep_0017    show_char_001_M  50.6- 53.0   +20 M>M adult ->adult  happy       hap->neu   0.87  0.07  4.39  1.00 | PASS
+ep_0018    show_char_001_M  53.7- 55.6   -25 M>M adult ->adult  happy       hap->ang   0.76  0.23  4.31  1.00 | EMOTION
+ep_0019_s1 show_char_001_M  56.3- 58.7  -105 M>M adult ->adult  neutral     neu->neu   0.86  0.19  4.13  0.89 | PASS
+ep_0019_s2 show_char_002_F  58.8- 59.4  +240 F>F adult ->adult  happy       hap->hap   0.72  0.01  2.27  0.50 | BACK_ASR,TIMING,ROBOTIC
+ep_0020    show_char_016_M  60.1- 60.2 +1495 M>M adult ->adult  neutral     neu->neu   0.80  0.16  2.60  1.00 | TIMING,ROBOTIC
+ep_0021    show_char_002_F  61.9- 64.6  -145 F>F adult ->adult  angry       ang->ang   0.65  0.16  4.40  0.89 | EMOTION
+ep_0022    show_char_002_F  65.9- 67.1  -135 F>F adult ->adult  angry       ang->ang   0.71  0.04  4.32  1.00 | PASS
+ep_0023    show_char_017_M  70.1- 70.5  +380 M>M adult ->adult  angry       ang->hap   0.69  0.08  3.36  0.50 | BACK_ASR,TIMING,ROBOTIC,EMOTION
+ep_0024    show_char_002_F  74.0- 75.9  +125 F>F adult ->adult  neutral     ang->neu   0.78  0.16  4.43  1.00 | PASS
+ep_0025_s1 show_char_018_M  78.0- 78.1  +500 M>M adult ->elderly neutral     neu->neu   0.80  0.08  3.25  1.00 | TRUNC,TIMING,ROBOTIC,AGE
+ep_0025_s2 show_char_002_F  78.6- 80.1    +0 F>F adult ->adult  neutral     neu->ang   0.69  0.14  4.24  1.00 | PASS
+ep_0026    show_char_019_F  95.1- 96.6   +15 F>F adult ->adult  happy       hap->neu   0.77  0.13  4.29  1.00 | PASS
+ep_0027    show_char_001_M 102.7-105.9   -40 M>M adult ->adult  neutral     neu->neu   0.77  0.27  4.45  1.00 | EMOTION
+ep_0028    show_char_001_M 108.0-109.4    +0 M>M adult ->adult  angry       ang->ang   0.73  0.09  4.26  0.75 | BACK_ASR,EMOTION
+ep_0030    show_char_001_M 113.2-115.6    +0 M>M adult ->adult  happy       hap->neu   0.64  0.01  4.38  1.00 | EMOTION
+ep_0031    show_char_006_F 118.7-121.5    +0 F>F adult ->adult  angry       ang->ang   0.85  0.17  4.33  1.00 | PASS
+ep_0032    show_char_002_F 142.4-143.7   -15 F>F adult ->adult  angry       ang->ang   0.45  0.33  4.34  1.00 | EMOTION
+ep_0033    show_char_003_M 145.7-149.2  -735 M>M adult ->adult  angry       ang->neu   0.64  0.13  4.30  1.00 | TIMING
+ep_0034    show_char_002_F 151.5-155.2    +0 F>F adult ->adult  angry       ang->neu   0.70  0.16  4.30  1.00 | PASS
+ep_0035    show_char_003_M 160.5-161.1  +310 M>M adult ->adult  neutral     neu->ang   0.73  0.00  4.07  1.00 | TIMING
+ep_0036    show_char_002_F 163.7-165.2  +130 F>F adult ->adult  sad         ang->neu   0.63  0.06  3.99  1.00 | EMOTION
+ep_0037    show_char_020_F 167.4-168.0  +290 F>F adult ->adult  sad         ang->hap   0.68  0.12  2.89  0.67 | BACK_ASR,TIMING,ROBOTIC
+ep_0038    show_char_002_F 180.2-183.3    +0 F>F adult ->adult  happy       hap->ang   0.71  0.28  4.53  1.00 | EMOTION
+ep_0039    show_char_003_M 185.4-186.1  +110 M>M adult ->adult  happy       hap->hap   0.58  0.09  4.18  1.00 | PASS
+ep_0040_s1 show_char_021_M 188.2-188.7  +140 M>M adult ->elderly neutral     neu->neu   0.70  0.02  3.83  1.00 | AGE
+ep_0040_s2 show_char_022_F 189.8-190.4  +250 F>F elderly->adult  happy       hap->neu   0.68  0.30  3.80  1.00 | TIMING,AGE,EMOTION
+ep_0041    show_char_003_M 193.1-194.1  +120 M>M adult ->adult  happy       hap->neu   0.79  0.08  4.29  1.00 | PASS
+ep_0042    show_char_023_F 196.4-196.6  +610 F>F adult ->adult  neutral     neu->neu   0.80  0.10  3.79  1.00 | TIMING
+ep_0043_s1 show_char_002_F 197.7-199.6    +0 F>F adult ->adult  angry       ang->neu   0.80  0.06  4.12  1.00 | PASS
+ep_0043_s2 show_char_024_M 199.6-200.0 +1155 M>M adult ->adult  neutral     neu->neu   0.65  0.05  4.48  1.00 | TIMING
+ep_0044_s1 show_char_002_F 202.0-203.6  +140 F>F adult ->adult  angry       ang->ang   0.79  0.07  4.34  1.00 | PASS
+ep_0044_s2 show_char_025_F 204.8-205.1  +845 F>F adult ->adult  happy       hap->neu   0.70  0.15  3.99  1.00 | TIMING
+ep_0045    show_char_002_F 216.3-217.4   +93 F>F adult ->adult  surprised   hap->ang   0.77  0.22  4.34  1.00 | EMOTION
+ep_0046    show_char_003_M 217.2-220.9   -40 M>M adult ->adult  angry       ang->ang   0.81  0.05  4.38  1.00 | PASS
+ep_0047_s1 show_char_026_F 221.0-221.7  +200 F>F adult ->adult  angry       ang->neu   0.83  0.04  3.76  1.00 | TRUNC,TIMING
+ep_0048    show_char_003_M 222.8-226.9    +0 M>M adult ->adult  angry       ang->ang   0.76  0.17  4.01  1.00 | PASS
+ep_0049    show_char_027_F 226.9-229.4    +0 F>F adult ->adult  angry       ang->neu   0.80  0.15  4.12  1.00 | PASS
+ep_0050    show_char_004_F 232.7-234.5   +70 F>F adult ->adult  angry       ang->ang   0.85  0.11  4.30  1.00 | PASS
+ep_0051    show_char_002_F 235.5-239.1    +0 F>F adult ->adult  happy       hap->ang   0.88  0.10  4.42  1.00 | BACK_ASR
+ep_0052    show_char_028_M 239.7-240.7  +105 M>M adult ->adult  neutral     neu->ang   0.69  0.21  4.29  1.00 | EMOTION
+ep_0053    show_char_029_F 244.6-245.5   +90 F>F elderly->elderly angry       ang->ang   0.70  0.11  4.46  1.00 | PASS
+ep_0054    show_char_003_M 246.0-247.7    +0 M>M adult ->adult  angry       ang->ang   0.74  0.15  4.35  1.00 | PASS
+ep_0056    show_char_030_F 254.3-257.7   -35 F>F adult ->adult  happy       hap->ang   0.80  0.13  4.28  1.00 | EMOTION
+ep_0057    show_char_003_M 259.2-259.7  +395 M>M adult ->adult  neutral     neu->neu   0.67  0.10  3.97  1.00 | TIMING
+ep_0058    show_char_008_M 261.6-262.5  +100 M>M adult ->adult  angry       ang->neu   0.69  0.04  4.17  1.00 | EMOTION
+ep_0059    show_char_004_F 263.6-268.5  +390 F>F adult ->adult  angry       ang->ang   0.89  0.30  4.32  1.00 | TIMING,EMOTION
+ep_0060    show_char_002_F 273.0-275.8  -130 F>F adult ->adult  angry       ang->neu   0.77  0.18  4.40  1.00 | PASS
+ep_0061_s1 show_char_002_F 277.6-278.7  +200 F>F adult ->adult  angry       ang->neu   0.84  0.03  4.12  1.00 | TRUNC,TIMING
+ep_0061_s2 show_char_031_F 278.7-279.8  +195 F>F adult ->elderly angry       ang->neu   0.70  0.22  4.26  1.00 | TIMING,AGE,EMOTION
+ep_0062    show_char_002_F 281.2-283.7  -168 F>F adult ->adult  happy       hap->neu   0.87  0.16  4.47  0.88 | TIMING
+ep_0063    show_char_004_F 283.6-288.5  -220 F>F adult ->adult  angry       ang->ang   0.87  0.26  4.20  1.00 | TIMING,EMOTION
+ep_0064    show_char_032_F 291.2-291.4  +430 F>F adult ->elderly happy       hap->neu   0.60  0.05  4.11  1.00 | TIMING,AGE,EMOTION
+ep_0065    show_char_033_M 304.3-304.6  +800 M>M adult ->adult  angry       ang->ang   0.73  0.08  4.19  1.00 | TIMING
+ep_0066    show_char_002_F 307.6-309.3    +0 F>F adult ->adult  angry       ang->neu   0.80  0.07  4.26  1.00 | PASS
+ep_0068    show_char_003_M 312.9-314.0  +165 M>M adult ->adult  angry       ang->ang   0.79  0.09  4.30  1.00 | TIMING
+ep_0069_s1 show_char_002_F 315.9-317.6   +90 F>F adult ->adult  angry       ang->neu   0.84  0.02  4.38  1.00 | PASS
+ep_0069_s2 show_char_004_F 317.8-320.0    +0 F>F adult ->adult  nervous     ang->ang   0.84  0.18  4.23  1.00 | PASS
+ep_0070    show_char_034_F 320.4-321.5  +180 F>F adult ->adult  angry       ang->ang   0.85  0.15  3.48  1.00 | TIMING
+ep_0071    show_char_035_F 322.6-323.1  +170 F>F adult ->adult  happy       hap->ang   0.69  0.12  4.24  1.00 | TIMING
+ep_0072    show_char_036_M 326.8-326.9  +470 M>M adult ->adult  neutral     neu->hap   0.55  0.07  3.77  1.00 | TIMING
+ep_0073    show_char_004_F 357.8-358.2  +355 F>F adult ->adult  neutral     neu->hap   0.71  0.16  3.61  1.00 | TIMING
+ep_0074_s1 show_char_037_M 372.7-374.1    +0 M>M adult ->adult  neutral     neu->hap   0.86  0.06  4.24  1.00 | PASS
+ep_0074_s2 show_char_038_F 374.6-374.9  +511 F>F adult ->adult  neutral     neu->neu   0.75  0.18  3.46  1.00 | TRUNC,TIMING
+ep_0075    show_char_006_F 375.4-377.8  +320 F>F adult ->adult  neutral     neu->ang   0.80  0.16  4.50  1.00 | TRUNC,TIMING,EMOTION
+ep_0076    show_char_006_F 378.1-383.3   +55 F>F adult ->adult  neutral     neu->ang   0.87  0.23  4.52  0.92 | BACK_ASR,EMOTION
+ep_0077_s1 show_char_005_M 383.7-384.2   -35 M>M adult ->elderly neutral     neu->neu   0.72  0.18  3.49  0.50 | BACK_ASR,AGE,EMOTION
+ep_0077_s2 show_char_007_M 384.3-386.1   -75 M>M adult ->adult  disgusted   neu->ang   0.62  0.02  3.79  1.00 | EMOTION
+ep_0078    show_char_006_F 386.1-389.9  -160 F>F adult ->adult  happy       hap->neu   0.84  0.00  4.52  1.00 | TIMING
+ep_0079    show_char_005_M 390.1-390.9  -430 M>M adult ->adult  neutral     ang->ang   0.72  0.08  3.33  1.00 | TIMING,ROBOTIC
+ep_0080_s1 show_char_039_M 392.3-392.6  +744 M>M adult ->adult  neutral     neu->neu   0.68  0.09  3.80  0.00 | BACK_ASR,TRUNC,TIMING
+ep_0080_s2 show_char_040_M 393.4-393.6   +95 M>M adult ->elderly neutral     neu->neu   0.55  0.27  3.64  1.00 | AGE,EMOTION
+ep_0081    show_char_001_M 395.3-396.0  +480 M>M adult ->adult  neutral     neu->neu   0.70  0.03  4.36  1.00 | TIMING
+ep_0082_s1 show_char_001_M 400.7-402.9    +0 M>M adult ->adult  sad         sad->ang   0.67  0.16  4.25  1.00 | PASS
+ep_0082_s2 show_char_041_M 403.2-403.6  +150 M>M adult ->adult  happy       hap->ang   0.60  0.17  3.96  1.00 | EMOTION
+ep_0083    show_char_001_M 418.6-421.5   -45 M>M adult ->adult  neutral     neu->ang   0.66  0.12  4.46  1.00 | EMOTION
+ep_0084    show_char_001_M 431.1-433.9   -70 M>M adult ->adult  angry       ang->neu   0.69  0.20  4.35  1.00 | EMOTION
+ep_0085    show_char_001_M 434.8-436.7    +0 M>M adult ->adult  angry       ang->hap   0.77  0.15  4.02  1.00 | PASS
+ep_0086    show_char_005_M 438.5-445.0  -600 M>M adult ->adult  happy       hap->ang   0.75  0.02  4.28  1.00 | TIMING,EMOTION
+ep_0087_s1 show_char_042_M 447.8-448.2  +559 M>M elderly->adult  neutral     neu->neu   0.73  0.03  4.26  1.00 | TRUNC,TIMING,AGE
+ep_0087_s2 show_char_043_M 448.8-448.9  +415 M>M adult ->adult  neutral     neu->neu   0.80  0.07  3.93  1.00 | TIMING
+ep_0088    show_char_001_M 449.6-451.2    +0 M>M adult ->adult  neutral     neu->neu   0.77  0.07  4.19  1.00 | PASS
+ep_0089    show_char_044_F 453.1-455.9    +0 F>F adult ->adult  happy       hap->neu   0.65  0.37  4.23  1.00 | EMOTION
+ep_0090    show_char_001_M 461.3-464.5    +0 M>M adult ->adult  neutral     neu->neu   0.55  0.26  4.42  0.89 | EMOTION
+ep_0091    show_char_045_M 465.6-466.1  -230 M>M adult ->elderly happy       hap->ang   0.72  0.17  3.75  1.00 | TIMING,AGE
+ep_0092    show_char_001_M 469.9-470.7  +160 M>M adult ->adult  neutral     neu->neu   0.68  0.05  4.30  1.00 | TIMING
+ep_0093    show_char_046_M 472.6-473.5  -210 M>M elderly->adult  neutral     neu->neu   0.70  0.06  4.31  1.00 | TIMING,AGE
+ep_0094    show_char_047_M 475.4-476.1  +970 M>M adult ->adult  neutral     neu->neu   0.58  0.10  4.41  1.00 | TIMING
+ep_0095    show_char_001_M 478.3-479.2  +360 M>M adult ->adult  neutral     neu->neu   0.78  0.11  4.20  1.00 | TIMING
+ep_0096    show_char_001_M 480.4-481.4   +35 M>M adult ->adult  neutral     neu->ang   0.62  0.03  4.39  1.00 | EMOTION
+ep_0097    show_char_001_M 485.0-486.7   -85 M>M adult ->adult  happy       hap->ang   0.70  0.22  4.28  1.00 | EMOTION
+ep_0098    show_char_001_M 490.8-492.7    +0 M>M adult ->adult  angry       ang->ang   0.71  0.06  4.28  1.00 | PASS
+ep_0099    show_char_001_M 498.4-499.8    +0 M>M adult ->elderly neutral     neu->neu   0.69  0.08  4.18  1.00 | AGE
+ep_0100_s1 show_char_048_M 505.5-505.9  +417 M>M adult ->adult  neutral     neu->neu   0.64  0.11  4.46  0.50 | BACK_ASR,TRUNC,TIMING
+ep_0100_s2 show_char_049_M 507.0-507.1  +115 M>M adult ->adult  angry       ang->ang   0.73  0.03  4.28  1.00 | EMOTION
+ep_0101    show_char_001_M 508.4-510.5    +0 M>M adult ->adult  neutral     neu->ang   0.81  0.01  4.39  0.71 | BACK_ASR
+ep_0102    show_char_001_M 514.0-515.4    +0 M>M adult ->adult  neutral     neu->neu   0.79  0.08  4.29  1.00 | PASS
+ep_0103    show_char_050_M 517.1-517.3  +595 M>M adult ->adult  happy       hap->hap   0.60  0.02  3.98  1.00 | TIMING
+ep_0104    show_char_001_M 518.2-520.6  +105 M>M adult ->adult  neutral     neu->neu   0.81  0.01  4.46  0.90 | PASS
+ep_0105    show_char_007_M 523.7-526.9    +0 M>M adult ->adult  angry       ang->ang   0.77  0.16  3.99  1.00 | PASS
+ep_0106    show_char_001_M 529.5-530.3   -75 M>M adult ->adult  angry       ang->neu   0.73  0.03  4.25  1.00 | PASS
+ep_0107    show_char_001_M 533.7-536.1   -30 M>M adult ->adult  neutral     neu->neu   0.65  0.00  4.42  1.00 | EMOTION
+ep_0108    show_char_001_M 536.9-540.6  -105 M>M adult ->adult  happy       hap->ang   0.74  0.04  4.41  1.00 | PASS
+ep_0109    show_char_001_M 542.2-544.1    +0 M>M adult ->adult  happy       hap->neu   0.73  0.14  4.41  1.00 | PASS
+ep_0110    show_char_001_M 545.5-548.0   +70 M>M adult ->adult  neutral     neu->neu   0.69  0.00  4.45  0.70 | BACK_ASR,EMOTION
+ep_0111    show_char_001_M 552.4-554.8   +65 M>M adult ->adult  neutral     neu->neu   0.83  0.04  4.40  1.00 | PASS
+ep_0112    show_char_001_M 556.6-557.7   +50 M>M adult ->adult  sad         neu->hap   0.44  0.11  4.19  1.00 | EMOTION
+ep_0113    show_char_008_M 559.3-561.1  -145 M>M adult ->adult  happy       hap->ang   0.67  0.24  4.36  1.00 | EMOTION
+ep_0114    show_char_001_M 563.8-567.8   +10 M>M adult ->adult  neutral     neu->neu   0.75  0.04  4.44  0.93 | PASS
+ep_0115    show_char_001_M 569.9-571.0    +0 M>M adult ->adult  neutral     neu->ang   0.64  0.01  4.07  1.00 | EMOTION
+ep_0116    show_char_051_M 573.2-573.9   -15 M>M adult ->adult  neutral     neu->ang   0.60  0.17  3.92  1.00 | EMOTION
+ep_0117    show_char_001_M 575.7-578.6    +0 M>M adult ->adult  angry       ang->ang   0.75  0.03  4.20  1.00 | PASS
+ep_0118    show_char_052_M 588.9-589.4   -20 M>M adult ->adult  angry       ang->neu   0.65  0.02  3.74  1.00 | EMOTION

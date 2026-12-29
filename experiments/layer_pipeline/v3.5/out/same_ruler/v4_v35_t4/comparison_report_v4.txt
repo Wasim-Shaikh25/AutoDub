@@ -1,0 +1,104 @@
+=== LAYERED DUB v4 COMPARISON REPORT (Independent faster-whisper small Back-ASR) ===
+Sentences: 24 | Strict PASS/FAIL: 14/10 | Core Quality PASS/FAIL: 17/7
+Back-ASR PASS: 23/24 | Median end drift: -15.0 ms | Median FgDB: -18.0 dBFS | No time-stretch: True
+Loops: 0 | Hard-cuts: 2 | Dropouts: 0 | Korean leaks: 0
+Fail breakdown: {'start_drift': 5, 'runaway_hard_cut': 2, 'end_drift': 5, 'dur_ratio': 2, 'asr_fail': 1}
+Background (all-dubbed mask, 41.18s): RMS diff -0.53 dB | Env corr: 0.919 | Sample corr: 0.950
+Background (v3-primary mask, 41.18s): RMS diff -0.53 dB | Env corr: 0.919 | Sample corr: 0.950
+
+Female F0 Summary:
+  sent_0003 (9.00-16.50s): orig=272.3Hz -> dub=288.1Hz (+5.8%, shift=+0.00st)
+  sent_0006 (24.50-25.75s): orig=253.3Hz -> dub=261.6Hz (+3.3%, shift=+0.00st)
+  sent_0008 (28.75-34.25s): orig=182.8Hz -> dub=228.6Hz (+25.1%, shift=+0.00st)
+  sent_0014 (67.25-70.50s): orig=204.0Hz -> dub=217.8Hz (+6.8%, shift=+0.00st)
+
+ID         Time          OV    Att Raw->Pl     StMs   EnMs    FgDB   G(O->D) F0(O->D)    Status   | Fails
+------------------------------------------------------------------------------------------------------------------------
+sent_0001   1.90- 4.20  1.00   3  2.30->2.30s  -350    +200  -19.4  M->M    126->135    FAIL     | start_drift
+   REF : I did that repeatedly.
+   TTS*: I carried out that action repeatedly.
+   HEARD: I carried out that action repeatedly.
+sent_0002   4.95- 7.96  1.00   4  3.01->3.01s   -50     -40  -19.3  M->M    126->139    PASS     | -
+   REF : You could buy them anywhere, 24 hours a day.
+   TTS*: You can buy them around the clock, 24 hours a day.
+   HEARD: You can buy them around the clock 24 hours a day.
+sent_0003   8.97-16.48  1.00   2  7.51->7.51s   -30     -20  -19.9  F->F    272->288    PASS     | -
+   REF : Korea is no longer a drug-free country with even ordinary people now able to easily obtain drugs online.
+   HEARD: Korea is no longer a drug-free country with even ordinary people now able to easily obtain drugs online.
+sent_0004  16.50-18.48  1.00   1  1.98->1.98s    +0     -20  -18.0  M->M    115->139    PASS     | -
+   REF : I think it only took 30 minutes.
+   HEARD: I think it only took 30 minutes.
+sent_0005  18.56-21.36  1.00   2  2.80->2.80s   +60    +110  -17.2  M->M    136->134    PASS     | -
+   REF : It was like a menu at a restaurant.
+   TTS*: It was as if I was looking at a restaurant menu.
+   HEARD: It was as if I was looking at a restaurant menu.
+sent_0006  24.37-25.77  1.00   5  1.61->1.40s  -130     +20  -18.0  F->F    253->262    FAIL     | runaway_hard_cut
+   REF : Hello?
+   TTS*: Hello, is anyone there?
+   HEARD: Hello, is anyone there?
+sent_0007  25.81-28.67  0.89   2  2.86->2.86s   +60    +170  -19.3  M->M    154->140    PASS     | -
+   REF : I can't talk for long.
+   TTS*: I really can't manage to chat for very long.
+   HEARD: I really can manage to chat for very long.
+sent_0008  28.60-33.50  1.00   2  4.90->4.90s  -150    -750  -17.6  F->F    183->229    CORE_OK  | end_drift
+   REF : This is actually the reason I considered doing this interview.
+   TTS*: This is indeed the reason I gave some consideration to participating in this interview.
+   HEARD: This is indeed the reason I gave some consideration to participating in this interview.
+sent_0009  34.90-37.79  1.00   6  2.89->2.89s  +150   -1460  -17.6  M->M    156->138    CORE_OK  | end_drift,dur_ratio
+   REF : I figured I'd have to do it at some point anyway.
+   TTS*: I reckon I'd inevitably get around to it sometime.
+   HEARD: I reckon I'd inevitably get around to it sometime.
+sent_0010  40.07-45.96  1.00   6  5.89->5.89s   +70    -290  -17.4  M->M    148->138    PASS     | -
+   REF : If an ordinary person like me working an office job suddenly became a drug dealer...
+   TTS*: If somebody like me, currently employed in an office setting, were to suddenly take up the life of a drug dealer...
+   HEARD: If somebody like me, currently employed in an office setting, were to suddenly take up the life of a drug dealer.
+sent_0011  49.66-54.32  0.87   2  4.66->4.66s  +410    -430  -17.4  M->M    98->138     FAIL     | start_drift,end_drift
+   REF : The system Park Wang-yeol created has grown into a giant corporation and become entrenched.
+   TTS*: Park Wang-yeol's system grew into a significant corporation and became entrenched.
+   HEARD: Park Wong-Yul's system grew into a significant corporation and became entrenched.
+sent_0012  55.39-57.67  0.50   5  2.28->2.28s  -110     -80  -17.3  M->M    135->130    FAIL     | asr_fail
+   REF : Park Wang-Yeol's drugs spread all over Korea.
+   TTS*: Park Wang-Yeol's drugs filled Korea.
+   HEARD: Park Wong Yeol's drug ex-filled Korea.
+sent_0013  60.05-66.99  1.00   7  6.94->6.94s   +50     -10  -18.2  M->M    143->140    PASS     | -
+   REF : Housewives, students, teachers, office workers... Even completely ordinary teenagers.
+   TTS*: Housewives, students, teachers, office workers... Including the very most unremarkably ordinary teenagers.
+   HEARD: housewives, students, teachers, office workers, including the very most unremarkably ordinary teenagers.
+sent_0014  67.20-70.53  1.00   3  3.33->3.33s   -50     +25  -17.8  F->F    204->218    PASS     | -
+   REF : Drugs completely destroyed an ordinary family.
+   TTS*: Drugs completely and utterly destroyed an average family.
+   HEARD: drugs completely and utterly destroyed an average family.
+sent_0015  70.50-72.27  1.00   3  1.76->1.76s    +0     +15  -14.6  M->M    160->124    PASS     | -
+   REF : I regret taking meth the most.
+   HEARD: I regret taking meth the most.
+sent_0016  74.08-75.77  1.00   3  1.79->1.69s  +330     +20  -17.7  M->M    146->144    FAIL     | runaway_hard_cut,start_drift
+   REF : I wanted it more than my family.
+   TTS*: I preferred it over family.
+   HEARD: I preferred it over family.
+sent_0017  75.81-77.05  1.00   2  1.24->1.24s   +60    -450  -18.6  M->M    146->115    CORE_OK  | end_drift
+   REF : I wanted it more than my parents.
+   TTS*: I wanted it more.
+   HEARD: I wanted it more.
+sent_0018  79.21-83.56  1.00   1  4.34->4.34s  +210    -195  -17.8  M->M    118->138    PASS     | -
+   REF : Drug cases in Korea are divided into before and after the Burning Sun Scandal.
+   HEARD: Drug cases in Korea are divided into before and after the burning sun scandal.
+sent_0019  84.52-87.03  1.00   3  2.52->2.52s  +270    +285  -17.5  M->M    150->139    FAIL     | start_drift
+   REF : No price was paid for what happened at Burning Sun.
+   HEARD: No price was paid for what happened at Burning Sun.
+sent_0020  86.83-90.02  1.00   2  3.19->3.19s  -170     +20  -19.1  M->M    143->134    PASS     | -
+   REF : Ultimately, not a single person was held accountable.
+   HEARD: Ultimately, not a single person was held accountable.
+sent_0021  91.30-94.84  1.00   1  3.54->3.54s   +50     +90  -18.0  M->M    107->125    PASS     | -
+   REF : I was shocked to see that high schoolers were so deep into drugs.
+   HEARD: I was shocked to see that high schoolers were so deep into drugs.
+sent_0022  95.87-97.91  1.00   6  2.04->2.04s  -130     -90  -18.6  M->M    148->135    PASS     | -
+   REF : It blew up in an instant.
+   TTS*: It burst into fragments instantly.
+   HEARD: It burst into fragments instantly.
+sent_0023  98.35-100.30  1.00   3  1.95->1.95s  -150    -205  -19.2  M->M    118->126    PASS     | -
+   REF : It took less than a week,
+   TTS*: It took less than a week, really.
+   HEARD: It took less than a week really.
+sent_0024  108.65-110.88  0.77   2  2.23->2.23s  -350    +380  -19.5  M->M    138->119    FAIL     | start_drift,end_drift,dur_ratio
+   REF : I sold more than Park Wang-yeol.
+   HEARD: I sold more than Park Wong Yeoh.

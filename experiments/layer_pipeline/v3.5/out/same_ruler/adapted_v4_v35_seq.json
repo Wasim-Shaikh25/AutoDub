@@ -1,0 +1,974 @@
+{
+  "version": "v3.5",
+  "prefix": "v35_2m09s_seq",
+  "source_language": "ko",
+  "target_language": "en",
+  "tts_model": "ChatterboxTTS",
+  "hybrid_tts": false,
+  "threads": 1,
+  "sections_count": 3,
+  "sections": [
+    {
+      "section_id": 0,
+      "start_s": 1.9,
+      "end_s": 54.32,
+      "cut_gap_s": 1.07,
+      "prev_context": [],
+      "next_context": [
+        "Park Wang-Yeol's drugs spread all over Korea."
+      ],
+      "line_count": 11
+    },
+    {
+      "section_id": 1,
+      "start_s": 55.39,
+      "end_s": 100.39,
+      "cut_gap_s": 8.26,
+      "prev_context": [
+        "If an ordinary person like me working an office job suddenly became a drug dealer...",
+        "The system Park Wang-yeol created has grown into a giant corporation and become entrenched."
+      ],
+      "next_context": [
+        "I sold more than Park Wang-yeol."
+      ],
+      "line_count": 12
+    },
+    {
+      "section_id": 2,
+      "start_s": 108.65,
+      "end_s": 110.85,
+      "cut_gap_s": 0.0,
+      "prev_context": [
+        "It blew up in an instant.",
+        "It took less than a week,"
+      ],
+      "next_context": [],
+      "line_count": 1
+    }
+  ],
+  "speaker_embedder": "wavlm",
+  "asr_model": "small-cuda",
+  "name_pronunciation_map": {},
+  "indextts2_probe": null,
+  "nonverbal_bursts_preserved": [],
+  "dataset_summary": {
+    "registered_characters": 5,
+    "glossary_terms": 0,
+    "drift": []
+  },
+  "dataset_drift_warnings": [],
+  "ledger_file": "ledger_v35_2m09s_seq.json",
+  "conflicts_file": "conflicts_v35_2m09s_seq.json",
+  "ledger_conflict_count": 0,
+  "no_time_stretch_verified": true,
+  "no_pitch_shift_verified": true,
+  "device": "cuda",
+  "sample_rate": 44100,
+  "duration_s": 128.848,
+  "dialogue_count": 24,
+  "all_gates_pass": 17,
+  "pre_stack_verified_count": 11,
+  "emo_pass_count": 16,
+  "mean_emo_emb_cos": 0.793,
+  "within_150ms_count": 17,
+  "meaning_gate_pass_count": 24,
+  "rewritten_count": 15,
+  "total_tts_calls": 83,
+  "avg_tts_calls_per_line": 3.46,
+  "skipped_cues": [],
+  "skipped_count": 0,
+  "character_count": 5,
+  "voice_bank": {
+    "show_char_001_M": {
+      "character_id": "show_char_001_M",
+      "gender": "M",
+      "age_band": "adult",
+      "median_orig_f0_hz": 137.3,
+      "locked_anchor": "male_steffan",
+      "anchor_voice": "en-US-SteffanNeural",
+      "anchor_f0_hz": 131.5,
+      "matched_from_dataset": false,
+      "line_count": 14,
+      "lines": [
+        "sent_0001",
+        "sent_0013",
+        "sent_0011",
+        "sent_0016",
+        "sent_0017",
+        "sent_0007",
+        "sent_0009",
+        "sent_0012",
+        "sent_0021",
+        "sent_0004",
+        "sent_0005",
+        "sent_0023",
+        "sent_0024",
+        "sent_0022"
+      ]
+    },
+    "show_char_002_M": {
+      "character_id": "show_char_002_M",
+      "gender": "M",
+      "age_band": "adult",
+      "median_orig_f0_hz": 145.9,
+      "locked_anchor": "male_ryan",
+      "anchor_voice": "en-GB-RyanNeural",
+      "anchor_f0_hz": 133.8,
+      "matched_from_dataset": false,
+      "line_count": 6,
+      "lines": [
+        "sent_0002",
+        "sent_0018",
+        "sent_0019",
+        "sent_0020",
+        "sent_0010",
+        "sent_0015"
+      ]
+    },
+    "show_char_003_F": {
+      "character_id": "show_char_003_F",
+      "gender": "F",
+      "age_band": "adult",
+      "median_orig_f0_hz": 193.4,
+      "locked_anchor": "female_ava",
+      "anchor_voice": "en-US-AvaNeural",
+      "anchor_f0_hz": 210.0,
+      "matched_from_dataset": false,
+      "line_count": 2,
+      "lines": [
+        "sent_0008",
+        "sent_0014"
+      ]
+    },
+    "show_char_004_F": {
+      "character_id": "show_char_004_F",
+      "gender": "F",
+      "age_band": "adult",
+      "median_orig_f0_hz": 272.3,
+      "locked_anchor": "female_sonia",
+      "anchor_voice": "en-GB-SoniaNeural",
+      "anchor_f0_hz": 229.6,
+      "matched_from_dataset": false,
+      "line_count": 1,
+      "lines": [
+        "sent_0003"
+      ]
+    },
+    "show_char_005_F": {
+      "character_id": "show_char_005_F",
+      "gender": "F",
+      "age_band": "adult",
+      "median_orig_f0_hz": 253.3,
+      "locked_anchor": "female_libby",
+      "anchor_voice": "en-GB-LibbyNeural",
+      "anchor_f0_hz": 229.0,
+      "matched_from_dataset": false,
+      "line_count": 1,
+      "lines": [
+        "sent_0006"
+      ]
+    }
+  },
+  "elapsed_s": 750.98,
+  "l3_elapsed_s": 418.76,
+  "speed_profile": {
+    "total_wall_s": 750.98,
+    "gpu_util_summary": {
+      "samples": 686,
+      "mean_pct": 36.6,
+      "p50_pct": 33.5,
+      "p90_pct": 96.0,
+      "max_pct": 97.0,
+      "peak_vram_mb": 22066.0
+    },
+    "stages": {
+      "l3_tts_synth": {
+        "wall_s": 203.26,
+        "pct": 27.1,
+        "calls": 83,
+        "avg_ms": 2448.9
+      },
+      "anchor_load_and_analysis": {
+        "wall_s": 130.08,
+        "pct": 17.3,
+        "calls": 1,
+        "avg_ms": 130077.3
+      },
+      "l3_llm_judge_batch": {
+        "wall_s": 105.21,
+        "pct": 14.0,
+        "calls": 36,
+        "avg_ms": 2922.5
+      },
+      "l3_llm_rewrite": {
+        "wall_s": 54.98,
+        "pct": 7.3,
+        "calls": 36,
+        "avg_ms": 1527.3
+      },
+      "load_llm": {
+        "wall_s": 43.32,
+        "pct": 5.8,
+        "calls": 1,
+        "avg_ms": 43321.7
+      },
+      "load_tts": {
+        "wall_s": 43.25,
+        "pct": 5.8,
+        "calls": 1,
+        "avg_ms": 43248.2
+      },
+      "l3_utmos_and_emo": {
+        "wall_s": 31.24,
+        "pct": 4.2,
+        "calls": 72,
+        "avg_ms": 433.9
+      },
+      "load_aux_models": {
+        "wall_s": 29.4,
+        "pct": 3.9,
+        "calls": 1,
+        "avg_ms": 29398.1
+      },
+      "demucs_separation": {
+        "wall_s": 18.09,
+        "pct": 2.4,
+        "calls": 1,
+        "avg_ms": 18091.5
+      },
+      "bg_speech_and_nonverbals": {
+        "wall_s": 17.13,
+        "pct": 2.3,
+        "calls": 1,
+        "avg_ms": 17130.8
+      },
+      "scene_emotion_batch": {
+        "wall_s": 16.96,
+        "pct": 2.3,
+        "calls": 1,
+        "avg_ms": 16956.8
+      },
+      "voice_analysis_source": {
+        "wall_s": 16.0,
+        "pct": 2.1,
+        "calls": 1,
+        "avg_ms": 16003.7
+      },
+      "l3_post_analysis": {
+        "wall_s": 10.29,
+        "pct": 1.4,
+        "calls": 24,
+        "avg_ms": 428.9
+      },
+      "name_pronunciation_map": {
+        "wall_s": 9.15,
+        "pct": 1.2,
+        "calls": 1,
+        "avg_ms": 9153.2
+      },
+      "l3_back_asr": {
+        "wall_s": 9.01,
+        "pct": 1.2,
+        "calls": 83,
+        "avg_ms": 108.5
+      },
+      "load_whisper": {
+        "wall_s": 4.02,
+        "pct": 0.5,
+        "calls": 1,
+        "avg_ms": 4017.6
+      },
+      "load_embedder": {
+        "wall_s": 3.22,
+        "pct": 0.4,
+        "calls": 1,
+        "avg_ms": 3218.7
+      },
+      "l3_voice_feat": {
+        "wall_s": 2.35,
+        "pct": 0.3,
+        "calls": 83,
+        "avg_ms": 28.3
+      },
+      "l3_audio_dsp": {
+        "wall_s": 2.19,
+        "pct": 0.3,
+        "calls": 83,
+        "avg_ms": 26.4
+      },
+      "mixing_and_export": {
+        "wall_s": 0.45,
+        "pct": 0.1,
+        "calls": 1,
+        "avg_ms": 448.2
+      },
+      "speaker_clustering": {
+        "wall_s": 0.08,
+        "pct": 0.0,
+        "calls": 1,
+        "avg_ms": 76.2
+      }
+    },
+    "per_stage_gpu": {
+      "demucs_separation": {
+        "mean_gpu_pct": 11.5,
+        "samples": 17
+      },
+      "init": {
+        "mean_gpu_pct": 31.0,
+        "samples": 2
+      },
+      "load_whisper": {
+        "mean_gpu_pct": 0.0,
+        "samples": 4
+      },
+      "load_llm": {
+        "mean_gpu_pct": 0.8,
+        "samples": 27
+      },
+      "load_embedder": {
+        "mean_gpu_pct": 0.0,
+        "samples": 3
+      },
+      "load_aux_models": {
+        "mean_gpu_pct": 0.4,
+        "samples": 28
+      },
+      "bg_speech_and_nonverbals": {
+        "mean_gpu_pct": 2.6,
+        "samples": 16
+      },
+      "anchor_load_and_analysis": {
+        "mean_gpu_pct": 0.0,
+        "samples": 111
+      },
+      "voice_analysis_source": {
+        "mean_gpu_pct": 10.9,
+        "samples": 14
+      },
+      "scene_emotion_batch": {
+        "mean_gpu_pct": 94.9,
+        "samples": 16
+      },
+      "load_tts": {
+        "mean_gpu_pct": 0.6,
+        "samples": 41
+      },
+      "name_pronunciation_map": {
+        "mean_gpu_pct": 31.4,
+        "samples": 8
+      },
+      "l3_tts_synth": {
+        "mean_gpu_pct": 41.0,
+        "samples": 190
+      },
+      "l3_llm_rewrite": {
+        "mean_gpu_pct": 86.3,
+        "samples": 52
+      },
+      "l3_llm_judge_batch": {
+        "mean_gpu_pct": 92.9,
+        "samples": 98
+      },
+      "l3_back_asr": {
+        "mean_gpu_pct": 51.2,
+        "samples": 16
+      },
+      "l3_utmos_and_emo": {
+        "mean_gpu_pct": 11.9,
+        "samples": 28
+      },
+      "l3_post_analysis": {
+        "mean_gpu_pct": 16.1,
+        "samples": 12
+      },
+      "l3_audio_dsp": {
+        "mean_gpu_pct": 38.0,
+        "samples": 2
+      },
+      "mixing_and_export": {
+        "mean_gpu_pct": 22.0,
+        "samples": 1
+      }
+    }
+  },
+  "segments": [
+    {
+      "dialogue_id": "sent_0001",
+      "source_ids": [
+        "sent_0001"
+      ],
+      "cue_start": 2.25,
+      "cue_end": 4.0,
+      "snap_start": 1.9,
+      "snap_end": 4.2,
+      "placed_start": 1.9,
+      "placed_end": 4.055,
+      "placed_dur": 2.155,
+      "raw_dur": 2.155,
+      "truncated_s": 0.0,
+      "stretch_factor": 1.0,
+      "pitch_shift_semitones": 0.0,
+      "ref_text": "I did that repeatedly.",
+      "tts_text": "I performed that task repeatedly.",
+      "orig_f0_hz": 126.3,
+      "orig_gender": "M",
+      "anchor_used": "male_steffan",
+      "attempts": 3,
+      "rewritten": true
+    },
+    {
+      "dialogue_id": "sent_0002",
+      "source_ids": [
+        "sent_0002"
+      ],
+      "cue_start": 5.0,
+      "cue_end": 8.0,
+      "snap_start": 4.95,
+      "snap_end": 8.09,
+      "placed_start": 4.95,
+      "placed_end": 8.09,
+      "placed_dur": 3.14,
+      "raw_dur": 3.14,
+      "truncated_s": 0.0,
+      "stretch_factor": 1.0,
+      "pitch_shift_semitones": 0.0,
+      "ref_text": "You could buy them anywhere, 24 hours a day.",
+      "tts_text": "You can purchase them around the clock, 24 hours a day.",
+      "orig_f0_hz": 126.3,
+      "orig_gender": "M",
+      "anchor_used": "male_ryan",
+      "attempts": 3,
+      "rewritten": true
+    },
+    {
+      "dialogue_id": "sent_0003",
+      "source_ids": [
+        "sent_0003"
+      ],
+      "cue_start": 9.0,
+      "cue_end": 16.5,
+      "snap_start": 8.97,
+      "snap_end": 16.5,
+      "placed_start": 8.97,
+      "placed_end": 16.48,
+      "placed_dur": 7.51,
+      "raw_dur": 7.51,
+      "truncated_s": 0.0,
+      "stretch_factor": 1.0,
+      "pitch_shift_semitones": 0.0,
+      "ref_text": "Korea is no longer a drug-free country with even ordinary people now able to easily obtain drugs online.",
+      "tts_text": "Korea is no longer a drug-free country with even ordinary people now able to easily obtain drugs online.",
+      "orig_f0_hz": 272.3,
+      "orig_gender": "F",
+      "anchor_used": "female_sonia",
+      "attempts": 2,
+      "rewritten": false
+    },
+    {
+      "dialogue_id": "sent_0004",
+      "source_ids": [
+        "sent_0004"
+      ],
+      "cue_start": 16.5,
+      "cue_end": 18.5,
+      "snap_start": 16.5,
+      "snap_end": 18.48,
+      "placed_start": 16.5,
+      "placed_end": 18.48,
+      "placed_dur": 1.98,
+      "raw_dur": 1.98,
+      "truncated_s": 0.0,
+      "stretch_factor": 1.0,
+      "pitch_shift_semitones": 0.0,
+      "ref_text": "I think it only took 30 minutes.",
+      "tts_text": "I think it only took 30 minutes.",
+      "orig_f0_hz": 115.1,
+      "orig_gender": "M",
+      "anchor_used": "male_steffan",
+      "attempts": 1,
+      "rewritten": false
+    },
+    {
+      "dialogue_id": "sent_0005",
+      "source_ids": [
+        "sent_0005"
+      ],
+      "cue_start": 18.5,
+      "cue_end": 21.25,
+      "snap_start": 18.56,
+      "snap_end": 21.36,
+      "placed_start": 18.56,
+      "placed_end": 20.94,
+      "placed_dur": 2.38,
+      "raw_dur": 2.38,
+      "truncated_s": 0.0,
+      "stretch_factor": 1.0,
+      "pitch_shift_semitones": 0.0,
+      "ref_text": "It was like a menu at a restaurant.",
+      "tts_text": "It was like a menu at a restaurant.",
+      "orig_f0_hz": 136.1,
+      "orig_gender": "M",
+      "anchor_used": "male_steffan",
+      "attempts": 2,
+      "rewritten": false
+    },
+    {
+      "dialogue_id": "sent_0006",
+      "source_ids": [
+        "sent_0006"
+      ],
+      "cue_start": 24.5,
+      "cue_end": 25.75,
+      "snap_start": 24.37,
+      "snap_end": 25.19,
+      "placed_start": 24.37,
+      "placed_end": 25.77,
+      "placed_dur": 1.4,
+      "raw_dur": 1.615,
+      "truncated_s": 0.215,
+      "stretch_factor": 1.0,
+      "pitch_shift_semitones": 0.0,
+      "ref_text": "Hello?",
+      "tts_text": "Hello, is anyone there?",
+      "orig_f0_hz": 253.3,
+      "orig_gender": "F",
+      "anchor_used": "female_libby",
+      "attempts": 5,
+      "rewritten": true
+    },
+    {
+      "dialogue_id": "sent_0007",
+      "source_ids": [
+        "sent_0007"
+      ],
+      "cue_start": 25.75,
+      "cue_end": 28.5,
+      "snap_start": 25.81,
+      "snap_end": 28.75,
+      "placed_start": 25.81,
+      "placed_end": 28.75,
+      "placed_dur": 2.94,
+      "raw_dur": 2.94,
+      "truncated_s": 0.0,
+      "stretch_factor": 1.0,
+      "pitch_shift_semitones": 0.0,
+      "ref_text": "I can't talk for long.",
+      "tts_text": "Given our limited time, I can't chat for too long.",
+      "orig_f0_hz": 154.2,
+      "orig_gender": "M",
+      "anchor_used": "male_steffan",
+      "attempts": 6,
+      "rewritten": true
+    },
+    {
+      "dialogue_id": "sent_0008",
+      "source_ids": [
+        "sent_0008"
+      ],
+      "cue_start": 28.75,
+      "cue_end": 34.25,
+      "snap_start": 28.6,
+      "snap_end": 33.54,
+      "placed_start": 28.6,
+      "placed_end": 33.32,
+      "placed_dur": 4.72,
+      "raw_dur": 4.72,
+      "truncated_s": 0.0,
+      "stretch_factor": 1.0,
+      "pitch_shift_semitones": 0.0,
+      "ref_text": "This is actually the reason I considered doing this interview.",
+      "tts_text": "This is indeed the reason I gave serious consideration to doing this interview.",
+      "orig_f0_hz": 182.8,
+      "orig_gender": "F",
+      "anchor_used": "female_ava",
+      "attempts": 5,
+      "rewritten": true
+    },
+    {
+      "dialogue_id": "sent_0009",
+      "source_ids": [
+        "sent_0009"
+      ],
+      "cue_start": 34.75,
+      "cue_end": 39.25,
+      "snap_start": 34.9,
+      "snap_end": 39.28,
+      "placed_start": 34.9,
+      "placed_end": 39.28,
+      "placed_dur": 4.38,
+      "raw_dur": 4.38,
+      "truncated_s": 0.0,
+      "stretch_factor": 1.0,
+      "pitch_shift_semitones": 0.0,
+      "ref_text": "I figured I'd have to do it at some point anyway.",
+      "tts_text": "Considering how things stood, I knew I'd have to take action sometime, anyway.",
+      "orig_f0_hz": 155.5,
+      "orig_gender": "M",
+      "anchor_used": "male_steffan",
+      "attempts": 4,
+      "rewritten": true
+    },
+    {
+      "dialogue_id": "sent_0010",
+      "source_ids": [
+        "sent_0010"
+      ],
+      "cue_start": 40.0,
+      "cue_end": 46.25,
+      "snap_start": 40.07,
+      "snap_end": 46.37,
+      "placed_start": 40.07,
+      "placed_end": 45.96,
+      "placed_dur": 5.89,
+      "raw_dur": 5.89,
+      "truncated_s": 0.0,
+      "stretch_factor": 1.0,
+      "pitch_shift_semitones": 0.0,
+      "ref_text": "If an ordinary person like me working an office job suddenly became a drug dealer...",
+      "tts_text": "If somebody like me, currently employed in an office setting, were to suddenly take up the life of a drug dealer...",
+      "orig_f0_hz": 148.5,
+      "orig_gender": "M",
+      "anchor_used": "male_ryan",
+      "attempts": 6,
+      "rewritten": true
+    },
+    {
+      "dialogue_id": "sent_0011",
+      "source_ids": [
+        "sent_0011"
+      ],
+      "cue_start": 49.25,
+      "cue_end": 54.75,
+      "snap_start": 49.66,
+      "snap_end": 54.32,
+      "placed_start": 49.66,
+      "placed_end": 54.32,
+      "placed_dur": 4.66,
+      "raw_dur": 4.66,
+      "truncated_s": 0.0,
+      "stretch_factor": 1.0,
+      "pitch_shift_semitones": 0.0,
+      "ref_text": "The system Park Wang-yeol created has grown into a giant corporation and become entrenched.",
+      "tts_text": "Park Wang-yeol's system grew into a significant corporation and became entrenched.",
+      "orig_f0_hz": 98.0,
+      "orig_gender": "M",
+      "anchor_used": "male_steffan",
+      "attempts": 2,
+      "rewritten": true
+    },
+    {
+      "dialogue_id": "sent_0012",
+      "source_ids": [
+        "sent_0012"
+      ],
+      "cue_start": 55.5,
+      "cue_end": 57.75,
+      "snap_start": 55.39,
+      "snap_end": 57.67,
+      "placed_start": 55.39,
+      "placed_end": 57.67,
+      "placed_dur": 2.28,
+      "raw_dur": 2.28,
+      "truncated_s": 0.0,
+      "stretch_factor": 1.0,
+      "pitch_shift_semitones": 0.0,
+      "ref_text": "Park Wang-Yeol's drugs spread all over Korea.",
+      "tts_text": "Park Wang-Yeol's drugs filled Korea.",
+      "orig_f0_hz": 134.6,
+      "orig_gender": "M",
+      "anchor_used": "male_steffan",
+      "attempts": 5,
+      "rewritten": true
+    },
+    {
+      "dialogue_id": "sent_0013",
+      "source_ids": [
+        "sent_0013"
+      ],
+      "cue_start": 60.0,
+      "cue_end": 67.0,
+      "snap_start": 60.05,
+      "snap_end": 67.25,
+      "placed_start": 60.05,
+      "placed_end": 66.72,
+      "placed_dur": 6.67,
+      "raw_dur": 6.67,
+      "truncated_s": 0.0,
+      "stretch_factor": 1.0,
+      "pitch_shift_semitones": 0.0,
+      "ref_text": "Housewives, students, teachers, office workers... Even completely ordinary teenagers.",
+      "tts_text": "Housewives, students, teachers, office workers... including those completely ordinary teenagers.",
+      "orig_f0_hz": 143.4,
+      "orig_gender": "M",
+      "anchor_used": "male_steffan",
+      "attempts": 7,
+      "rewritten": true
+    },
+    {
+      "dialogue_id": "sent_0014",
+      "source_ids": [
+        "sent_0014"
+      ],
+      "cue_start": 67.25,
+      "cue_end": 70.5,
+      "snap_start": 67.2,
+      "snap_end": 70.5,
+      "placed_start": 67.2,
+      "placed_end": 70.5,
+      "placed_dur": 3.3,
+      "raw_dur": 3.3,
+      "truncated_s": 0.0,
+      "stretch_factor": 1.0,
+      "pitch_shift_semitones": 0.0,
+      "ref_text": "Drugs completely destroyed an ordinary family.",
+      "tts_text": "Drugs utterly devastated a typical family unit.",
+      "orig_f0_hz": 204.0,
+      "orig_gender": "F",
+      "anchor_used": "female_ava",
+      "attempts": 3,
+      "rewritten": true
+    },
+    {
+      "dialogue_id": "sent_0015",
+      "source_ids": [
+        "sent_0015"
+      ],
+      "cue_start": 70.5,
+      "cue_end": 72.25,
+      "snap_start": 70.5,
+      "snap_end": 72.44,
+      "placed_start": 70.5,
+      "placed_end": 72.44,
+      "placed_dur": 1.94,
+      "raw_dur": 1.94,
+      "truncated_s": 0.0,
+      "stretch_factor": 1.0,
+      "pitch_shift_semitones": 0.0,
+      "ref_text": "I regret taking meth the most.",
+      "tts_text": "I regret taking meth the most.",
+      "orig_f0_hz": 160.0,
+      "orig_gender": "M",
+      "anchor_used": "male_ryan",
+      "attempts": 3,
+      "rewritten": false
+    },
+    {
+      "dialogue_id": "sent_0016",
+      "source_ids": [
+        "sent_0016"
+      ],
+      "cue_start": 73.75,
+      "cue_end": 75.75,
+      "snap_start": 74.08,
+      "snap_end": 75.22,
+      "placed_start": 74.08,
+      "placed_end": 75.35,
+      "placed_dur": 1.27,
+      "raw_dur": 1.27,
+      "truncated_s": 0.0,
+      "stretch_factor": 1.0,
+      "pitch_shift_semitones": 0.0,
+      "ref_text": "I wanted it more than my family.",
+      "tts_text": "I wanted it more.",
+      "orig_f0_hz": 145.9,
+      "orig_gender": "M",
+      "anchor_used": "male_steffan",
+      "attempts": 2,
+      "rewritten": true
+    },
+    {
+      "dialogue_id": "sent_0017",
+      "source_ids": [
+        "sent_0017"
+      ],
+      "cue_start": 75.75,
+      "cue_end": 77.5,
+      "snap_start": 75.81,
+      "snap_end": 77.05,
+      "placed_start": 75.81,
+      "placed_end": 77.05,
+      "placed_dur": 1.24,
+      "raw_dur": 1.24,
+      "truncated_s": 0.0,
+      "stretch_factor": 1.0,
+      "pitch_shift_semitones": 0.0,
+      "ref_text": "I wanted it more than my parents.",
+      "tts_text": "I wanted it more.",
+      "orig_f0_hz": 146.3,
+      "orig_gender": "M",
+      "anchor_used": "male_steffan",
+      "attempts": 2,
+      "rewritten": true
+    },
+    {
+      "dialogue_id": "sent_0018",
+      "source_ids": [
+        "sent_0018"
+      ],
+      "cue_start": 79.0,
+      "cue_end": 83.75,
+      "snap_start": 79.21,
+      "snap_end": 83.49,
+      "placed_start": 79.21,
+      "placed_end": 83.645,
+      "placed_dur": 4.435,
+      "raw_dur": 4.435,
+      "truncated_s": 0.0,
+      "stretch_factor": 1.0,
+      "pitch_shift_semitones": 0.0,
+      "ref_text": "Drug cases in Korea are divided into before and after the Burning Sun Scandal.",
+      "tts_text": "Drug cases in Korea are divided into before and after the Burning Sun Scandal.",
+      "orig_f0_hz": 118.5,
+      "orig_gender": "M",
+      "anchor_used": "male_ryan",
+      "attempts": 3,
+      "rewritten": false
+    },
+    {
+      "dialogue_id": "sent_0019",
+      "source_ids": [
+        "sent_0019"
+      ],
+      "cue_start": 84.25,
+      "cue_end": 86.75,
+      "snap_start": 84.52,
+      "snap_end": 87.0,
+      "placed_start": 84.52,
+      "placed_end": 86.93,
+      "placed_dur": 2.41,
+      "raw_dur": 2.41,
+      "truncated_s": 0.0,
+      "stretch_factor": 1.0,
+      "pitch_shift_semitones": 0.0,
+      "ref_text": "No price was paid for what happened at Burning Sun.",
+      "tts_text": "No price was paid for what happened at Burning Sun.",
+      "orig_f0_hz": 150.2,
+      "orig_gender": "M",
+      "anchor_used": "male_ryan",
+      "attempts": 3,
+      "rewritten": false
+    },
+    {
+      "dialogue_id": "sent_0020",
+      "source_ids": [
+        "sent_0020"
+      ],
+      "cue_start": 87.0,
+      "cue_end": 90.0,
+      "snap_start": 86.83,
+      "snap_end": 90.15,
+      "placed_start": 86.83,
+      "placed_end": 90.02,
+      "placed_dur": 3.19,
+      "raw_dur": 3.19,
+      "truncated_s": 0.0,
+      "stretch_factor": 1.0,
+      "pitch_shift_semitones": 0.0,
+      "ref_text": "Ultimately, not a single person was held accountable.",
+      "tts_text": "Ultimately, not a single person was held accountable.",
+      "orig_f0_hz": 143.4,
+      "orig_gender": "M",
+      "anchor_used": "male_ryan",
+      "attempts": 2,
+      "rewritten": false
+    },
+    {
+      "dialogue_id": "sent_0021",
+      "source_ids": [
+        "sent_0021"
+      ],
+      "cue_start": 91.25,
+      "cue_end": 94.75,
+      "snap_start": 91.3,
+      "snap_end": 94.84,
+      "placed_start": 91.3,
+      "placed_end": 94.84,
+      "placed_dur": 3.54,
+      "raw_dur": 3.54,
+      "truncated_s": 0.0,
+      "stretch_factor": 1.0,
+      "pitch_shift_semitones": 0.0,
+      "ref_text": "I was shocked to see that high schoolers were so deep into drugs.",
+      "tts_text": "I was shocked to see that high schoolers were so deep into drugs.",
+      "orig_f0_hz": 107.4,
+      "orig_gender": "M",
+      "anchor_used": "male_steffan",
+      "attempts": 2,
+      "rewritten": false
+    },
+    {
+      "dialogue_id": "sent_0022",
+      "source_ids": [
+        "sent_0022"
+      ],
+      "cue_start": 96.0,
+      "cue_end": 98.0,
+      "snap_start": 95.87,
+      "snap_end": 97.91,
+      "placed_start": 95.87,
+      "placed_end": 98.145,
+      "placed_dur": 2.275,
+      "raw_dur": 2.275,
+      "truncated_s": 0.0,
+      "stretch_factor": 1.0,
+      "pitch_shift_semitones": 0.0,
+      "ref_text": "It blew up in an instant.",
+      "tts_text": "It went up in an instant with explosive force.",
+      "orig_f0_hz": 148.0,
+      "orig_gender": "M",
+      "anchor_used": "male_steffan",
+      "attempts": 6,
+      "rewritten": true
+    },
+    {
+      "dialogue_id": "sent_0023",
+      "source_ids": [
+        "sent_0023"
+      ],
+      "cue_start": 98.5,
+      "cue_end": 100.5,
+      "snap_start": 98.35,
+      "snap_end": 100.39,
+      "placed_start": 98.35,
+      "placed_end": 100.37,
+      "placed_dur": 2.02,
+      "raw_dur": 2.02,
+      "truncated_s": 0.0,
+      "stretch_factor": 1.0,
+      "pitch_shift_semitones": 0.0,
+      "ref_text": "It took less than a week,",
+      "tts_text": "It took less than a full week.",
+      "orig_f0_hz": 117.8,
+      "orig_gender": "M",
+      "anchor_used": "male_steffan",
+      "attempts": 4,
+      "rewritten": true
+    },
+    {
+      "dialogue_id": "sent_0024",
+      "source_ids": [
+        "sent_0024"
+      ],
+      "cue_start": 109.0,
+      "cue_end": 110.5,
+      "snap_start": 108.65,
+      "snap_end": 110.85,
+      "placed_start": 108.65,
+      "placed_end": 110.88,
+      "placed_dur": 2.23,
+      "raw_dur": 2.23,
+      "truncated_s": 0.0,
+      "stretch_factor": 1.0,
+      "pitch_shift_semitones": 0.0,
+      "ref_text": "I sold more than Park Wang-yeol.",
+      "tts_text": "I sold more than Park Wang-yeol.",
+      "orig_f0_hz": 138.5,
+      "orig_gender": "M",
+      "anchor_used": "male_steffan",
+      "attempts": 2,
+      "rewritten": false
+    }
+  ],
+  "uncovered_segments": []
+}

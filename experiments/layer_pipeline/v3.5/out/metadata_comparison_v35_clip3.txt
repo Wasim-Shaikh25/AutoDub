@@ -1,0 +1,33 @@
+=== SIDE-BY-SIDE SOURCE vs TARGET METADATA REPORT (v35_clip3) ===
+Total lines: 19 | Strict All-Column PASS: 6/19 | Core PASS: 16/19 | Within +/-150ms: 13/19 | Median End Delta: +0 ms
+Emotion PASS: 12/19 | Emotion Cat Match: 8/19 | Intensity Match: 13/19 | Mean EmoCos: 0.749 | Mean dArousal: 0.126
+1s-Sweep Source Leaks: 0 | 1s-Sweep Silence Windows: 20 | Characters: 17 | Elapsed: 409.58s (L3=296.34s)
+
+--- ISSUE TAXONOMY ---
+  EMOTION         :  7 | 3.4s(sent_0002), 3.9s(sent_0003), 9.0s(sent_0005), 10.7s(sent_0006), 34.2s(sent_0012), 89.6s(sent_0018), 92.7s(sent_0019)
+  TIMING          :  6 | 1.2s(sent_0001), 3.9s(sent_0003), 20.1s(sent_0008), 23.5s(sent_0009), 25.1s(sent_0010), 34.2s(sent_0012)
+  AGE             :  6 | 3.4s(sent_0002), 3.9s(sent_0003), 7.1s(sent_0004), 9.0s(sent_0005), 56.5s(sent_0014), 92.7s(sent_0019)
+  BACK_ASR        :  3 | 10.7s(sent_0006), 20.1s(sent_0008), 89.6s(sent_0018)
+  ROBOTIC         :  2 | 20.1s(sent_0008), 23.5s(sent_0009)
+
+ID         Char         Ko(s)       EnMs  G   Age(K->E)     EmoTarget   SER(K->E)  Cos   dAro  UTMOS OV   | Fails
+----------------------------------------------------------------------------------------------------------------------------
+sent_0001  show_char_003_M   1.2-  1.9  +270 M>M adult ->adult  neutral     neu->ang   0.73  0.02  4.37  1.00 | TIMING
+sent_0002  show_char_004_M   3.4-  4.1  +125 M>M elderly->adult  neutral     neu->neu   0.71  0.14  4.34  1.00 | AGE,EMOTION
+sent_0003  show_char_001_M   3.9-  5.2  -560 M>M elderly->adult  happy       hap->ang   0.76  0.25  3.87  1.00 | TIMING,AGE,EMOTION
+sent_0004  show_char_001_M   7.1-  7.8  +115 M>M elderly->adult  happy       hap->hap   0.73  0.08  3.90  1.00 | AGE
+sent_0005  show_char_005_M   9.0- 10.3   +60 M>M elderly->adult  happy       hap->neu   0.67  0.22  4.40  1.00 | AGE,EMOTION
+sent_0006  show_char_006_F  10.7- 13.7    +0 F>F adult ->adult  happy       hap->ang   0.71  0.24  4.43  0.83 | BACK_ASR,EMOTION
+sent_0007  show_char_007_F  13.9- 17.1   +30 F>F adult ->adult  happy       hap->ang   0.74  0.15  4.46  1.00 | PASS
+sent_0008  show_char_008_F  20.1- 21.6 -1185 F>F adult ->adult  neutral     neu->neu   0.69  0.10  1.52  0.00 | BACK_ASR,TIMING,ROBOTIC
+sent_0009  show_char_002_F  23.5- 25.5  -465 F>F adult ->adult  happy       hap->hap   0.87  0.01  2.87  1.00 | TIMING,ROBOTIC
+sent_0010  show_char_009_F  25.1- 29.6  -470 F>F adult ->adult  sad         sad->ang   0.81  0.16  4.41  1.00 | TIMING
+sent_0011  show_char_010_F  29.5- 32.3  -150 F>F adult ->adult  angry       ang->ang   0.85  0.10  4.09  1.00 | PASS
+sent_0012  show_char_011_F  34.2- 34.5  +775 F>F child ->child  neutral     neu->hap   0.65  0.10  4.00  1.00 | TIMING,EMOTION
+sent_0013  show_char_002_F  47.3- 53.4   +95 F>F adult ->adult  tender      ang->neu   0.84  0.16  4.42  1.00 | PASS
+sent_0014  show_char_012_F  56.5- 59.2  -120 F>F elderly->adult  neutral     ang->neu   0.78  0.14  4.44  1.00 | AGE
+sent_0015  show_char_013_F  65.4- 66.8   +30 F>F adult ->adult  happy       hap->ang   0.74  0.08  4.41  1.00 | PASS
+sent_0016  show_char_014_F  67.2- 69.2   -55 F>F adult ->adult  angry       ang->neu   0.84  0.02  3.73  1.00 | PASS
+sent_0017  show_char_015_F  73.3- 77.1    +0 F>F adult ->adult  happy       hap->ang   0.83  0.16  4.22  1.00 | PASS
+sent_0018  show_char_016_F  89.6- 91.6  -110 F>F adult ->adult  angry       ang->ang   0.69  0.16  3.83  0.50 | BACK_ASR,EMOTION
+sent_0019  show_char_017_F  92.7- 93.8  +110 F>F elderly->adult  neutral     neu->neu   0.56  0.12  4.32  1.00 | AGE,EMOTION

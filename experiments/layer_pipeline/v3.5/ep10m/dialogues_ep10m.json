@@ -1,0 +1,1576 @@
+[
+  {
+    "dialogue_id": "ep_0001",
+    "start": 0,
+    "end": 2.108,
+    "text": "-How can you be so sure? -He's on the run right now.",
+    "sub_cues": [
+      {
+        "start": 0,
+        "end": 2.108,
+        "text": "-How can you be so sure? -He's on the run right now."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0002",
+    "start": 2.191,
+    "end": 3.276,
+    "text": "On the run?",
+    "sub_cues": [
+      {
+        "start": 2.191,
+        "end": 3.276,
+        "text": "On the run?"
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0003",
+    "start": 3.359,
+    "end": 6.487,
+    "text": "He was kicked out from Blackstone.",
+    "sub_cues": [
+      {
+        "start": 3.359,
+        "end": 6.487,
+        "text": "He was kicked out from Blackstone."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0004",
+    "start": 6.613,
+    "end": 8.865,
+    "text": "And Interpol has a warrant out for his arrest too.",
+    "sub_cues": [
+      {
+        "start": 6.613,
+        "end": 8.865,
+        "text": "And Interpol has a warrant out for his arrest too."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0005",
+    "start": 9.198,
+    "end": 12.118,
+    "text": "There was a rumor that he joined ISIS.",
+    "sub_cues": [
+      {
+        "start": 9.198,
+        "end": 12.118,
+        "text": "There was a rumor that he joined ISIS."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0006",
+    "start": 12.201,
+    "end": 15.997,
+    "text": "I only found out that he is in Korea after seeing the CCTV footage yesterday.",
+    "sub_cues": [
+      {
+        "start": 12.201,
+        "end": 15.997,
+        "text": "I only found out that he is in Korea after seeing the CCTV footage yesterday."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0007",
+    "start": 17.915,
+    "end": 20.293,
+    "text": "All right, that's enough.",
+    "sub_cues": [
+      {
+        "start": 17.915,
+        "end": 20.293,
+        "text": "All right, that's enough."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0008",
+    "start": 21.419,
+    "end": 25.548,
+    "text": "So what this all means is that JSS can't take care of him.",
+    "sub_cues": [
+      {
+        "start": 21.419,
+        "end": 25.548,
+        "text": "So what this all means is that JSS can't take care of him."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0009",
+    "start": 28.551,
+    "end": 30.595,
+    "text": "No, ma'am!",
+    "sub_cues": [
+      {
+        "start": 28.551,
+        "end": 30.595,
+        "text": "No, ma'am!"
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0010",
+    "start": 30.678,
+    "end": 32.847,
+    "text": "No man in the world can't be killed by a gun!",
+    "sub_cues": [
+      {
+        "start": 30.678,
+        "end": 32.847,
+        "text": "No man in the world can't be killed by a gun!"
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0011",
+    "start": 33.264,
+    "end": 36.851,
+    "text": "I'll get him with my own hands-- Can you find out his whereabouts at the very least, President Guk?",
+    "sub_cues": [
+      {
+        "start": 33.264,
+        "end": 34.474,
+        "text": "I'll get him with my own hands--"
+      },
+      {
+        "start": 34.557,
+        "end": 36.851,
+        "text": "Can you find out his whereabouts at the very least, President Guk?"
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0012",
+    "start": 36.934,
+    "end": 37.769,
+    "text": "Excuse me?",
+    "sub_cues": [
+      {
+        "start": 36.934,
+        "end": 37.769,
+        "text": "Excuse me?"
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0013",
+    "start": 38.436,
+    "end": 40.688,
+    "text": "-Oh, I'll definitely find him, and... -Chief Kim.",
+    "sub_cues": [
+      {
+        "start": 38.436,
+        "end": 40.688,
+        "text": "-Oh, I'll definitely find him, and... -Chief Kim."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0014",
+    "start": 41.522,
+    "end": 42.523,
+    "text": "Yes, madam.",
+    "sub_cues": [
+      {
+        "start": 41.522,
+        "end": 42.523,
+        "text": "Yes, madam."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0015",
+    "start": 43.232,
+    "end": 47.278,
+    "text": "When you get the location from President Guk, take care of it yourself.",
+    "sub_cues": [
+      {
+        "start": 43.232,
+        "end": 45.36,
+        "text": "When you get the location from President Guk,"
+      },
+      {
+        "start": 45.985,
+        "end": 47.278,
+        "text": "take care of it yourself."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0016",
+    "start": 48.279,
+    "end": 49.113,
+    "text": "Yes, madam.",
+    "sub_cues": [
+      {
+        "start": 48.279,
+        "end": 49.113,
+        "text": "Yes, madam."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0017",
+    "start": 50.49,
+    "end": 53.368,
+    "text": "Madam, please give us another chance.",
+    "sub_cues": [
+      {
+        "start": 50.49,
+        "end": 53.368,
+        "text": "Madam, please give us another chance."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0018",
+    "start": 53.576,
+    "end": 56.037,
+    "text": "It'd be too much of a waste to just let him go.",
+    "sub_cues": [
+      {
+        "start": 53.576,
+        "end": 56.037,
+        "text": "It'd be too much of a waste to just let him go."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0019",
+    "start": 56.12,
+    "end": 59.54,
+    "text": "-If we can just get him on our side-- -Chief Joo.",
+    "sub_cues": [
+      {
+        "start": 56.12,
+        "end": 59.54,
+        "text": "-If we can just get him on our side-- -Chief Joo."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0020",
+    "start": 59.624,
+    "end": 60.5,
+    "text": "Yes?",
+    "sub_cues": [
+      {
+        "start": 59.624,
+        "end": 60.5,
+        "text": "Yes?"
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0021",
+    "start": 61.793,
+    "end": 65.171,
+    "text": "Why don't you just worry about protecting the congressman?",
+    "sub_cues": [
+      {
+        "start": 61.793,
+        "end": 65.171,
+        "text": "Why don't you just worry about protecting the congressman?"
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0022",
+    "start": 65.672,
+    "end": 67.59,
+    "text": "I was quite disappointed in you yesterday.",
+    "sub_cues": [
+      {
+        "start": 65.672,
+        "end": 67.59,
+        "text": "I was quite disappointed in you yesterday."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0023",
+    "start": 69.842,
+    "end": 70.677,
+    "text": "I'm sorry.",
+    "sub_cues": [
+      {
+        "start": 69.842,
+        "end": 70.677,
+        "text": "I'm sorry."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0024",
+    "start": 73.888,
+    "end": 76.265,
+    "text": "The congressman will come down shortly.",
+    "sub_cues": [
+      {
+        "start": 73.888,
+        "end": 76.265,
+        "text": "The congressman will come down shortly."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0025",
+    "start": 77.85,
+    "end": 80.186,
+    "text": "-Yes. -All right, you can leave now.",
+    "sub_cues": [
+      {
+        "start": 77.85,
+        "end": 80.186,
+        "text": "-Yes. -All right, you can leave now."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0026",
+    "start": 94.951,
+    "end": 96.285,
+    "text": "Thank you, ma'am.",
+    "sub_cues": [
+      {
+        "start": 94.951,
+        "end": 96.285,
+        "text": "Thank you, ma'am."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0027",
+    "start": 102.583,
+    "end": 106.295,
+    "text": "Oh dear. Why the long faces? Did you get scolded early in the morning?",
+    "sub_cues": [
+      {
+        "start": 102.583,
+        "end": 106.295,
+        "text": "Oh dear. Why the long faces? Did you get scolded early in the morning?"
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0028",
+    "start": 107.964,
+    "end": 109.924,
+    "text": "Why? Was it because of me?",
+    "sub_cues": [
+      {
+        "start": 107.964,
+        "end": 109.924,
+        "text": "Why? Was it because of me?"
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0029",
+    "start": 110.049,
+    "end": 111.426,
+    "text": "Um, not at all, sir.",
+    "sub_cues": [
+      {
+        "start": 110.049,
+        "end": 111.426,
+        "text": "Um, not at all, sir."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0030",
+    "start": 113.594,
+    "end": 115.221,
+    "text": "I don't think that you're telling the truth.",
+    "sub_cues": [
+      {
+        "start": 113.594,
+        "end": 115.221,
+        "text": "I don't think that you're telling the truth."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0031",
+    "start": 118.599,
+    "end": 121.811,
+    "text": "Get those sad looks off your faces! You should be used to it by now.",
+    "sub_cues": [
+      {
+        "start": 118.599,
+        "end": 121.811,
+        "text": "Get those sad looks off your faces! You should be used to it by now."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0032",
+    "start": 142.331,
+    "end": 143.958,
+    "text": "What an impudent man.",
+    "sub_cues": [
+      {
+        "start": 142.331,
+        "end": 143.958,
+        "text": "What an impudent man."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0033",
+    "start": 145.501,
+    "end": 149.547,
+    "text": "We're still married and are working together.",
+    "sub_cues": [
+      {
+        "start": 145.501,
+        "end": 149.547,
+        "text": "We're still married and are working together."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0034",
+    "start": 151.424,
+    "end": 155.386,
+    "text": "Shouldn't he say sorry to me at the very least?",
+    "sub_cues": [
+      {
+        "start": 151.424,
+        "end": 155.386,
+        "text": "Shouldn't he say sorry to me at the very least?"
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0035",
+    "start": 160.391,
+    "end": 161.392,
+    "text": "Do you still...",
+    "sub_cues": [
+      {
+        "start": 160.391,
+        "end": 161.392,
+        "text": "Do you still..."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0036",
+    "start": 163.603,
+    "end": 165.396,
+    "text": "feel disappointed by him?",
+    "sub_cues": [
+      {
+        "start": 163.603,
+        "end": 165.396,
+        "text": "feel disappointed by him?"
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0037",
+    "start": 167.315,
+    "end": 168.191,
+    "text": "Disappointed?",
+    "sub_cues": [
+      {
+        "start": 167.315,
+        "end": 168.191,
+        "text": "Disappointed?"
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0038",
+    "start": 180.077,
+    "end": 183.748,
+    "text": "The banner guy is supposedly dangerous. Be careful.",
+    "sub_cues": [
+      {
+        "start": 180.077,
+        "end": 183.748,
+        "text": "The banner guy is supposedly dangerous. Be careful."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0039",
+    "start": 185.291,
+    "end": 186.667,
+    "text": "Do not worry, madam.",
+    "sub_cues": [
+      {
+        "start": 185.291,
+        "end": 186.667,
+        "text": "Do not worry, madam."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0040",
+    "start": 188.127,
+    "end": 190.588,
+    "text": "-And... -What now?",
+    "sub_cues": [
+      {
+        "start": 188.127,
+        "end": 190.588,
+        "text": "-And... -What now?"
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0041",
+    "start": 192.965,
+    "end": 194.008,
+    "text": "There's been a small issue with Anna.",
+    "sub_cues": [
+      {
+        "start": 192.965,
+        "end": 194.008,
+        "text": "There's been a small issue with Anna."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0042",
+    "start": 196.052,
+    "end": 196.928,
+    "text": "Anna?",
+    "sub_cues": [
+      {
+        "start": 196.052,
+        "end": 196.928,
+        "text": "Anna?"
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0043",
+    "start": 197.553,
+    "end": 200.223,
+    "text": "-I thought they caught her last night. -Yes, but...",
+    "sub_cues": [
+      {
+        "start": 197.553,
+        "end": 200.223,
+        "text": "-I thought they caught her last night. -Yes, but..."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0044",
+    "start": 201.891,
+    "end": 205.228,
+    "text": "-What happened last night concerns me. -About what?",
+    "sub_cues": [
+      {
+        "start": 201.891,
+        "end": 205.228,
+        "text": "-What happened last night concerns me. -About what?"
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0045",
+    "start": 216.113,
+    "end": 217.114,
+    "text": "What is this?",
+    "sub_cues": [
+      {
+        "start": 216.113,
+        "end": 217.114,
+        "text": "What is this?"
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0046",
+    "start": 217.365,
+    "end": 220.827,
+    "text": "It seems that she was seen while running and had her photo taken.",
+    "sub_cues": [
+      {
+        "start": 217.365,
+        "end": 220.827,
+        "text": "It seems that she was seen while running and had her photo taken."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0047",
+    "start": 220.952,
+    "end": 222.245,
+    "text": "-Then, you should-- -However...",
+    "sub_cues": [
+      {
+        "start": 220.952,
+        "end": 222.245,
+        "text": "-Then, you should-- -However..."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0048",
+    "start": 222.829,
+    "end": 226.791,
+    "text": "the photo was posted on a social media by Jean-Paul Lafelt.",
+    "sub_cues": [
+      {
+        "start": 222.829,
+        "end": 226.791,
+        "text": "the photo was posted on a social media by Jean-Paul Lafelt."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0049",
+    "start": 227.124,
+    "end": 229.585,
+    "text": "What? Jean-Paul Lafelt?",
+    "sub_cues": [
+      {
+        "start": 227.124,
+        "end": 229.585,
+        "text": "What? Jean-Paul Lafelt?"
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0050",
+    "start": 232.505,
+    "end": 234.465,
+    "text": "You mean the designer Paul Lafelt?",
+    "sub_cues": [
+      {
+        "start": 232.505,
+        "end": 234.465,
+        "text": "You mean the designer Paul Lafelt?"
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0051",
+    "start": 235.383,
+    "end": 239.345,
+    "text": "Many followers of him have already seen her photo, calling her \"Angel of Lafelt\".",
+    "sub_cues": [
+      {
+        "start": 235.383,
+        "end": 239.345,
+        "text": "Many followers of him have already seen her photo, calling her \"Angel of Lafelt\"."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0052",
+    "start": 239.428,
+    "end": 241.097,
+    "text": "They are attempting to identify her.",
+    "sub_cues": [
+      {
+        "start": 239.428,
+        "end": 241.097,
+        "text": "They are attempting to identify her."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0053",
+    "start": 244.433,
+    "end": 245.685,
+    "text": "Do not worry, madam.",
+    "sub_cues": [
+      {
+        "start": 244.433,
+        "end": 245.685,
+        "text": "Do not worry, madam."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0054",
+    "start": 245.768,
+    "end": 247.645,
+    "text": "I'll do anything to keep her from being exposed to the world.",
+    "sub_cues": [
+      {
+        "start": 245.768,
+        "end": 247.645,
+        "text": "I'll do anything to keep her from being exposed to the world."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0055",
+    "start": 247.728,
+    "end": 248.563,
+    "text": "How?",
+    "sub_cues": [
+      {
+        "start": 247.728,
+        "end": 248.563,
+        "text": "How?"
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0056",
+    "start": 254.151,
+    "end": 258.03,
+    "text": "I'm hearing noises again! What happened to all of you nowadays?",
+    "sub_cues": [
+      {
+        "start": 254.151,
+        "end": 258.03,
+        "text": "I'm hearing noises again! What happened to all of you nowadays?"
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0057",
+    "start": 258.781,
+    "end": 259.699,
+    "text": "I'm sorry, madam.",
+    "sub_cues": [
+      {
+        "start": 258.781,
+        "end": 259.699,
+        "text": "I'm sorry, madam."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0058",
+    "start": 261.367,
+    "end": 262.91,
+    "text": "How are you gonna stop them?",
+    "sub_cues": [
+      {
+        "start": 261.367,
+        "end": 262.91,
+        "text": "How are you gonna stop them?"
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0059",
+    "start": 263.16,
+    "end": 268.624,
+    "text": "If Paul Lafelt looks for her, reporters and paparazzi will make sure that all of Europe looks for her!",
+    "sub_cues": [
+      {
+        "start": 263.16,
+        "end": 264.62,
+        "text": "If Paul Lafelt looks for her,"
+      },
+      {
+        "start": 264.704,
+        "end": 268.624,
+        "text": "reporters and paparazzi will make sure that all of Europe looks for her!"
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0060",
+    "start": 272.92,
+    "end": 276.132,
+    "text": "I think we should take this chance and...",
+    "sub_cues": [
+      {
+        "start": 272.92,
+        "end": 276.132,
+        "text": "I think we should take this chance and..."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0061",
+    "start": 277.55,
+    "end": 279.719,
+    "text": "-cover it up with an accident-- -Are you out of your mind?",
+    "sub_cues": [
+      {
+        "start": 277.55,
+        "end": 279.719,
+        "text": "-cover it up with an accident-- -Are you out of your mind?"
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0062",
+    "start": 281.053,
+    "end": 283.598,
+    "text": "Anna is the only card I can use to control Jang Se-joon.",
+    "sub_cues": [
+      {
+        "start": 281.053,
+        "end": 283.598,
+        "text": "Anna is the only card I can use to control Jang Se-joon."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0063",
+    "start": 283.681,
+    "end": 288.853,
+    "text": "If anything happens to Anna, I won't be able to control him anymore, understand?",
+    "sub_cues": [
+      {
+        "start": 283.681,
+        "end": 285.808,
+        "text": "If anything happens to Anna,"
+      },
+      {
+        "start": 285.892,
+        "end": 288.853,
+        "text": "I won't be able to control him anymore, understand?"
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0064",
+    "start": 290.855,
+    "end": 292.023,
+    "text": "I apologize.",
+    "sub_cues": [
+      {
+        "start": 290.855,
+        "end": 292.023,
+        "text": "I apologize."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0065",
+    "start": 303.993,
+    "end": 304.952,
+    "text": "It would be the best...",
+    "sub_cues": [
+      {
+        "start": 303.993,
+        "end": 304.952,
+        "text": "It would be the best..."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0066",
+    "start": 307.413,
+    "end": 309.498,
+    "text": "to keep a closer watch on her.",
+    "sub_cues": [
+      {
+        "start": 307.413,
+        "end": 309.498,
+        "text": "to keep a closer watch on her."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0067",
+    "start": 310.458,
+    "end": 311.334,
+    "text": "Madam?",
+    "sub_cues": [
+      {
+        "start": 310.458,
+        "end": 311.334,
+        "text": "Madam?"
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0068",
+    "start": 312.835,
+    "end": 314.17,
+    "text": "Bring Anna here immediately.",
+    "sub_cues": [
+      {
+        "start": 312.835,
+        "end": 314.17,
+        "text": "Bring Anna here immediately."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0069",
+    "start": 315.755,
+    "end": 320.009,
+    "text": "-If she comes, your mental health-- -The election is just around the corner!",
+    "sub_cues": [
+      {
+        "start": 315.755,
+        "end": 320.009,
+        "text": "-If she comes, your mental health-- -The election is just around the corner!"
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0070",
+    "start": 320.092,
+    "end": 321.719,
+    "text": "It's not a time to worry about my damn mental health!",
+    "sub_cues": [
+      {
+        "start": 320.092,
+        "end": 321.719,
+        "text": "It's not a time to worry about my damn mental health!"
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0071",
+    "start": 322.345,
+    "end": 323.179,
+    "text": "Get it done immediately.",
+    "sub_cues": [
+      {
+        "start": 322.345,
+        "end": 323.179,
+        "text": "Get it done immediately."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0072",
+    "start": 326.349,
+    "end": 327.183,
+    "text": "Yes, madam.",
+    "sub_cues": [
+      {
+        "start": 326.349,
+        "end": 327.183,
+        "text": "Yes, madam."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0073",
+    "start": 357.421,
+    "end": 358.631,
+    "text": "They look alike.",
+    "sub_cues": [
+      {
+        "start": 357.421,
+        "end": 358.631,
+        "text": "They look alike."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0074",
+    "start": 372.561,
+    "end": 375.022,
+    "text": "-What's my schedule today? -Yes, sir.",
+    "sub_cues": [
+      {
+        "start": 372.561,
+        "end": 375.022,
+        "text": "-What's my schedule today? -Yes, sir."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0075",
+    "start": 375.106,
+    "end": 377.942,
+    "text": "In the morning, you have a meeting with the National Parents Association.",
+    "sub_cues": [
+      {
+        "start": 375.106,
+        "end": 377.942,
+        "text": "In the morning, you have a meeting with the National Parents Association."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0076",
+    "start": 378.025,
+    "end": 383.572,
+    "text": "Then, lunch with a traditional market committee, press conference in the afternoon, and dinner with the junior congressmen in Yeouido.",
+    "sub_cues": [
+      {
+        "start": 378.025,
+        "end": 380.194,
+        "text": "Then, lunch with a traditional market committee,"
+      },
+      {
+        "start": 380.277,
+        "end": 381.654,
+        "text": "press conference in the afternoon,"
+      },
+      {
+        "start": 381.737,
+        "end": 383.572,
+        "text": "and dinner with the junior congressmen in Yeouido."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0077",
+    "start": 383.656,
+    "end": 386.075,
+    "text": "-And then... -Ugh! You'll kill me at this rate.",
+    "sub_cues": [
+      {
+        "start": 383.656,
+        "end": 386.075,
+        "text": "-And then... -Ugh! You'll kill me at this rate."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0078",
+    "start": 386.158,
+    "end": 389.912,
+    "text": "Well, you have to attend all of these, sir.",
+    "sub_cues": [
+      {
+        "start": 386.158,
+        "end": 389.912,
+        "text": "Well, you have to attend all of these, sir."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0079",
+    "start": 389.996,
+    "end": 390.997,
+    "text": "All right, all right.",
+    "sub_cues": [
+      {
+        "start": 389.996,
+        "end": 390.997,
+        "text": "All right, all right."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0080",
+    "start": 392.164,
+    "end": 393.749,
+    "text": "-Chief Joo. -Yes, sir.",
+    "sub_cues": [
+      {
+        "start": 392.164,
+        "end": 393.749,
+        "text": "-Chief Joo. -Yes, sir."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0081",
+    "start": 395.251,
+    "end": 396.419,
+    "text": "Do you have cigarettes?",
+    "sub_cues": [
+      {
+        "start": 395.251,
+        "end": 396.419,
+        "text": "Do you have cigarettes?"
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0082",
+    "start": 400.631,
+    "end": 403.801,
+    "text": "-Let's stop at a quiet spot. -Yes, sir.",
+    "sub_cues": [
+      {
+        "start": 400.631,
+        "end": 403.801,
+        "text": "-Let's stop at a quiet spot. -Yes, sir."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0083",
+    "start": 418.524,
+    "end": 421.444,
+    "text": "Man, I wonder where he goes and causes trouble this time.",
+    "sub_cues": [
+      {
+        "start": 418.524,
+        "end": 421.444,
+        "text": "Man, I wonder where he goes and causes trouble this time."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0084",
+    "start": 430.786,
+    "end": 434.206,
+    "text": "Sir, it's safe in this car.",
+    "sub_cues": [
+      {
+        "start": 430.786,
+        "end": 434.206,
+        "text": "Sir, it's safe in this car."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0085",
+    "start": 434.665,
+    "end": 437.334,
+    "text": "And the fellow over there is trustworthy.",
+    "sub_cues": [
+      {
+        "start": 434.665,
+        "end": 437.334,
+        "text": "And the fellow over there is trustworthy."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0086",
+    "start": 438.377,
+    "end": 445.009,
+    "text": "You can speak comfortably-- Wait, did you get backstabbed by someone who was not trustworthy?",
+    "sub_cues": [
+      {
+        "start": 438.377,
+        "end": 439.211,
+        "text": "You can speak comfortably--"
+      },
+      {
+        "start": 439.295,
+        "end": 445.009,
+        "text": "Wait, did you get backstabbed by someone who was not trustworthy?"
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0087",
+    "start": 447.595,
+    "end": 449.305,
+    "text": "-Secretary Song. -Yes, sir?",
+    "sub_cues": [
+      {
+        "start": 447.595,
+        "end": 449.305,
+        "text": "-Secretary Song. -Yes, sir?"
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0088",
+    "start": 449.388,
+    "end": 451.348,
+    "text": "Go out and have a smoke or something.",
+    "sub_cues": [
+      {
+        "start": 449.388,
+        "end": 451.348,
+        "text": "Go out and have a smoke or something."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0089",
+    "start": 453.184,
+    "end": 456.27,
+    "text": "Ah... yes, sir. I understand.",
+    "sub_cues": [
+      {
+        "start": 453.184,
+        "end": 456.27,
+        "text": "Ah... yes, sir. I understand."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0090",
+    "start": 461.275,
+    "end": 464.403,
+    "text": "You know why he's so temperamental, right?",
+    "sub_cues": [
+      {
+        "start": 461.275,
+        "end": 464.403,
+        "text": "You know why he's so temperamental, right?"
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0091",
+    "start": 465.446,
+    "end": 466.322,
+    "text": "Yes, I know.",
+    "sub_cues": [
+      {
+        "start": 465.446,
+        "end": 466.322,
+        "text": "Yes, I know."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0092",
+    "start": 469.742,
+    "end": 470.91,
+    "text": "How's Anna?",
+    "sub_cues": [
+      {
+        "start": 469.742,
+        "end": 470.91,
+        "text": "How's Anna?"
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0093",
+    "start": 472.536,
+    "end": 473.829,
+    "text": "We got her back safely.",
+    "sub_cues": [
+      {
+        "start": 472.536,
+        "end": 473.829,
+        "text": "We got her back safely."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0094",
+    "start": 475.164,
+    "end": 476.248,
+    "text": "I know that too.",
+    "sub_cues": [
+      {
+        "start": 475.164,
+        "end": 476.248,
+        "text": "I know that too."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0095",
+    "start": 478.125,
+    "end": 479.585,
+    "text": "Young miss is the same as ever.",
+    "sub_cues": [
+      {
+        "start": 478.125,
+        "end": 479.585,
+        "text": "Young miss is the same as ever."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0096",
+    "start": 480.211,
+    "end": 481.337,
+    "text": "She still has social phobia.",
+    "sub_cues": [
+      {
+        "start": 480.211,
+        "end": 481.337,
+        "text": "She still has social phobia."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0097",
+    "start": 484.882,
+    "end": 487.176,
+    "text": "It'd be good if you would see her...",
+    "sub_cues": [
+      {
+        "start": 484.882,
+        "end": 487.176,
+        "text": "It'd be good if you would see her..."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0098",
+    "start": 490.638,
+    "end": 492.723,
+    "text": "You know that I can't do that right now.",
+    "sub_cues": [
+      {
+        "start": 490.638,
+        "end": 492.723,
+        "text": "You know that I can't do that right now."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0099",
+    "start": 498.27,
+    "end": 499.855,
+    "text": "I'm pathetic, aren't I?",
+    "sub_cues": [
+      {
+        "start": 498.27,
+        "end": 499.855,
+        "text": "I'm pathetic, aren't I?"
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0100",
+    "start": 505.319,
+    "end": 507.404,
+    "text": "-Chief Joo. -Yes, sir?",
+    "sub_cues": [
+      {
+        "start": 505.319,
+        "end": 507.404,
+        "text": "-Chief Joo. -Yes, sir?"
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0101",
+    "start": 508.155,
+    "end": 510.658,
+    "text": "You're Yoo-jin's man, through and through.",
+    "sub_cues": [
+      {
+        "start": 508.155,
+        "end": 510.658,
+        "text": "You're Yoo-jin's man, through and through."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0102",
+    "start": 513.953,
+    "end": 515.454,
+    "text": "But I'm the one who will become president.",
+    "sub_cues": [
+      {
+        "start": 513.953,
+        "end": 515.454,
+        "text": "But I'm the one who will become president."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0103",
+    "start": 516.789,
+    "end": 517.623,
+    "text": "Of course, sir.",
+    "sub_cues": [
+      {
+        "start": 516.789,
+        "end": 517.623,
+        "text": "Of course, sir."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0104",
+    "start": 518.04,
+    "end": 520.96,
+    "text": "I'm the one who would appoint you to the head of security at the Blue House.",
+    "sub_cues": [
+      {
+        "start": 518.04,
+        "end": 520.96,
+        "text": "I'm the one who would appoint you to the head of security at the Blue House."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0105",
+    "start": 523.546,
+    "end": 527.258,
+    "text": "Until then, the only person whom I can entrust Anna with...",
+    "sub_cues": [
+      {
+        "start": 523.546,
+        "end": 527.258,
+        "text": "Until then, the only person whom I can entrust Anna with..."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0106",
+    "start": 529.385,
+    "end": 530.261,
+    "text": "is you.",
+    "sub_cues": [
+      {
+        "start": 529.385,
+        "end": 530.261,
+        "text": "is you."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0107",
+    "start": 533.681,
+    "end": 536.517,
+    "text": "Maybe I am a pathetic and worthless dad.",
+    "sub_cues": [
+      {
+        "start": 533.681,
+        "end": 536.517,
+        "text": "Maybe I am a pathetic and worthless dad."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0108",
+    "start": 536.767,
+    "end": 540.855,
+    "text": "And I know how much she hates me.",
+    "sub_cues": [
+      {
+        "start": 536.767,
+        "end": 540.855,
+        "text": "And I know how much she hates me."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0109",
+    "start": 542.064,
+    "end": 544.483,
+    "text": "But still, she's the only reason...",
+    "sub_cues": [
+      {
+        "start": 542.064,
+        "end": 544.483,
+        "text": "But still, she's the only reason..."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0110",
+    "start": 545.276,
+    "end": 548.362,
+    "text": "why I've been forced to indulge Yoo-jin's every whim.",
+    "sub_cues": [
+      {
+        "start": 545.276,
+        "end": 548.362,
+        "text": "why I've been forced to indulge Yoo-jin's every whim."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0111",
+    "start": 552.199,
+    "end": 554.702,
+    "text": "So go to that woman and deliver my message.",
+    "sub_cues": [
+      {
+        "start": 552.199,
+        "end": 554.702,
+        "text": "So go to that woman and deliver my message."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0112",
+    "start": 556.537,
+    "end": 558.08,
+    "text": "If the hostage dies,",
+    "sub_cues": [
+      {
+        "start": 556.537,
+        "end": 558.08,
+        "text": "If the hostage dies,"
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0113",
+    "start": 559.081,
+    "end": 561.417,
+    "text": "so does the person holding the hostage.",
+    "sub_cues": [
+      {
+        "start": 559.081,
+        "end": 561.417,
+        "text": "so does the person holding the hostage."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0114",
+    "start": 563.544,
+    "end": 568.132,
+    "text": "If anything happens to that girl, everything that Yoo-jin has worked for her life...",
+    "sub_cues": [
+      {
+        "start": 563.544,
+        "end": 565.129,
+        "text": "If anything happens to that girl,"
+      },
+      {
+        "start": 565.212,
+        "end": 568.132,
+        "text": "everything that Yoo-jin has worked for her life..."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0115",
+    "start": 569.842,
+    "end": 571.218,
+    "text": "will crumble before her.",
+    "sub_cues": [
+      {
+        "start": 569.842,
+        "end": 571.218,
+        "text": "will crumble before her."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0116",
+    "start": 572.97,
+    "end": 573.888,
+    "text": "I won't deliver your message.",
+    "sub_cues": [
+      {
+        "start": 572.97,
+        "end": 573.888,
+        "text": "I won't deliver your message."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0117",
+    "start": 575.598,
+    "end": 578.934,
+    "text": "Instead, I'll protect Anna no matter what.",
+    "sub_cues": [
+      {
+        "start": 575.598,
+        "end": 578.934,
+        "text": "Instead, I'll protect Anna no matter what."
+      }
+    ]
+  },
+  {
+    "dialogue_id": "ep_0118",
+    "start": 588.819,
+    "end": 589.695,
+    "text": "Thank you.",
+    "sub_cues": [
+      {
+        "start": 588.819,
+        "end": 589.695,
+        "text": "Thank you."
+      }
+    ]
+  }
+]

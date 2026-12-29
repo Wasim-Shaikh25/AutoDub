@@ -1,0 +1,10 @@
+{
+  "total": 24,
+  "text_exact": 24,
+  "char_voice": 24,
+  "emo": 24,
+  "gender": 24,
+  "max_end_diff_ms": 0,
+  "audio_corr": 1.0,
+  "audio_max_abs": 3.1e-05
+}

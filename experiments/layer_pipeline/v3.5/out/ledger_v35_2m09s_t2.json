@@ -1,0 +1,6253 @@
+{
+  "prefix": "v35_2m09s_t2",
+  "ordered_steps": [
+    "step_1_speech_detect",
+    "step_2_source_asr",
+    "step_3_voice_lock",
+    "step_4_emotion_target",
+    "step_5_translate_meaning",
+    "step_6_timing_fit",
+    "step_7_tts_select",
+    "step_8_metadata_check",
+    "step_9_stack",
+    "step_10_global_crosscheck"
+  ],
+  "line_count": 24,
+  "conflict_count": 0,
+  "global_checks": {
+    "step_10_global_crosscheck": {
+      "frozen": true,
+      "ts": "13:42:58",
+      "data": {
+        "dialogue_count": 24,
+        "skipped_count": 0,
+        "character_count": 5,
+        "dataset_drift": [],
+        "dataset_summary": {
+          "registered_characters": 5,
+          "glossary_terms": 0,
+          "drift": []
+        },
+        "nonverbals_preserved": 0
+      }
+    }
+  },
+  "lines": {
+    "sent_0001": {
+      "line_id": "sent_0001",
+      "frozen_fields": {
+        "has_speech": {
+          "value": true,
+          "step": "step_1_speech_detect"
+        },
+        "decision": {
+          "value": "dub",
+          "step": "step_1_speech_detect"
+        },
+        "speech_evidence": {
+          "value": {
+            "vocals_db": -20.3,
+            "reason": "clear_vocals_energy"
+          },
+          "step": "step_1_speech_detect"
+        },
+        "ko_asr": {
+          "value": "반복이었어요 계속",
+          "step": "step_2_source_asr"
+        },
+        "source_lang": {
+          "value": "ko",
+          "step": "step_2_source_asr"
+        },
+        "verified": {
+          "value": true,
+          "step": "step_2_source_asr"
+        },
+        "character_id": {
+          "value": "show_char_001_M",
+          "step": "step_3_voice_lock"
+        },
+        "orig_gender": {
+          "value": "M",
+          "step": "step_3_voice_lock"
+        },
+        "orig_age_band": {
+          "value": "adult",
+          "step": "step_3_voice_lock"
+        },
+        "locked_anchor": {
+          "value": "male_steffan",
+          "step": "step_3_voice_lock"
+        },
+        "orig_f0_hz": {
+          "value": 126.3,
+          "step": "step_3_voice_lock"
+        },
+        "target_emo_cat": {
+          "value": "angry",
+          "step": "step_4_emotion_target"
+        },
+        "target_intensity": {
+          "value": 0.38,
+          "step": "step_4_emotion_target"
+        },
+        "target_arousal": {
+          "value": 0.513,
+          "step": "step_4_emotion_target"
+        },
+        "target_valence": {
+          "value": 0.507,
+          "step": "step_4_emotion_target"
+        },
+        "ko_ser_emo": {
+          "value": "ang",
+          "step": "step_4_emotion_target"
+        },
+        "ref_text": {
+          "value": "I did that repeatedly.",
+          "step": "step_5_translate_meaning"
+        },
+        "target_lang": {
+          "value": "en",
+          "step": "step_5_translate_meaning"
+        },
+        "tts_text": {
+          "value": "I performed that task repeatedly.",
+          "step": "step_6_timing_fit"
+        },
+        "rewritten": {
+          "value": true,
+          "step": "step_6_timing_fit"
+        },
+        "rewrite_reason": {
+          "value": "needed longer by 250ms (init=-250ms)",
+          "step": "step_6_timing_fit"
+        },
+        "meaning_justification": {
+          "value": "Fallback sim=0.94",
+          "step": "step_6_timing_fit"
+        },
+        "placed_start": {
+          "value": 1.9,
+          "step": "step_9_stack"
+        },
+        "placed_end": {
+          "value": 4.055,
+          "step": "step_9_stack"
+        },
+        "end_delta_ms": {
+          "value": -145,
+          "step": "step_6_timing_fit"
+        },
+        "engine_used": {
+          "value": "ChatterboxTTS",
+          "step": "step_7_tts_select"
+        },
+        "anchor_style": {
+          "value": "angry",
+          "step": "step_7_tts_select"
+        },
+        "word_overlap": {
+          "value": 1.0,
+          "step": "step_7_tts_select"
+        },
+        "utmos": {
+          "value": 4.265,
+          "step": "step_7_tts_select"
+        },
+        "tts_calls": {
+          "value": 3,
+          "step": "step_7_tts_select"
+        },
+        "pre_stack_verified": {
+          "value": true,
+          "step": "step_8_metadata_check"
+        },
+        "dub_gender": {
+          "value": "M",
+          "step": "step_8_metadata_check"
+        },
+        "dub_age_band": {
+          "value": "adult",
+          "step": "step_8_metadata_check"
+        },
+        "emo_emb_cos": {
+          "value": 0.845,
+          "step": "step_8_metadata_check"
+        },
+        "arousal_delta": {
+          "value": 0.033,
+          "step": "step_8_metadata_check"
+        },
+        "emo_pass": {
+          "value": true,
+          "step": "step_8_metadata_check"
+        },
+        "stacked": {
+          "value": true,
+          "step": "step_9_stack"
+        },
+        "is_overlapping": {
+          "value": false,
+          "step": "step_9_stack"
+        }
+      },
+      "steps": {
+        "step_1_speech_detect": {
+          "frozen": true,
+          "ts": "13:36:01",
+          "data": {
+            "has_speech": true,
+            "decision": "dub",
+            "speech_evidence": {
+              "vocals_db": -20.3,
+              "reason": "clear_vocals_energy"
+            }
+          }
+        },
+        "step_2_source_asr": {
+          "frozen": true,
+          "ts": "13:36:01",
+          "data": {
+            "ko_asr": "반복이었어요 계속",
+            "source_lang": "ko",
+            "verified": true
+          }
+        },
+        "step_3_voice_lock": {
+          "frozen": true,
+          "ts": "13:36:18",
+          "data": {
+            "character_id": "show_char_001_M",
+            "orig_gender": "M",
+            "orig_age_band": "adult",
+            "locked_anchor": "male_steffan",
+            "orig_f0_hz": 126.3
+          }
+        },
+        "step_4_emotion_target": {
+          "frozen": true,
+          "ts": "13:36:18",
+          "data": {
+            "target_emo_cat": "angry",
+            "target_intensity": 0.38,
+            "target_arousal": 0.513,
+            "target_valence": 0.507,
+            "ko_ser_emo": "ang"
+          }
+        },
+        "step_5_translate_meaning": {
+          "frozen": true,
+          "ts": "13:36:18",
+          "data": {
+            "ref_text": "I did that repeatedly.",
+            "target_lang": "en"
+          }
+        },
+        "step_6_timing_fit": {
+          "frozen": true,
+          "ts": "13:36:58",
+          "data": {
+            "tts_text": "I performed that task repeatedly.",
+            "rewritten": true,
+            "rewrite_reason": "needed longer by 250ms (init=-250ms)",
+            "meaning_justification": "Fallback sim=0.94",
+            "placed_start": 1.9,
+            "placed_end": 4.055,
+            "end_delta_ms": -145
+          }
+        },
+        "step_7_tts_select": {
+          "frozen": true,
+          "ts": "13:36:58",
+          "data": {
+            "engine_used": "ChatterboxTTS",
+            "anchor_style": "angry",
+            "word_overlap": 1.0,
+            "utmos": 4.265,
+            "tts_calls": 3
+          }
+        },
+        "step_8_metadata_check": {
+          "frozen": true,
+          "ts": "13:36:58",
+          "data": {
+            "pre_stack_verified": true,
+            "dub_gender": "M",
+            "dub_age_band": "adult",
+            "emo_emb_cos": 0.845,
+            "arousal_delta": 0.033,
+            "emo_pass": true
+          }
+        },
+        "step_9_stack": {
+          "frozen": true,
+          "ts": "13:42:58",
+          "data": {
+            "stacked": true,
+            "placed_start": 1.9,
+            "placed_end": 4.055,
+            "is_overlapping": false
+          }
+        }
+      }
+    },
+    "sent_0002": {
+      "line_id": "sent_0002",
+      "frozen_fields": {
+        "has_speech": {
+          "value": true,
+          "step": "step_1_speech_detect"
+        },
+        "decision": {
+          "value": "dub",
+          "step": "step_1_speech_detect"
+        },
+        "speech_evidence": {
+          "value": {
+            "vocals_db": -19.6,
+            "reason": "clear_vocals_energy"
+          },
+          "step": "step_1_speech_detect"
+        },
+        "ko_asr": {
+          "value": "24시간 어디서나 살 수 있으니까",
+          "step": "step_2_source_asr"
+        },
+        "source_lang": {
+          "value": "ko",
+          "step": "step_2_source_asr"
+        },
+        "verified": {
+          "value": true,
+          "step": "step_2_source_asr"
+        },
+        "character_id": {
+          "value": "show_char_002_M",
+          "step": "step_3_voice_lock"
+        },
+        "orig_gender": {
+          "value": "M",
+          "step": "step_3_voice_lock"
+        },
+        "orig_age_band": {
+          "value": "adult",
+          "step": "step_3_voice_lock"
+        },
+        "locked_anchor": {
+          "value": "male_ryan",
+          "step": "step_3_voice_lock"
+        },
+        "orig_f0_hz": {
+          "value": 126.3,
+          "step": "step_3_voice_lock"
+        },
+        "target_emo_cat": {
+          "value": "neutral",
+          "step": "step_4_emotion_target"
+        },
+        "target_intensity": {
+          "value": 0.25,
+          "step": "step_4_emotion_target"
+        },
+        "target_arousal": {
+          "value": 0.396,
+          "step": "step_4_emotion_target"
+        },
+        "target_valence": {
+          "value": 0.594,
+          "step": "step_4_emotion_target"
+        },
+        "ko_ser_emo": {
+          "value": "neu",
+          "step": "step_4_emotion_target"
+        },
+        "ref_text": {
+          "value": "You could buy them anywhere, 24 hours a day.",
+          "step": "step_5_translate_meaning"
+        },
+        "target_lang": {
+          "value": "en",
+          "step": "step_5_translate_meaning"
+        },
+        "tts_text": {
+          "value": "You could find them anytime, 24 hours a day.",
+          "step": "step_6_timing_fit"
+        },
+        "rewritten": {
+          "value": true,
+          "step": "step_6_timing_fit"
+        },
+        "rewrite_reason": {
+          "value": "needed longer by 250ms (init=-250ms)",
+          "step": "step_6_timing_fit"
+        },
+        "meaning_justification": {
+          "value": "This candidate accurately reflects the original Korean sentence, conveying that drugs are available anytime, 24 hours a day.",
+          "step": "step_6_timing_fit"
+        },
+        "placed_start": {
+          "value": 4.95,
+          "step": "step_9_stack"
+        },
+        "placed_end": {
+          "value": 7.87,
+          "step": "step_9_stack"
+        },
+        "end_delta_ms": {
+          "value": -220,
+          "step": "step_6_timing_fit"
+        },
+        "engine_used": {
+          "value": "ChatterboxTTS",
+          "step": "step_7_tts_select"
+        },
+        "anchor_style": {
+          "value": "neutral",
+          "step": "step_7_tts_select"
+        },
+        "word_overlap": {
+          "value": 1.0,
+          "step": "step_7_tts_select"
+        },
+        "utmos": {
+          "value": 4.428,
+          "step": "step_7_tts_select"
+        },
+        "tts_calls": {
+          "value": 3,
+          "step": "step_7_tts_select"
+        },
+        "pre_stack_verified": {
+          "value": false,
+          "step": "step_8_metadata_check"
+        },
+        "dub_gender": {
+          "value": "M",
+          "step": "step_8_metadata_check"
+        },
+        "dub_age_band": {
+          "value": "adult",
+          "step": "step_8_metadata_check"
+        },
+        "emo_emb_cos": {
+          "value": 0.734,
+          "step": "step_8_metadata_check"
+        },
+        "arousal_delta": {
+          "value": 0.167,
+          "step": "step_8_metadata_check"
+        },
+        "emo_pass": {
+          "value": true,
+          "step": "step_8_metadata_check"
+        },
+        "stacked": {
+          "value": true,
+          "step": "step_9_stack"
+        },
+        "is_overlapping": {
+          "value": false,
+          "step": "step_9_stack"
+        }
+      },
+      "steps": {
+        "step_1_speech_detect": {
+          "frozen": true,
+          "ts": "13:36:01",
+          "data": {
+            "has_speech": true,
+            "decision": "dub",
+            "speech_evidence": {
+              "vocals_db": -19.6,
+              "reason": "clear_vocals_energy"
+            }
+          }
+        },
+        "step_2_source_asr": {
+          "frozen": true,
+          "ts": "13:36:01",
+          "data": {
+            "ko_asr": "24시간 어디서나 살 수 있으니까",
+            "source_lang": "ko",
+            "verified": true
+          }
+        },
+        "step_3_voice_lock": {
+          "frozen": true,
+          "ts": "13:36:18",
+          "data": {
+            "character_id": "show_char_002_M",
+            "orig_gender": "M",
+            "orig_age_band": "adult",
+            "locked_anchor": "male_ryan",
+            "orig_f0_hz": 126.3
+          }
+        },
+        "step_4_emotion_target": {
+          "frozen": true,
+          "ts": "13:36:18",
+          "data": {
+            "target_emo_cat": "neutral",
+            "target_intensity": 0.25,
+            "target_arousal": 0.396,
+            "target_valence": 0.594,
+            "ko_ser_emo": "neu"
+          }
+        },
+        "step_5_translate_meaning": {
+          "frozen": true,
+          "ts": "13:36:18",
+          "data": {
+            "ref_text": "You could buy them anywhere, 24 hours a day.",
+            "target_lang": "en"
+          }
+        },
+        "step_6_timing_fit": {
+          "frozen": true,
+          "ts": "13:37:34",
+          "data": {
+            "tts_text": "You could find them anytime, 24 hours a day.",
+            "rewritten": true,
+            "rewrite_reason": "needed longer by 250ms (init=-250ms)",
+            "meaning_justification": "This candidate accurately reflects the original Korean sentence, conveying that drugs are available anytime, 24 hours a day.",
+            "placed_start": 4.95,
+            "placed_end": 7.87,
+            "end_delta_ms": -220
+          }
+        },
+        "step_7_tts_select": {
+          "frozen": true,
+          "ts": "13:37:34",
+          "data": {
+            "engine_used": "ChatterboxTTS",
+            "anchor_style": "neutral",
+            "word_overlap": 1.0,
+            "utmos": 4.428,
+            "tts_calls": 3
+          }
+        },
+        "step_8_metadata_check": {
+          "frozen": true,
+          "ts": "13:37:34",
+          "data": {
+            "pre_stack_verified": false,
+            "dub_gender": "M",
+            "dub_age_band": "adult",
+            "emo_emb_cos": 0.734,
+            "arousal_delta": 0.167,
+            "emo_pass": true
+          }
+        },
+        "step_9_stack": {
+          "frozen": true,
+          "ts": "13:42:58",
+          "data": {
+            "stacked": true,
+            "placed_start": 4.95,
+            "placed_end": 7.87,
+            "is_overlapping": false
+          }
+        }
+      }
+    },
+    "sent_0003": {
+      "line_id": "sent_0003",
+      "frozen_fields": {
+        "has_speech": {
+          "value": true,
+          "step": "step_1_speech_detect"
+        },
+        "decision": {
+          "value": "dub",
+          "step": "step_1_speech_detect"
+        },
+        "speech_evidence": {
+          "value": {
+            "vocals_db": -21.5,
+            "reason": "clear_vocals_energy"
+          },
+          "step": "step_1_speech_detect"
+        },
+        "ko_asr": {
+          "value": "한국도 더 이상 마약청정국이 아닙니다. 인터넷을 통해서 보통 사람들도 손쉽게 마약을 구할 수 있을 만큼",
+          "step": "step_2_source_asr"
+        },
+        "source_lang": {
+          "value": "ko",
+          "step": "step_2_source_asr"
+        },
+        "verified": {
+          "value": true,
+          "step": "step_2_source_asr"
+        },
+        "character_id": {
+          "value": "show_char_004_F",
+          "step": "step_3_voice_lock"
+        },
+        "orig_gender": {
+          "value": "F",
+          "step": "step_3_voice_lock"
+        },
+        "orig_age_band": {
+          "value": "adult",
+          "step": "step_3_voice_lock"
+        },
+        "locked_anchor": {
+          "value": "female_sonia",
+          "step": "step_3_voice_lock"
+        },
+        "orig_f0_hz": {
+          "value": 272.3,
+          "step": "step_3_voice_lock"
+        },
+        "target_emo_cat": {
+          "value": "shouting",
+          "step": "step_4_emotion_target"
+        },
+        "target_intensity": {
+          "value": 0.7,
+          "step": "step_4_emotion_target"
+        },
+        "target_arousal": {
+          "value": 0.776,
+          "step": "step_4_emotion_target"
+        },
+        "target_valence": {
+          "value": 0.362,
+          "step": "step_4_emotion_target"
+        },
+        "ko_ser_emo": {
+          "value": "ang",
+          "step": "step_4_emotion_target"
+        },
+        "ref_text": {
+          "value": "Korea is no longer a drug-free country with even ordinary people now able to easily obtain drugs online.",
+          "step": "step_5_translate_meaning"
+        },
+        "target_lang": {
+          "value": "en",
+          "step": "step_5_translate_meaning"
+        },
+        "tts_text": {
+          "value": "Korea is no longer a drug-free country with even ordinary people now able to easily obtain drugs online.",
+          "step": "step_6_timing_fit"
+        },
+        "rewritten": {
+          "value": false,
+          "step": "step_6_timing_fit"
+        },
+        "rewrite_reason": {
+          "value": "exact ref",
+          "step": "step_6_timing_fit"
+        },
+        "meaning_justification": {
+          "value": "Exact original reference text.",
+          "step": "step_6_timing_fit"
+        },
+        "placed_start": {
+          "value": 8.97,
+          "step": "step_9_stack"
+        },
+        "placed_end": {
+          "value": 16.48,
+          "step": "step_9_stack"
+        },
+        "end_delta_ms": {
+          "value": -20,
+          "step": "step_6_timing_fit"
+        },
+        "engine_used": {
+          "value": "ChatterboxTTS",
+          "step": "step_7_tts_select"
+        },
+        "anchor_style": {
+          "value": "angry",
+          "step": "step_7_tts_select"
+        },
+        "word_overlap": {
+          "value": 1.0,
+          "step": "step_7_tts_select"
+        },
+        "utmos": {
+          "value": 4.252,
+          "step": "step_7_tts_select"
+        },
+        "tts_calls": {
+          "value": 2,
+          "step": "step_7_tts_select"
+        },
+        "pre_stack_verified": {
+          "value": true,
+          "step": "step_8_metadata_check"
+        },
+        "dub_gender": {
+          "value": "F",
+          "step": "step_8_metadata_check"
+        },
+        "dub_age_band": {
+          "value": "adult",
+          "step": "step_8_metadata_check"
+        },
+        "emo_emb_cos": {
+          "value": 0.916,
+          "step": "step_8_metadata_check"
+        },
+        "arousal_delta": {
+          "value": 0.047,
+          "step": "step_8_metadata_check"
+        },
+        "emo_pass": {
+          "value": true,
+          "step": "step_8_metadata_check"
+        },
+        "stacked": {
+          "value": true,
+          "step": "step_9_stack"
+        },
+        "is_overlapping": {
+          "value": false,
+          "step": "step_9_stack"
+        }
+      },
+      "steps": {
+        "step_1_speech_detect": {
+          "frozen": true,
+          "ts": "13:36:01",
+          "data": {
+            "has_speech": true,
+            "decision": "dub",
+            "speech_evidence": {
+              "vocals_db": -21.5,
+              "reason": "clear_vocals_energy"
+            }
+          }
+        },
+        "step_2_source_asr": {
+          "frozen": true,
+          "ts": "13:36:01",
+          "data": {
+            "ko_asr": "한국도 더 이상 마약청정국이 아닙니다. 인터넷을 통해서 보통 사람들도 손쉽게 마약을 구할 수 있을 만큼",
+            "source_lang": "ko",
+            "verified": true
+          }
+        },
+        "step_3_voice_lock": {
+          "frozen": true,
+          "ts": "13:36:18",
+          "data": {
+            "character_id": "show_char_004_F",
+            "orig_gender": "F",
+            "orig_age_band": "adult",
+            "locked_anchor": "female_sonia",
+            "orig_f0_hz": 272.3
+          }
+        },
+        "step_4_emotion_target": {
+          "frozen": true,
+          "ts": "13:36:18",
+          "data": {
+            "target_emo_cat": "shouting",
+            "target_intensity": 0.7,
+            "target_arousal": 0.776,
+            "target_valence": 0.362,
+            "ko_ser_emo": "ang"
+          }
+        },
+        "step_5_translate_meaning": {
+          "frozen": true,
+          "ts": "13:36:18",
+          "data": {
+            "ref_text": "Korea is no longer a drug-free country with even ordinary people now able to easily obtain drugs online.",
+            "target_lang": "en"
+          }
+        },
+        "step_6_timing_fit": {
+          "frozen": true,
+          "ts": "13:37:50",
+          "data": {
+            "tts_text": "Korea is no longer a drug-free country with even ordinary people now able to easily obtain drugs online.",
+            "rewritten": false,
+            "rewrite_reason": "exact ref",
+            "meaning_justification": "Exact original reference text.",
+            "placed_start": 8.97,
+            "placed_end": 16.48,
+            "end_delta_ms": -20
+          }
+        },
+        "step_7_tts_select": {
+          "frozen": true,
+          "ts": "13:37:50",
+          "data": {
+            "engine_used": "ChatterboxTTS",
+            "anchor_style": "angry",
+            "word_overlap": 1.0,
+            "utmos": 4.252,
+            "tts_calls": 2
+          }
+        },
+        "step_8_metadata_check": {
+          "frozen": true,
+          "ts": "13:37:50",
+          "data": {
+            "pre_stack_verified": true,
+            "dub_gender": "F",
+            "dub_age_band": "adult",
+            "emo_emb_cos": 0.916,
+            "arousal_delta": 0.047,
+            "emo_pass": true
+          }
+        },
+        "step_9_stack": {
+          "frozen": true,
+          "ts": "13:42:58",
+          "data": {
+            "stacked": true,
+            "placed_start": 8.97,
+            "placed_end": 16.48,
+            "is_overlapping": false
+          }
+        }
+      }
+    },
+    "sent_0004": {
+      "line_id": "sent_0004",
+      "frozen_fields": {
+        "has_speech": {
+          "value": true,
+          "step": "step_1_speech_detect"
+        },
+        "decision": {
+          "value": "dub",
+          "step": "step_1_speech_detect"
+        },
+        "speech_evidence": {
+          "value": {
+            "vocals_db": -18.2,
+            "reason": "clear_vocals_energy"
+          },
+          "step": "step_1_speech_detect"
+        },
+        "ko_asr": {
+          "value": "30분 정도밖에 안 걸렸던 것 같아요",
+          "step": "step_2_source_asr"
+        },
+        "source_lang": {
+          "value": "ko",
+          "step": "step_2_source_asr"
+        },
+        "verified": {
+          "value": true,
+          "step": "step_2_source_asr"
+        },
+        "character_id": {
+          "value": "show_char_001_M",
+          "step": "step_3_voice_lock"
+        },
+        "orig_gender": {
+          "value": "M",
+          "step": "step_3_voice_lock"
+        },
+        "orig_age_band": {
+          "value": "adult",
+          "step": "step_3_voice_lock"
+        },
+        "locked_anchor": {
+          "value": "male_steffan",
+          "step": "step_3_voice_lock"
+        },
+        "orig_f0_hz": {
+          "value": 115.1,
+          "step": "step_3_voice_lock"
+        },
+        "target_emo_cat": {
+          "value": "angry",
+          "step": "step_4_emotion_target"
+        },
+        "target_intensity": {
+          "value": 0.49,
+          "step": "step_4_emotion_target"
+        },
+        "target_arousal": {
+          "value": 0.599,
+          "step": "step_4_emotion_target"
+        },
+        "target_valence": {
+          "value": 0.605,
+          "step": "step_4_emotion_target"
+        },
+        "ko_ser_emo": {
+          "value": "ang",
+          "step": "step_4_emotion_target"
+        },
+        "ref_text": {
+          "value": "I think it only took 30 minutes.",
+          "step": "step_5_translate_meaning"
+        },
+        "target_lang": {
+          "value": "en",
+          "step": "step_5_translate_meaning"
+        },
+        "tts_text": {
+          "value": "I think it only took 30 minutes.",
+          "step": "step_6_timing_fit"
+        },
+        "rewritten": {
+          "value": false,
+          "step": "step_6_timing_fit"
+        },
+        "rewrite_reason": {
+          "value": "exact ref",
+          "step": "step_6_timing_fit"
+        },
+        "meaning_justification": {
+          "value": "Exact original reference text.",
+          "step": "step_6_timing_fit"
+        },
+        "placed_start": {
+          "value": 16.5,
+          "step": "step_9_stack"
+        },
+        "placed_end": {
+          "value": 18.48,
+          "step": "step_9_stack"
+        },
+        "end_delta_ms": {
+          "value": 0,
+          "step": "step_6_timing_fit"
+        },
+        "engine_used": {
+          "value": "ChatterboxTTS",
+          "step": "step_7_tts_select"
+        },
+        "anchor_style": {
+          "value": "angry",
+          "step": "step_7_tts_select"
+        },
+        "word_overlap": {
+          "value": 1.0,
+          "step": "step_7_tts_select"
+        },
+        "utmos": {
+          "value": 4.191,
+          "step": "step_7_tts_select"
+        },
+        "tts_calls": {
+          "value": 1,
+          "step": "step_7_tts_select"
+        },
+        "pre_stack_verified": {
+          "value": true,
+          "step": "step_8_metadata_check"
+        },
+        "dub_gender": {
+          "value": "M",
+          "step": "step_8_metadata_check"
+        },
+        "dub_age_band": {
+          "value": "adult",
+          "step": "step_8_metadata_check"
+        },
+        "emo_emb_cos": {
+          "value": 0.81,
+          "step": "step_8_metadata_check"
+        },
+        "arousal_delta": {
+          "value": 0.022,
+          "step": "step_8_metadata_check"
+        },
+        "emo_pass": {
+          "value": true,
+          "step": "step_8_metadata_check"
+        },
+        "stacked": {
+          "value": true,
+          "step": "step_9_stack"
+        },
+        "is_overlapping": {
+          "value": false,
+          "step": "step_9_stack"
+        }
+      },
+      "steps": {
+        "step_1_speech_detect": {
+          "frozen": true,
+          "ts": "13:36:01",
+          "data": {
+            "has_speech": true,
+            "decision": "dub",
+            "speech_evidence": {
+              "vocals_db": -18.2,
+              "reason": "clear_vocals_energy"
+            }
+          }
+        },
+        "step_2_source_asr": {
+          "frozen": true,
+          "ts": "13:36:01",
+          "data": {
+            "ko_asr": "30분 정도밖에 안 걸렸던 것 같아요",
+            "source_lang": "ko",
+            "verified": true
+          }
+        },
+        "step_3_voice_lock": {
+          "frozen": true,
+          "ts": "13:36:18",
+          "data": {
+            "character_id": "show_char_001_M",
+            "orig_gender": "M",
+            "orig_age_band": "adult",
+            "locked_anchor": "male_steffan",
+            "orig_f0_hz": 115.1
+          }
+        },
+        "step_4_emotion_target": {
+          "frozen": true,
+          "ts": "13:36:18",
+          "data": {
+            "target_emo_cat": "angry",
+            "target_intensity": 0.49,
+            "target_arousal": 0.599,
+            "target_valence": 0.605,
+            "ko_ser_emo": "ang"
+          }
+        },
+        "step_5_translate_meaning": {
+          "frozen": true,
+          "ts": "13:36:18",
+          "data": {
+            "ref_text": "I think it only took 30 minutes.",
+            "target_lang": "en"
+          }
+        },
+        "step_6_timing_fit": {
+          "frozen": true,
+          "ts": "13:37:57",
+          "data": {
+            "tts_text": "I think it only took 30 minutes.",
+            "rewritten": false,
+            "rewrite_reason": "exact ref",
+            "meaning_justification": "Exact original reference text.",
+            "placed_start": 16.5,
+            "placed_end": 18.48,
+            "end_delta_ms": 0
+          }
+        },
+        "step_7_tts_select": {
+          "frozen": true,
+          "ts": "13:37:57",
+          "data": {
+            "engine_used": "ChatterboxTTS",
+            "anchor_style": "angry",
+            "word_overlap": 1.0,
+            "utmos": 4.191,
+            "tts_calls": 1
+          }
+        },
+        "step_8_metadata_check": {
+          "frozen": true,
+          "ts": "13:37:57",
+          "data": {
+            "pre_stack_verified": true,
+            "dub_gender": "M",
+            "dub_age_band": "adult",
+            "emo_emb_cos": 0.81,
+            "arousal_delta": 0.022,
+            "emo_pass": true
+          }
+        },
+        "step_9_stack": {
+          "frozen": true,
+          "ts": "13:42:58",
+          "data": {
+            "stacked": true,
+            "placed_start": 16.5,
+            "placed_end": 18.48,
+            "is_overlapping": false
+          }
+        }
+      }
+    },
+    "sent_0005": {
+      "line_id": "sent_0005",
+      "frozen_fields": {
+        "has_speech": {
+          "value": true,
+          "step": "step_1_speech_detect"
+        },
+        "decision": {
+          "value": "dub",
+          "step": "step_1_speech_detect"
+        },
+        "speech_evidence": {
+          "value": {
+            "vocals_db": -18.0,
+            "reason": "clear_vocals_energy"
+          },
+          "step": "step_1_speech_detect"
+        },
+        "ko_asr": {
+          "value": "식당 가면 메뉴덕혀 있는 것처럼",
+          "step": "step_2_source_asr"
+        },
+        "source_lang": {
+          "value": "ko",
+          "step": "step_2_source_asr"
+        },
+        "verified": {
+          "value": true,
+          "step": "step_2_source_asr"
+        },
+        "character_id": {
+          "value": "show_char_001_M",
+          "step": "step_3_voice_lock"
+        },
+        "orig_gender": {
+          "value": "M",
+          "step": "step_3_voice_lock"
+        },
+        "orig_age_band": {
+          "value": "adult",
+          "step": "step_3_voice_lock"
+        },
+        "locked_anchor": {
+          "value": "male_steffan",
+          "step": "step_3_voice_lock"
+        },
+        "orig_f0_hz": {
+          "value": 136.1,
+          "step": "step_3_voice_lock"
+        },
+        "target_emo_cat": {
+          "value": "happy",
+          "step": "step_4_emotion_target"
+        },
+        "target_intensity": {
+          "value": 0.5,
+          "step": "step_4_emotion_target"
+        },
+        "target_arousal": {
+          "value": 0.61,
+          "step": "step_4_emotion_target"
+        },
+        "target_valence": {
+          "value": 0.671,
+          "step": "step_4_emotion_target"
+        },
+        "ko_ser_emo": {
+          "value": "hap",
+          "step": "step_4_emotion_target"
+        },
+        "ref_text": {
+          "value": "It was like a menu at a restaurant.",
+          "step": "step_5_translate_meaning"
+        },
+        "target_lang": {
+          "value": "en",
+          "step": "step_5_translate_meaning"
+        },
+        "tts_text": {
+          "value": "It was like a menu at a restaurant.",
+          "step": "step_6_timing_fit"
+        },
+        "rewritten": {
+          "value": false,
+          "step": "step_6_timing_fit"
+        },
+        "rewrite_reason": {
+          "value": "exact ref",
+          "step": "step_6_timing_fit"
+        },
+        "meaning_justification": {
+          "value": "Exact original reference text.",
+          "step": "step_6_timing_fit"
+        },
+        "placed_start": {
+          "value": 18.56,
+          "step": "step_9_stack"
+        },
+        "placed_end": {
+          "value": 20.94,
+          "step": "step_9_stack"
+        },
+        "end_delta_ms": {
+          "value": -420,
+          "step": "step_6_timing_fit"
+        },
+        "engine_used": {
+          "value": "ChatterboxTTS",
+          "step": "step_7_tts_select"
+        },
+        "anchor_style": {
+          "value": "excited",
+          "step": "step_7_tts_select"
+        },
+        "word_overlap": {
+          "value": 1.0,
+          "step": "step_7_tts_select"
+        },
+        "utmos": {
+          "value": 4.361,
+          "step": "step_7_tts_select"
+        },
+        "tts_calls": {
+          "value": 2,
+          "step": "step_7_tts_select"
+        },
+        "pre_stack_verified": {
+          "value": false,
+          "step": "step_8_metadata_check"
+        },
+        "dub_gender": {
+          "value": "M",
+          "step": "step_8_metadata_check"
+        },
+        "dub_age_band": {
+          "value": "adult",
+          "step": "step_8_metadata_check"
+        },
+        "emo_emb_cos": {
+          "value": 0.861,
+          "step": "step_8_metadata_check"
+        },
+        "arousal_delta": {
+          "value": 0.023,
+          "step": "step_8_metadata_check"
+        },
+        "emo_pass": {
+          "value": true,
+          "step": "step_8_metadata_check"
+        },
+        "stacked": {
+          "value": true,
+          "step": "step_9_stack"
+        },
+        "is_overlapping": {
+          "value": false,
+          "step": "step_9_stack"
+        }
+      },
+      "steps": {
+        "step_1_speech_detect": {
+          "frozen": true,
+          "ts": "13:36:01",
+          "data": {
+            "has_speech": true,
+            "decision": "dub",
+            "speech_evidence": {
+              "vocals_db": -18.0,
+              "reason": "clear_vocals_energy"
+            }
+          }
+        },
+        "step_2_source_asr": {
+          "frozen": true,
+          "ts": "13:36:01",
+          "data": {
+            "ko_asr": "식당 가면 메뉴덕혀 있는 것처럼",
+            "source_lang": "ko",
+            "verified": true
+          }
+        },
+        "step_3_voice_lock": {
+          "frozen": true,
+          "ts": "13:36:18",
+          "data": {
+            "character_id": "show_char_001_M",
+            "orig_gender": "M",
+            "orig_age_band": "adult",
+            "locked_anchor": "male_steffan",
+            "orig_f0_hz": 136.1
+          }
+        },
+        "step_4_emotion_target": {
+          "frozen": true,
+          "ts": "13:36:18",
+          "data": {
+            "target_emo_cat": "happy",
+            "target_intensity": 0.5,
+            "target_arousal": 0.61,
+            "target_valence": 0.671,
+            "ko_ser_emo": "hap"
+          }
+        },
+        "step_5_translate_meaning": {
+          "frozen": true,
+          "ts": "13:36:18",
+          "data": {
+            "ref_text": "It was like a menu at a restaurant.",
+            "target_lang": "en"
+          }
+        },
+        "step_6_timing_fit": {
+          "frozen": true,
+          "ts": "13:38:43",
+          "data": {
+            "tts_text": "It was like a menu at a restaurant.",
+            "rewritten": false,
+            "rewrite_reason": "exact ref",
+            "meaning_justification": "Exact original reference text.",
+            "placed_start": 18.56,
+            "placed_end": 20.94,
+            "end_delta_ms": -420
+          }
+        },
+        "step_7_tts_select": {
+          "frozen": true,
+          "ts": "13:38:43",
+          "data": {
+            "engine_used": "ChatterboxTTS",
+            "anchor_style": "excited",
+            "word_overlap": 1.0,
+            "utmos": 4.361,
+            "tts_calls": 2
+          }
+        },
+        "step_8_metadata_check": {
+          "frozen": true,
+          "ts": "13:38:43",
+          "data": {
+            "pre_stack_verified": false,
+            "dub_gender": "M",
+            "dub_age_band": "adult",
+            "emo_emb_cos": 0.861,
+            "arousal_delta": 0.023,
+            "emo_pass": true
+          }
+        },
+        "step_9_stack": {
+          "frozen": true,
+          "ts": "13:42:58",
+          "data": {
+            "stacked": true,
+            "placed_start": 18.56,
+            "placed_end": 20.94,
+            "is_overlapping": false
+          }
+        }
+      }
+    },
+    "sent_0006": {
+      "line_id": "sent_0006",
+      "frozen_fields": {
+        "has_speech": {
+          "value": true,
+          "step": "step_1_speech_detect"
+        },
+        "decision": {
+          "value": "dub",
+          "step": "step_1_speech_detect"
+        },
+        "speech_evidence": {
+          "value": {
+            "vocals_db": -21.8,
+            "reason": "clear_vocals_energy"
+          },
+          "step": "step_1_speech_detect"
+        },
+        "ko_asr": {
+          "value": "여보세요?",
+          "step": "step_2_source_asr"
+        },
+        "source_lang": {
+          "value": "ko",
+          "step": "step_2_source_asr"
+        },
+        "verified": {
+          "value": true,
+          "step": "step_2_source_asr"
+        },
+        "character_id": {
+          "value": "show_char_005_F",
+          "step": "step_3_voice_lock"
+        },
+        "orig_gender": {
+          "value": "F",
+          "step": "step_3_voice_lock"
+        },
+        "orig_age_band": {
+          "value": "adult",
+          "step": "step_3_voice_lock"
+        },
+        "locked_anchor": {
+          "value": "female_libby",
+          "step": "step_3_voice_lock"
+        },
+        "orig_f0_hz": {
+          "value": 253.3,
+          "step": "step_3_voice_lock"
+        },
+        "target_emo_cat": {
+          "value": "neutral",
+          "step": "step_4_emotion_target"
+        },
+        "target_intensity": {
+          "value": 0.55,
+          "step": "step_4_emotion_target"
+        },
+        "target_arousal": {
+          "value": 0.648,
+          "step": "step_4_emotion_target"
+        },
+        "target_valence": {
+          "value": 0.59,
+          "step": "step_4_emotion_target"
+        },
+        "ko_ser_emo": {
+          "value": "neu",
+          "step": "step_4_emotion_target"
+        },
+        "ref_text": {
+          "value": "Hello?",
+          "step": "step_5_translate_meaning"
+        },
+        "target_lang": {
+          "value": "en",
+          "step": "step_5_translate_meaning"
+        },
+        "tts_text": {
+          "value": "Hi there, can you respond?",
+          "step": "step_6_timing_fit"
+        },
+        "rewritten": {
+          "value": true,
+          "step": "step_6_timing_fit"
+        },
+        "rewrite_reason": {
+          "value": "needed longer by 375ms (init=-495ms)",
+          "step": "step_6_timing_fit"
+        },
+        "meaning_justification": {
+          "value": "Matches the reference translation.",
+          "step": "step_6_timing_fit"
+        },
+        "placed_start": {
+          "value": 24.37,
+          "step": "step_9_stack"
+        },
+        "placed_end": {
+          "value": 25.67,
+          "step": "step_9_stack"
+        },
+        "end_delta_ms": {
+          "value": 480,
+          "step": "step_6_timing_fit"
+        },
+        "engine_used": {
+          "value": "ChatterboxTTS",
+          "step": "step_7_tts_select"
+        },
+        "anchor_style": {
+          "value": "neutral",
+          "step": "step_7_tts_select"
+        },
+        "word_overlap": {
+          "value": 1.0,
+          "step": "step_7_tts_select"
+        },
+        "utmos": {
+          "value": 4.418,
+          "step": "step_7_tts_select"
+        },
+        "tts_calls": {
+          "value": 5,
+          "step": "step_7_tts_select"
+        },
+        "pre_stack_verified": {
+          "value": false,
+          "step": "step_8_metadata_check"
+        },
+        "dub_gender": {
+          "value": "F",
+          "step": "step_8_metadata_check"
+        },
+        "dub_age_band": {
+          "value": "adult",
+          "step": "step_8_metadata_check"
+        },
+        "emo_emb_cos": {
+          "value": 0.822,
+          "step": "step_8_metadata_check"
+        },
+        "arousal_delta": {
+          "value": 0.087,
+          "step": "step_8_metadata_check"
+        },
+        "emo_pass": {
+          "value": true,
+          "step": "step_8_metadata_check"
+        },
+        "stacked": {
+          "value": true,
+          "step": "step_9_stack"
+        },
+        "is_overlapping": {
+          "value": false,
+          "step": "step_9_stack"
+        }
+      },
+      "steps": {
+        "step_1_speech_detect": {
+          "frozen": true,
+          "ts": "13:36:01",
+          "data": {
+            "has_speech": true,
+            "decision": "dub",
+            "speech_evidence": {
+              "vocals_db": -21.8,
+              "reason": "clear_vocals_energy"
+            }
+          }
+        },
+        "step_2_source_asr": {
+          "frozen": true,
+          "ts": "13:36:01",
+          "data": {
+            "ko_asr": "여보세요?",
+            "source_lang": "ko",
+            "verified": true
+          }
+        },
+        "step_3_voice_lock": {
+          "frozen": true,
+          "ts": "13:36:18",
+          "data": {
+            "character_id": "show_char_005_F",
+            "orig_gender": "F",
+            "orig_age_band": "adult",
+            "locked_anchor": "female_libby",
+            "orig_f0_hz": 253.3
+          }
+        },
+        "step_4_emotion_target": {
+          "frozen": true,
+          "ts": "13:36:18",
+          "data": {
+            "target_emo_cat": "neutral",
+            "target_intensity": 0.55,
+            "target_arousal": 0.648,
+            "target_valence": 0.59,
+            "ko_ser_emo": "neu"
+          }
+        },
+        "step_5_translate_meaning": {
+          "frozen": true,
+          "ts": "13:36:18",
+          "data": {
+            "ref_text": "Hello?",
+            "target_lang": "en"
+          }
+        },
+        "step_6_timing_fit": {
+          "frozen": true,
+          "ts": "13:39:21",
+          "data": {
+            "tts_text": "Hi there, can you respond?",
+            "rewritten": true,
+            "rewrite_reason": "needed longer by 375ms (init=-495ms)",
+            "meaning_justification": "Matches the reference translation.",
+            "placed_start": 24.37,
+            "placed_end": 25.67,
+            "end_delta_ms": 480
+          }
+        },
+        "step_7_tts_select": {
+          "frozen": true,
+          "ts": "13:39:21",
+          "data": {
+            "engine_used": "ChatterboxTTS",
+            "anchor_style": "neutral",
+            "word_overlap": 1.0,
+            "utmos": 4.418,
+            "tts_calls": 5
+          }
+        },
+        "step_8_metadata_check": {
+          "frozen": true,
+          "ts": "13:39:21",
+          "data": {
+            "pre_stack_verified": false,
+            "dub_gender": "F",
+            "dub_age_band": "adult",
+            "emo_emb_cos": 0.822,
+            "arousal_delta": 0.087,
+            "emo_pass": true
+          }
+        },
+        "step_9_stack": {
+          "frozen": true,
+          "ts": "13:42:58",
+          "data": {
+            "stacked": true,
+            "placed_start": 24.37,
+            "placed_end": 25.67,
+            "is_overlapping": false
+          }
+        }
+      }
+    },
+    "sent_0007": {
+      "line_id": "sent_0007",
+      "frozen_fields": {
+        "has_speech": {
+          "value": true,
+          "step": "step_1_speech_detect"
+        },
+        "decision": {
+          "value": "dub",
+          "step": "step_1_speech_detect"
+        },
+        "speech_evidence": {
+          "value": {
+            "vocals_db": -19.9,
+            "reason": "clear_vocals_energy"
+          },
+          "step": "step_1_speech_detect"
+        },
+        "ko_asr": {
+          "value": "제가 김기현은 통화 못하고",
+          "step": "step_2_source_asr"
+        },
+        "source_lang": {
+          "value": "ko",
+          "step": "step_2_source_asr"
+        },
+        "verified": {
+          "value": true,
+          "step": "step_2_source_asr"
+        },
+        "character_id": {
+          "value": "show_char_001_M",
+          "step": "step_3_voice_lock"
+        },
+        "orig_gender": {
+          "value": "M",
+          "step": "step_3_voice_lock"
+        },
+        "orig_age_band": {
+          "value": "adult",
+          "step": "step_3_voice_lock"
+        },
+        "locked_anchor": {
+          "value": "male_steffan",
+          "step": "step_3_voice_lock"
+        },
+        "orig_f0_hz": {
+          "value": 154.2,
+          "step": "step_3_voice_lock"
+        },
+        "target_emo_cat": {
+          "value": "angry",
+          "step": "step_4_emotion_target"
+        },
+        "target_intensity": {
+          "value": 0.58,
+          "step": "step_4_emotion_target"
+        },
+        "target_arousal": {
+          "value": 0.683,
+          "step": "step_4_emotion_target"
+        },
+        "target_valence": {
+          "value": 0.658,
+          "step": "step_4_emotion_target"
+        },
+        "ko_ser_emo": {
+          "value": "ang",
+          "step": "step_4_emotion_target"
+        },
+        "ref_text": {
+          "value": "I can't talk for long.",
+          "step": "step_5_translate_meaning"
+        },
+        "target_lang": {
+          "value": "en",
+          "step": "step_5_translate_meaning"
+        },
+        "tts_text": {
+          "value": "Given our limited time, I can't chat for too long.",
+          "step": "step_6_timing_fit"
+        },
+        "rewritten": {
+          "value": true,
+          "step": "step_6_timing_fit"
+        },
+        "rewrite_reason": {
+          "value": "needed longer by 635ms (init=-635ms)",
+          "step": "step_6_timing_fit"
+        },
+        "meaning_justification": {
+          "value": "Fallback sim=0.87",
+          "step": "step_6_timing_fit"
+        },
+        "placed_start": {
+          "value": 25.81,
+          "step": "step_9_stack"
+        },
+        "placed_end": {
+          "value": 28.75,
+          "step": "step_9_stack"
+        },
+        "end_delta_ms": {
+          "value": 0,
+          "step": "step_6_timing_fit"
+        },
+        "engine_used": {
+          "value": "ChatterboxTTS",
+          "step": "step_7_tts_select"
+        },
+        "anchor_style": {
+          "value": "angry",
+          "step": "step_7_tts_select"
+        },
+        "word_overlap": {
+          "value": 0.9,
+          "step": "step_7_tts_select"
+        },
+        "utmos": {
+          "value": 4.341,
+          "step": "step_7_tts_select"
+        },
+        "tts_calls": {
+          "value": 4,
+          "step": "step_7_tts_select"
+        },
+        "pre_stack_verified": {
+          "value": true,
+          "step": "step_8_metadata_check"
+        },
+        "dub_gender": {
+          "value": "M",
+          "step": "step_8_metadata_check"
+        },
+        "dub_age_band": {
+          "value": "adult",
+          "step": "step_8_metadata_check"
+        },
+        "emo_emb_cos": {
+          "value": 0.864,
+          "step": "step_8_metadata_check"
+        },
+        "arousal_delta": {
+          "value": 0.055,
+          "step": "step_8_metadata_check"
+        },
+        "emo_pass": {
+          "value": true,
+          "step": "step_8_metadata_check"
+        },
+        "stacked": {
+          "value": true,
+          "step": "step_9_stack"
+        },
+        "is_overlapping": {
+          "value": false,
+          "step": "step_9_stack"
+        }
+      },
+      "steps": {
+        "step_1_speech_detect": {
+          "frozen": true,
+          "ts": "13:36:01",
+          "data": {
+            "has_speech": true,
+            "decision": "dub",
+            "speech_evidence": {
+              "vocals_db": -19.9,
+              "reason": "clear_vocals_energy"
+            }
+          }
+        },
+        "step_2_source_asr": {
+          "frozen": true,
+          "ts": "13:36:01",
+          "data": {
+            "ko_asr": "제가 김기현은 통화 못하고",
+            "source_lang": "ko",
+            "verified": true
+          }
+        },
+        "step_3_voice_lock": {
+          "frozen": true,
+          "ts": "13:36:18",
+          "data": {
+            "character_id": "show_char_001_M",
+            "orig_gender": "M",
+            "orig_age_band": "adult",
+            "locked_anchor": "male_steffan",
+            "orig_f0_hz": 154.2
+          }
+        },
+        "step_4_emotion_target": {
+          "frozen": true,
+          "ts": "13:36:18",
+          "data": {
+            "target_emo_cat": "angry",
+            "target_intensity": 0.58,
+            "target_arousal": 0.683,
+            "target_valence": 0.658,
+            "ko_ser_emo": "ang"
+          }
+        },
+        "step_5_translate_meaning": {
+          "frozen": true,
+          "ts": "13:36:18",
+          "data": {
+            "ref_text": "I can't talk for long.",
+            "target_lang": "en"
+          }
+        },
+        "step_6_timing_fit": {
+          "frozen": true,
+          "ts": "13:39:56",
+          "data": {
+            "tts_text": "Given our limited time, I can't chat for too long.",
+            "rewritten": true,
+            "rewrite_reason": "needed longer by 635ms (init=-635ms)",
+            "meaning_justification": "Fallback sim=0.87",
+            "placed_start": 25.81,
+            "placed_end": 28.75,
+            "end_delta_ms": 0
+          }
+        },
+        "step_7_tts_select": {
+          "frozen": true,
+          "ts": "13:39:56",
+          "data": {
+            "engine_used": "ChatterboxTTS",
+            "anchor_style": "angry",
+            "word_overlap": 0.9,
+            "utmos": 4.341,
+            "tts_calls": 4
+          }
+        },
+        "step_8_metadata_check": {
+          "frozen": true,
+          "ts": "13:39:56",
+          "data": {
+            "pre_stack_verified": true,
+            "dub_gender": "M",
+            "dub_age_band": "adult",
+            "emo_emb_cos": 0.864,
+            "arousal_delta": 0.055,
+            "emo_pass": true
+          }
+        },
+        "step_9_stack": {
+          "frozen": true,
+          "ts": "13:42:58",
+          "data": {
+            "stacked": true,
+            "placed_start": 25.81,
+            "placed_end": 28.75,
+            "is_overlapping": false
+          }
+        }
+      }
+    },
+    "sent_0008": {
+      "line_id": "sent_0008",
+      "frozen_fields": {
+        "has_speech": {
+          "value": true,
+          "step": "step_1_speech_detect"
+        },
+        "decision": {
+          "value": "dub",
+          "step": "step_1_speech_detect"
+        },
+        "speech_evidence": {
+          "value": {
+            "vocals_db": -18.2,
+            "reason": "clear_vocals_energy"
+          },
+          "step": "step_1_speech_detect"
+        },
+        "ko_asr": {
+          "value": "제가 인터뷰에 응할까라고 생각을 한 이인과 더블.",
+          "step": "step_2_source_asr"
+        },
+        "source_lang": {
+          "value": "ko",
+          "step": "step_2_source_asr"
+        },
+        "verified": {
+          "value": true,
+          "step": "step_2_source_asr"
+        },
+        "character_id": {
+          "value": "show_char_003_F",
+          "step": "step_3_voice_lock"
+        },
+        "orig_gender": {
+          "value": "F",
+          "step": "step_3_voice_lock"
+        },
+        "orig_age_band": {
+          "value": "adult",
+          "step": "step_3_voice_lock"
+        },
+        "locked_anchor": {
+          "value": "female_ava",
+          "step": "step_3_voice_lock"
+        },
+        "orig_f0_hz": {
+          "value": 182.8,
+          "step": "step_3_voice_lock"
+        },
+        "target_emo_cat": {
+          "value": "happy",
+          "step": "step_4_emotion_target"
+        },
+        "target_intensity": {
+          "value": 0.48,
+          "step": "step_4_emotion_target"
+        },
+        "target_arousal": {
+          "value": 0.589,
+          "step": "step_4_emotion_target"
+        },
+        "target_valence": {
+          "value": 0.281,
+          "step": "step_4_emotion_target"
+        },
+        "ko_ser_emo": {
+          "value": "hap",
+          "step": "step_4_emotion_target"
+        },
+        "ref_text": {
+          "value": "This is actually the reason I considered doing this interview.",
+          "step": "step_5_translate_meaning"
+        },
+        "target_lang": {
+          "value": "en",
+          "step": "step_5_translate_meaning"
+        },
+        "tts_text": {
+          "value": "This is actually the genuine reason behind my choice for this interview.",
+          "step": "step_6_timing_fit"
+        },
+        "rewritten": {
+          "value": true,
+          "step": "step_6_timing_fit"
+        },
+        "rewrite_reason": {
+          "value": "needed longer by 700ms (init=-1195ms)",
+          "step": "step_6_timing_fit"
+        },
+        "meaning_justification": {
+          "value": "Preserves the essence of the original sentence without adding unnecessary emphasis.",
+          "step": "step_6_timing_fit"
+        },
+        "placed_start": {
+          "value": 28.6,
+          "step": "step_9_stack"
+        },
+        "placed_end": {
+          "value": 33.125,
+          "step": "step_9_stack"
+        },
+        "end_delta_ms": {
+          "value": -415,
+          "step": "step_6_timing_fit"
+        },
+        "engine_used": {
+          "value": "ChatterboxTTS",
+          "step": "step_7_tts_select"
+        },
+        "anchor_style": {
+          "value": "excited",
+          "step": "step_7_tts_select"
+        },
+        "word_overlap": {
+          "value": 1.0,
+          "step": "step_7_tts_select"
+        },
+        "utmos": {
+          "value": 4.478,
+          "step": "step_7_tts_select"
+        },
+        "tts_calls": {
+          "value": 6,
+          "step": "step_7_tts_select"
+        },
+        "pre_stack_verified": {
+          "value": false,
+          "step": "step_8_metadata_check"
+        },
+        "dub_gender": {
+          "value": "F",
+          "step": "step_8_metadata_check"
+        },
+        "dub_age_band": {
+          "value": "adult",
+          "step": "step_8_metadata_check"
+        },
+        "emo_emb_cos": {
+          "value": 0.826,
+          "step": "step_8_metadata_check"
+        },
+        "arousal_delta": {
+          "value": 0.101,
+          "step": "step_8_metadata_check"
+        },
+        "emo_pass": {
+          "value": true,
+          "step": "step_8_metadata_check"
+        },
+        "stacked": {
+          "value": true,
+          "step": "step_9_stack"
+        },
+        "is_overlapping": {
+          "value": false,
+          "step": "step_9_stack"
+        }
+      },
+      "steps": {
+        "step_1_speech_detect": {
+          "frozen": true,
+          "ts": "13:36:01",
+          "data": {
+            "has_speech": true,
+            "decision": "dub",
+            "speech_evidence": {
+              "vocals_db": -18.2,
+              "reason": "clear_vocals_energy"
+            }
+          }
+        },
+        "step_2_source_asr": {
+          "frozen": true,
+          "ts": "13:36:01",
+          "data": {
+            "ko_asr": "제가 인터뷰에 응할까라고 생각을 한 이인과 더블.",
+            "source_lang": "ko",
+            "verified": true
+          }
+        },
+        "step_3_voice_lock": {
+          "frozen": true,
+          "ts": "13:36:18",
+          "data": {
+            "character_id": "show_char_003_F",
+            "orig_gender": "F",
+            "orig_age_band": "adult",
+            "locked_anchor": "female_ava",
+            "orig_f0_hz": 182.8
+          }
+        },
+        "step_4_emotion_target": {
+          "frozen": true,
+          "ts": "13:36:18",
+          "data": {
+            "target_emo_cat": "happy",
+            "target_intensity": 0.48,
+            "target_arousal": 0.589,
+            "target_valence": 0.281,
+            "ko_ser_emo": "hap"
+          }
+        },
+        "step_5_translate_meaning": {
+          "frozen": true,
+          "ts": "13:36:18",
+          "data": {
+            "ref_text": "This is actually the reason I considered doing this interview.",
+            "target_lang": "en"
+          }
+        },
+        "step_6_timing_fit": {
+          "frozen": true,
+          "ts": "13:40:56",
+          "data": {
+            "tts_text": "This is actually the genuine reason behind my choice for this interview.",
+            "rewritten": true,
+            "rewrite_reason": "needed longer by 700ms (init=-1195ms)",
+            "meaning_justification": "Preserves the essence of the original sentence without adding unnecessary emphasis.",
+            "placed_start": 28.6,
+            "placed_end": 33.125,
+            "end_delta_ms": -415
+          }
+        },
+        "step_7_tts_select": {
+          "frozen": true,
+          "ts": "13:40:56",
+          "data": {
+            "engine_used": "ChatterboxTTS",
+            "anchor_style": "excited",
+            "word_overlap": 1.0,
+            "utmos": 4.478,
+            "tts_calls": 6
+          }
+        },
+        "step_8_metadata_check": {
+          "frozen": true,
+          "ts": "13:40:56",
+          "data": {
+            "pre_stack_verified": false,
+            "dub_gender": "F",
+            "dub_age_band": "adult",
+            "emo_emb_cos": 0.826,
+            "arousal_delta": 0.101,
+            "emo_pass": true
+          }
+        },
+        "step_9_stack": {
+          "frozen": true,
+          "ts": "13:42:58",
+          "data": {
+            "stacked": true,
+            "placed_start": 28.6,
+            "placed_end": 33.125,
+            "is_overlapping": false
+          }
+        }
+      }
+    },
+    "sent_0009": {
+      "line_id": "sent_0009",
+      "frozen_fields": {
+        "has_speech": {
+          "value": true,
+          "step": "step_1_speech_detect"
+        },
+        "decision": {
+          "value": "dub",
+          "step": "step_1_speech_detect"
+        },
+        "speech_evidence": {
+          "value": {
+            "vocals_db": -18.2,
+            "reason": "clear_vocals_energy"
+          },
+          "step": "step_1_speech_detect"
+        },
+        "ko_asr": {
+          "value": "어차피 나중에는 한번 해야 되지 않나 이런 생각 들더라고요",
+          "step": "step_2_source_asr"
+        },
+        "source_lang": {
+          "value": "ko",
+          "step": "step_2_source_asr"
+        },
+        "verified": {
+          "value": true,
+          "step": "step_2_source_asr"
+        },
+        "character_id": {
+          "value": "show_char_001_M",
+          "step": "step_3_voice_lock"
+        },
+        "orig_gender": {
+          "value": "M",
+          "step": "step_3_voice_lock"
+        },
+        "orig_age_band": {
+          "value": "adult",
+          "step": "step_3_voice_lock"
+        },
+        "locked_anchor": {
+          "value": "male_steffan",
+          "step": "step_3_voice_lock"
+        },
+        "orig_f0_hz": {
+          "value": 155.5,
+          "step": "step_3_voice_lock"
+        },
+        "target_emo_cat": {
+          "value": "nervous",
+          "step": "step_4_emotion_target"
+        },
+        "target_intensity": {
+          "value": 0.59,
+          "step": "step_4_emotion_target"
+        },
+        "target_arousal": {
+          "value": 0.686,
+          "step": "step_4_emotion_target"
+        },
+        "target_valence": {
+          "value": 0.656,
+          "step": "step_4_emotion_target"
+        },
+        "ko_ser_emo": {
+          "value": "neu",
+          "step": "step_4_emotion_target"
+        },
+        "ref_text": {
+          "value": "I figured I'd have to do it at some point anyway.",
+          "step": "step_5_translate_meaning"
+        },
+        "target_lang": {
+          "value": "en",
+          "step": "step_5_translate_meaning"
+        },
+        "tts_text": {
+          "value": "Given that I had to do it eventually, this moment seems as good as any to get started.",
+          "step": "step_6_timing_fit"
+        },
+        "rewritten": {
+          "value": true,
+          "step": "step_6_timing_fit"
+        },
+        "rewrite_reason": {
+          "value": "needed longer by 215ms (init=-1970ms)",
+          "step": "step_6_timing_fit"
+        },
+        "meaning_justification": {
+          "value": "fits context and preserves meaning",
+          "step": "step_6_timing_fit"
+        },
+        "placed_start": {
+          "value": 34.9,
+          "step": "step_9_stack"
+        },
+        "placed_end": {
+          "value": 39.28,
+          "step": "step_9_stack"
+        },
+        "end_delta_ms": {
+          "value": 0,
+          "step": "step_6_timing_fit"
+        },
+        "engine_used": {
+          "value": "ChatterboxTTS",
+          "step": "step_7_tts_select"
+        },
+        "anchor_style": {
+          "value": "tense",
+          "step": "step_7_tts_select"
+        },
+        "word_overlap": {
+          "value": 1.0,
+          "step": "step_7_tts_select"
+        },
+        "utmos": {
+          "value": 4.397,
+          "step": "step_7_tts_select"
+        },
+        "tts_calls": {
+          "value": 5,
+          "step": "step_7_tts_select"
+        },
+        "pre_stack_verified": {
+          "value": true,
+          "step": "step_8_metadata_check"
+        },
+        "dub_gender": {
+          "value": "M",
+          "step": "step_8_metadata_check"
+        },
+        "dub_age_band": {
+          "value": "adult",
+          "step": "step_8_metadata_check"
+        },
+        "emo_emb_cos": {
+          "value": 0.825,
+          "step": "step_8_metadata_check"
+        },
+        "arousal_delta": {
+          "value": 0.08,
+          "step": "step_8_metadata_check"
+        },
+        "emo_pass": {
+          "value": true,
+          "step": "step_8_metadata_check"
+        },
+        "stacked": {
+          "value": true,
+          "step": "step_9_stack"
+        },
+        "is_overlapping": {
+          "value": false,
+          "step": "step_9_stack"
+        }
+      },
+      "steps": {
+        "step_1_speech_detect": {
+          "frozen": true,
+          "ts": "13:36:01",
+          "data": {
+            "has_speech": true,
+            "decision": "dub",
+            "speech_evidence": {
+              "vocals_db": -18.2,
+              "reason": "clear_vocals_energy"
+            }
+          }
+        },
+        "step_2_source_asr": {
+          "frozen": true,
+          "ts": "13:36:01",
+          "data": {
+            "ko_asr": "어차피 나중에는 한번 해야 되지 않나 이런 생각 들더라고요",
+            "source_lang": "ko",
+            "verified": true
+          }
+        },
+        "step_3_voice_lock": {
+          "frozen": true,
+          "ts": "13:36:18",
+          "data": {
+            "character_id": "show_char_001_M",
+            "orig_gender": "M",
+            "orig_age_band": "adult",
+            "locked_anchor": "male_steffan",
+            "orig_f0_hz": 155.5
+          }
+        },
+        "step_4_emotion_target": {
+          "frozen": true,
+          "ts": "13:36:18",
+          "data": {
+            "target_emo_cat": "nervous",
+            "target_intensity": 0.59,
+            "target_arousal": 0.686,
+            "target_valence": 0.656,
+            "ko_ser_emo": "neu"
+          }
+        },
+        "step_5_translate_meaning": {
+          "frozen": true,
+          "ts": "13:36:18",
+          "data": {
+            "ref_text": "I figured I'd have to do it at some point anyway.",
+            "target_lang": "en"
+          }
+        },
+        "step_6_timing_fit": {
+          "frozen": true,
+          "ts": "13:41:54",
+          "data": {
+            "tts_text": "Given that I had to do it eventually, this moment seems as good as any to get started.",
+            "rewritten": true,
+            "rewrite_reason": "needed longer by 215ms (init=-1970ms)",
+            "meaning_justification": "fits context and preserves meaning",
+            "placed_start": 34.9,
+            "placed_end": 39.28,
+            "end_delta_ms": 0
+          }
+        },
+        "step_7_tts_select": {
+          "frozen": true,
+          "ts": "13:41:54",
+          "data": {
+            "engine_used": "ChatterboxTTS",
+            "anchor_style": "tense",
+            "word_overlap": 1.0,
+            "utmos": 4.397,
+            "tts_calls": 5
+          }
+        },
+        "step_8_metadata_check": {
+          "frozen": true,
+          "ts": "13:41:54",
+          "data": {
+            "pre_stack_verified": true,
+            "dub_gender": "M",
+            "dub_age_band": "adult",
+            "emo_emb_cos": 0.825,
+            "arousal_delta": 0.08,
+            "emo_pass": true
+          }
+        },
+        "step_9_stack": {
+          "frozen": true,
+          "ts": "13:42:58",
+          "data": {
+            "stacked": true,
+            "placed_start": 34.9,
+            "placed_end": 39.28,
+            "is_overlapping": false
+          }
+        }
+      }
+    },
+    "sent_0010": {
+      "line_id": "sent_0010",
+      "frozen_fields": {
+        "has_speech": {
+          "value": true,
+          "step": "step_1_speech_detect"
+        },
+        "decision": {
+          "value": "dub",
+          "step": "step_1_speech_detect"
+        },
+        "speech_evidence": {
+          "value": {
+            "vocals_db": -18.4,
+            "reason": "clear_vocals_energy"
+          },
+          "step": "step_1_speech_detect"
+        },
+        "ko_asr": {
+          "value": "저처럼 그냥 일반인이 회사 다니다가 갑자기 마약 딜러가 됐다?",
+          "step": "step_2_source_asr"
+        },
+        "source_lang": {
+          "value": "ko",
+          "step": "step_2_source_asr"
+        },
+        "verified": {
+          "value": true,
+          "step": "step_2_source_asr"
+        },
+        "character_id": {
+          "value": "show_char_002_M",
+          "step": "step_3_voice_lock"
+        },
+        "orig_gender": {
+          "value": "M",
+          "step": "step_3_voice_lock"
+        },
+        "orig_age_band": {
+          "value": "adult",
+          "step": "step_3_voice_lock"
+        },
+        "locked_anchor": {
+          "value": "male_ryan",
+          "step": "step_3_voice_lock"
+        },
+        "orig_f0_hz": {
+          "value": 148.5,
+          "step": "step_3_voice_lock"
+        },
+        "target_emo_cat": {
+          "value": "neutral",
+          "step": "step_4_emotion_target"
+        },
+        "target_intensity": {
+          "value": 0.57,
+          "step": "step_4_emotion_target"
+        },
+        "target_arousal": {
+          "value": 0.67,
+          "step": "step_4_emotion_target"
+        },
+        "target_valence": {
+          "value": 0.584,
+          "step": "step_4_emotion_target"
+        },
+        "ko_ser_emo": {
+          "value": "neu",
+          "step": "step_4_emotion_target"
+        },
+        "ref_text": {
+          "value": "If an ordinary person like me working an office job suddenly became a drug dealer...",
+          "step": "step_5_translate_meaning"
+        },
+        "target_lang": {
+          "value": "en",
+          "step": "step_5_translate_meaning"
+        },
+        "tts_text": {
+          "value": "If an average person such as myself, stuck in an office job, were to suddenly turn into a drug dealer...",
+          "step": "step_6_timing_fit"
+        },
+        "rewritten": {
+          "value": true,
+          "step": "step_6_timing_fit"
+        },
+        "rewrite_reason": {
+          "value": "needed longer by 1295ms (init=-1295ms)",
+          "step": "step_6_timing_fit"
+        },
+        "meaning_justification": {
+          "value": "Fallback sim=0.96",
+          "step": "step_6_timing_fit"
+        },
+        "placed_start": {
+          "value": 40.07,
+          "step": "step_9_stack"
+        },
+        "placed_end": {
+          "value": 45.735,
+          "step": "step_9_stack"
+        },
+        "end_delta_ms": {
+          "value": -635,
+          "step": "step_6_timing_fit"
+        },
+        "engine_used": {
+          "value": "ChatterboxTTS",
+          "step": "step_7_tts_select"
+        },
+        "anchor_style": {
+          "value": "neutral",
+          "step": "step_7_tts_select"
+        },
+        "word_overlap": {
+          "value": 1.0,
+          "step": "step_7_tts_select"
+        },
+        "utmos": {
+          "value": 4.432,
+          "step": "step_7_tts_select"
+        },
+        "tts_calls": {
+          "value": 3,
+          "step": "step_7_tts_select"
+        },
+        "pre_stack_verified": {
+          "value": false,
+          "step": "step_8_metadata_check"
+        },
+        "dub_gender": {
+          "value": "M",
+          "step": "step_8_metadata_check"
+        },
+        "dub_age_band": {
+          "value": "adult",
+          "step": "step_8_metadata_check"
+        },
+        "emo_emb_cos": {
+          "value": 0.831,
+          "step": "step_8_metadata_check"
+        },
+        "arousal_delta": {
+          "value": 0.125,
+          "step": "step_8_metadata_check"
+        },
+        "emo_pass": {
+          "value": true,
+          "step": "step_8_metadata_check"
+        },
+        "stacked": {
+          "value": true,
+          "step": "step_9_stack"
+        },
+        "is_overlapping": {
+          "value": false,
+          "step": "step_9_stack"
+        }
+      },
+      "steps": {
+        "step_1_speech_detect": {
+          "frozen": true,
+          "ts": "13:36:01",
+          "data": {
+            "has_speech": true,
+            "decision": "dub",
+            "speech_evidence": {
+              "vocals_db": -18.4,
+              "reason": "clear_vocals_energy"
+            }
+          }
+        },
+        "step_2_source_asr": {
+          "frozen": true,
+          "ts": "13:36:01",
+          "data": {
+            "ko_asr": "저처럼 그냥 일반인이 회사 다니다가 갑자기 마약 딜러가 됐다?",
+            "source_lang": "ko",
+            "verified": true
+          }
+        },
+        "step_3_voice_lock": {
+          "frozen": true,
+          "ts": "13:36:18",
+          "data": {
+            "character_id": "show_char_002_M",
+            "orig_gender": "M",
+            "orig_age_band": "adult",
+            "locked_anchor": "male_ryan",
+            "orig_f0_hz": 148.5
+          }
+        },
+        "step_4_emotion_target": {
+          "frozen": true,
+          "ts": "13:36:18",
+          "data": {
+            "target_emo_cat": "neutral",
+            "target_intensity": 0.57,
+            "target_arousal": 0.67,
+            "target_valence": 0.584,
+            "ko_ser_emo": "neu"
+          }
+        },
+        "step_5_translate_meaning": {
+          "frozen": true,
+          "ts": "13:36:18",
+          "data": {
+            "ref_text": "If an ordinary person like me working an office job suddenly became a drug dealer...",
+            "target_lang": "en"
+          }
+        },
+        "step_6_timing_fit": {
+          "frozen": true,
+          "ts": "13:42:55",
+          "data": {
+            "tts_text": "If an average person such as myself, stuck in an office job, were to suddenly turn into a drug dealer...",
+            "rewritten": true,
+            "rewrite_reason": "needed longer by 1295ms (init=-1295ms)",
+            "meaning_justification": "Fallback sim=0.96",
+            "placed_start": 40.07,
+            "placed_end": 45.735,
+            "end_delta_ms": -635
+          }
+        },
+        "step_7_tts_select": {
+          "frozen": true,
+          "ts": "13:42:55",
+          "data": {
+            "engine_used": "ChatterboxTTS",
+            "anchor_style": "neutral",
+            "word_overlap": 1.0,
+            "utmos": 4.432,
+            "tts_calls": 3
+          }
+        },
+        "step_8_metadata_check": {
+          "frozen": true,
+          "ts": "13:42:55",
+          "data": {
+            "pre_stack_verified": false,
+            "dub_gender": "M",
+            "dub_age_band": "adult",
+            "emo_emb_cos": 0.831,
+            "arousal_delta": 0.125,
+            "emo_pass": true
+          }
+        },
+        "step_9_stack": {
+          "frozen": true,
+          "ts": "13:42:58",
+          "data": {
+            "stacked": true,
+            "placed_start": 40.07,
+            "placed_end": 45.735,
+            "is_overlapping": false
+          }
+        }
+      }
+    },
+    "sent_0011": {
+      "line_id": "sent_0011",
+      "frozen_fields": {
+        "has_speech": {
+          "value": true,
+          "step": "step_1_speech_detect"
+        },
+        "decision": {
+          "value": "dub",
+          "step": "step_1_speech_detect"
+        },
+        "speech_evidence": {
+          "value": {
+            "vocals_db": -19.6,
+            "reason": "clear_vocals_energy"
+          },
+          "step": "step_1_speech_detect"
+        },
+        "ko_asr": {
+          "value": "가방열이 만들어오나 시스템이 거대 기업화됐고 고착화되었기 때문에",
+          "step": "step_2_source_asr"
+        },
+        "source_lang": {
+          "value": "ko",
+          "step": "step_2_source_asr"
+        },
+        "verified": {
+          "value": true,
+          "step": "step_2_source_asr"
+        },
+        "character_id": {
+          "value": "show_char_001_M",
+          "step": "step_3_voice_lock"
+        },
+        "orig_gender": {
+          "value": "M",
+          "step": "step_3_voice_lock"
+        },
+        "orig_age_band": {
+          "value": "adult",
+          "step": "step_3_voice_lock"
+        },
+        "locked_anchor": {
+          "value": "male_steffan",
+          "step": "step_3_voice_lock"
+        },
+        "orig_f0_hz": {
+          "value": 98.0,
+          "step": "step_3_voice_lock"
+        },
+        "target_emo_cat": {
+          "value": "neutral",
+          "step": "step_4_emotion_target"
+        },
+        "target_intensity": {
+          "value": 0.54,
+          "step": "step_4_emotion_target"
+        },
+        "target_arousal": {
+          "value": 0.644,
+          "step": "step_4_emotion_target"
+        },
+        "target_valence": {
+          "value": 0.648,
+          "step": "step_4_emotion_target"
+        },
+        "ko_ser_emo": {
+          "value": "neu",
+          "step": "step_4_emotion_target"
+        },
+        "ref_text": {
+          "value": "The system Park Wang-yeol created has grown into a giant corporation and become entrenched.",
+          "step": "step_5_translate_meaning"
+        },
+        "target_lang": {
+          "value": "en",
+          "step": "step_5_translate_meaning"
+        },
+        "tts_text": {
+          "value": "Park Wang-yeol's system grew into a large corporation and became deeply rooted.",
+          "step": "step_6_timing_fit"
+        },
+        "rewritten": {
+          "value": true,
+          "step": "step_6_timing_fit"
+        },
+        "rewrite_reason": {
+          "value": "needed shorter by 720ms (init=+720ms)",
+          "step": "step_6_timing_fit"
+        },
+        "meaning_justification": {
+          "value": "Fallback sim=0.84",
+          "step": "step_6_timing_fit"
+        },
+        "placed_start": {
+          "value": 49.66,
+          "step": "step_9_stack"
+        },
+        "placed_end": {
+          "value": 54.32,
+          "step": "step_9_stack"
+        },
+        "end_delta_ms": {
+          "value": 0,
+          "step": "step_6_timing_fit"
+        },
+        "engine_used": {
+          "value": "ChatterboxTTS",
+          "step": "step_7_tts_select"
+        },
+        "anchor_style": {
+          "value": "neutral",
+          "step": "step_7_tts_select"
+        },
+        "word_overlap": {
+          "value": 0.923,
+          "step": "step_7_tts_select"
+        },
+        "utmos": {
+          "value": 4.473,
+          "step": "step_7_tts_select"
+        },
+        "tts_calls": {
+          "value": 2,
+          "step": "step_7_tts_select"
+        },
+        "pre_stack_verified": {
+          "value": true,
+          "step": "step_8_metadata_check"
+        },
+        "dub_gender": {
+          "value": "M",
+          "step": "step_8_metadata_check"
+        },
+        "dub_age_band": {
+          "value": "adult",
+          "step": "step_8_metadata_check"
+        },
+        "emo_emb_cos": {
+          "value": 0.86,
+          "step": "step_8_metadata_check"
+        },
+        "arousal_delta": {
+          "value": 0.158,
+          "step": "step_8_metadata_check"
+        },
+        "emo_pass": {
+          "value": true,
+          "step": "step_8_metadata_check"
+        },
+        "stacked": {
+          "value": true,
+          "step": "step_9_stack"
+        },
+        "is_overlapping": {
+          "value": false,
+          "step": "step_9_stack"
+        }
+      },
+      "steps": {
+        "step_1_speech_detect": {
+          "frozen": true,
+          "ts": "13:36:01",
+          "data": {
+            "has_speech": true,
+            "decision": "dub",
+            "speech_evidence": {
+              "vocals_db": -19.6,
+              "reason": "clear_vocals_energy"
+            }
+          }
+        },
+        "step_2_source_asr": {
+          "frozen": true,
+          "ts": "13:36:01",
+          "data": {
+            "ko_asr": "가방열이 만들어오나 시스템이 거대 기업화됐고 고착화되었기 때문에",
+            "source_lang": "ko",
+            "verified": true
+          }
+        },
+        "step_3_voice_lock": {
+          "frozen": true,
+          "ts": "13:36:18",
+          "data": {
+            "character_id": "show_char_001_M",
+            "orig_gender": "M",
+            "orig_age_band": "adult",
+            "locked_anchor": "male_steffan",
+            "orig_f0_hz": 98.0
+          }
+        },
+        "step_4_emotion_target": {
+          "frozen": true,
+          "ts": "13:36:18",
+          "data": {
+            "target_emo_cat": "neutral",
+            "target_intensity": 0.54,
+            "target_arousal": 0.644,
+            "target_valence": 0.648,
+            "ko_ser_emo": "neu"
+          }
+        },
+        "step_5_translate_meaning": {
+          "frozen": true,
+          "ts": "13:36:18",
+          "data": {
+            "ref_text": "The system Park Wang-yeol created has grown into a giant corporation and become entrenched.",
+            "target_lang": "en"
+          }
+        },
+        "step_6_timing_fit": {
+          "frozen": true,
+          "ts": "13:36:56",
+          "data": {
+            "tts_text": "Park Wang-yeol's system grew into a large corporation and became deeply rooted.",
+            "rewritten": true,
+            "rewrite_reason": "needed shorter by 720ms (init=+720ms)",
+            "meaning_justification": "Fallback sim=0.84",
+            "placed_start": 49.66,
+            "placed_end": 54.32,
+            "end_delta_ms": 0
+          }
+        },
+        "step_7_tts_select": {
+          "frozen": true,
+          "ts": "13:36:56",
+          "data": {
+            "engine_used": "ChatterboxTTS",
+            "anchor_style": "neutral",
+            "word_overlap": 0.923,
+            "utmos": 4.473,
+            "tts_calls": 2
+          }
+        },
+        "step_8_metadata_check": {
+          "frozen": true,
+          "ts": "13:36:56",
+          "data": {
+            "pre_stack_verified": true,
+            "dub_gender": "M",
+            "dub_age_band": "adult",
+            "emo_emb_cos": 0.86,
+            "arousal_delta": 0.158,
+            "emo_pass": true
+          }
+        },
+        "step_9_stack": {
+          "frozen": true,
+          "ts": "13:42:58",
+          "data": {
+            "stacked": true,
+            "placed_start": 49.66,
+            "placed_end": 54.32,
+            "is_overlapping": false
+          }
+        }
+      }
+    },
+    "sent_0012": {
+      "line_id": "sent_0012",
+      "frozen_fields": {
+        "has_speech": {
+          "value": true,
+          "step": "step_1_speech_detect"
+        },
+        "decision": {
+          "value": "dub",
+          "step": "step_1_speech_detect"
+        },
+        "speech_evidence": {
+          "value": {
+            "vocals_db": -16.9,
+            "reason": "clear_vocals_energy"
+          },
+          "step": "step_1_speech_detect"
+        },
+        "ko_asr": {
+          "value": "대한민국 저녁에 이제 흐려진 거죠",
+          "step": "step_2_source_asr"
+        },
+        "source_lang": {
+          "value": "ko",
+          "step": "step_2_source_asr"
+        },
+        "verified": {
+          "value": true,
+          "step": "step_2_source_asr"
+        },
+        "character_id": {
+          "value": "show_char_001_M",
+          "step": "step_3_voice_lock"
+        },
+        "orig_gender": {
+          "value": "M",
+          "step": "step_3_voice_lock"
+        },
+        "orig_age_band": {
+          "value": "adult",
+          "step": "step_3_voice_lock"
+        },
+        "locked_anchor": {
+          "value": "male_steffan",
+          "step": "step_3_voice_lock"
+        },
+        "orig_f0_hz": {
+          "value": 134.6,
+          "step": "step_3_voice_lock"
+        },
+        "target_emo_cat": {
+          "value": "neutral",
+          "step": "step_4_emotion_target"
+        },
+        "target_intensity": {
+          "value": 0.52,
+          "step": "step_4_emotion_target"
+        },
+        "target_arousal": {
+          "value": 0.629,
+          "step": "step_4_emotion_target"
+        },
+        "target_valence": {
+          "value": 0.618,
+          "step": "step_4_emotion_target"
+        },
+        "ko_ser_emo": {
+          "value": "neu",
+          "step": "step_4_emotion_target"
+        },
+        "ref_text": {
+          "value": "Park Wang-Yeol's drugs spread all over Korea.",
+          "step": "step_5_translate_meaning"
+        },
+        "target_lang": {
+          "value": "en",
+          "step": "step_5_translate_meaning"
+        },
+        "tts_text": {
+          "value": "Park Wang-Yeol's drugs covered Korea.",
+          "step": "step_6_timing_fit"
+        },
+        "rewritten": {
+          "value": true,
+          "step": "step_6_timing_fit"
+        },
+        "rewrite_reason": {
+          "value": "needed shorter by 10ms (init=+160ms)",
+          "step": "step_6_timing_fit"
+        },
+        "meaning_justification": {
+          "value": "Fallback sim=0.88",
+          "step": "step_6_timing_fit"
+        },
+        "placed_start": {
+          "value": 55.39,
+          "step": "step_9_stack"
+        },
+        "placed_end": {
+          "value": 57.67,
+          "step": "step_9_stack"
+        },
+        "end_delta_ms": {
+          "value": 0,
+          "step": "step_6_timing_fit"
+        },
+        "engine_used": {
+          "value": "ChatterboxTTS",
+          "step": "step_7_tts_select"
+        },
+        "anchor_style": {
+          "value": "neutral",
+          "step": "step_7_tts_select"
+        },
+        "word_overlap": {
+          "value": 0.833,
+          "step": "step_7_tts_select"
+        },
+        "utmos": {
+          "value": 4.319,
+          "step": "step_7_tts_select"
+        },
+        "tts_calls": {
+          "value": 6,
+          "step": "step_7_tts_select"
+        },
+        "pre_stack_verified": {
+          "value": false,
+          "step": "step_8_metadata_check"
+        },
+        "dub_gender": {
+          "value": "M",
+          "step": "step_8_metadata_check"
+        },
+        "dub_age_band": {
+          "value": "adult",
+          "step": "step_8_metadata_check"
+        },
+        "emo_emb_cos": {
+          "value": 0.632,
+          "step": "step_8_metadata_check"
+        },
+        "arousal_delta": {
+          "value": 0.26,
+          "step": "step_8_metadata_check"
+        },
+        "emo_pass": {
+          "value": false,
+          "step": "step_8_metadata_check"
+        },
+        "stacked": {
+          "value": true,
+          "step": "step_9_stack"
+        },
+        "is_overlapping": {
+          "value": false,
+          "step": "step_9_stack"
+        }
+      },
+      "steps": {
+        "step_1_speech_detect": {
+          "frozen": true,
+          "ts": "13:36:01",
+          "data": {
+            "has_speech": true,
+            "decision": "dub",
+            "speech_evidence": {
+              "vocals_db": -16.9,
+              "reason": "clear_vocals_energy"
+            }
+          }
+        },
+        "step_2_source_asr": {
+          "frozen": true,
+          "ts": "13:36:01",
+          "data": {
+            "ko_asr": "대한민국 저녁에 이제 흐려진 거죠",
+            "source_lang": "ko",
+            "verified": true
+          }
+        },
+        "step_3_voice_lock": {
+          "frozen": true,
+          "ts": "13:36:18",
+          "data": {
+            "character_id": "show_char_001_M",
+            "orig_gender": "M",
+            "orig_age_band": "adult",
+            "locked_anchor": "male_steffan",
+            "orig_f0_hz": 134.6
+          }
+        },
+        "step_4_emotion_target": {
+          "frozen": true,
+          "ts": "13:36:18",
+          "data": {
+            "target_emo_cat": "neutral",
+            "target_intensity": 0.52,
+            "target_arousal": 0.629,
+            "target_valence": 0.618,
+            "ko_ser_emo": "neu"
+          }
+        },
+        "step_5_translate_meaning": {
+          "frozen": true,
+          "ts": "13:36:18",
+          "data": {
+            "ref_text": "Park Wang-Yeol's drugs spread all over Korea.",
+            "target_lang": "en"
+          }
+        },
+        "step_6_timing_fit": {
+          "frozen": true,
+          "ts": "13:37:43",
+          "data": {
+            "tts_text": "Park Wang-Yeol's drugs covered Korea.",
+            "rewritten": true,
+            "rewrite_reason": "needed shorter by 10ms (init=+160ms)",
+            "meaning_justification": "Fallback sim=0.88",
+            "placed_start": 55.39,
+            "placed_end": 57.67,
+            "end_delta_ms": 0
+          }
+        },
+        "step_7_tts_select": {
+          "frozen": true,
+          "ts": "13:37:43",
+          "data": {
+            "engine_used": "ChatterboxTTS",
+            "anchor_style": "neutral",
+            "word_overlap": 0.833,
+            "utmos": 4.319,
+            "tts_calls": 6
+          }
+        },
+        "step_8_metadata_check": {
+          "frozen": true,
+          "ts": "13:37:43",
+          "data": {
+            "pre_stack_verified": false,
+            "dub_gender": "M",
+            "dub_age_band": "adult",
+            "emo_emb_cos": 0.632,
+            "arousal_delta": 0.26,
+            "emo_pass": false
+          }
+        },
+        "step_9_stack": {
+          "frozen": true,
+          "ts": "13:42:58",
+          "data": {
+            "stacked": true,
+            "placed_start": 55.39,
+            "placed_end": 57.67,
+            "is_overlapping": false
+          }
+        }
+      }
+    },
+    "sent_0013": {
+      "line_id": "sent_0013",
+      "frozen_fields": {
+        "has_speech": {
+          "value": true,
+          "step": "step_1_speech_detect"
+        },
+        "decision": {
+          "value": "dub",
+          "step": "step_1_speech_detect"
+        },
+        "speech_evidence": {
+          "value": {
+            "vocals_db": -17.7,
+            "reason": "clear_vocals_energy"
+          },
+          "step": "step_1_speech_detect"
+        },
+        "ko_asr": {
+          "value": "가정주부, 학생, 교사, 일반회사, 심지어는 10대들까지 아주 평범한...",
+          "step": "step_2_source_asr"
+        },
+        "source_lang": {
+          "value": "ko",
+          "step": "step_2_source_asr"
+        },
+        "verified": {
+          "value": true,
+          "step": "step_2_source_asr"
+        },
+        "character_id": {
+          "value": "show_char_001_M",
+          "step": "step_3_voice_lock"
+        },
+        "orig_gender": {
+          "value": "M",
+          "step": "step_3_voice_lock"
+        },
+        "orig_age_band": {
+          "value": "adult",
+          "step": "step_3_voice_lock"
+        },
+        "locked_anchor": {
+          "value": "male_steffan",
+          "step": "step_3_voice_lock"
+        },
+        "orig_f0_hz": {
+          "value": 143.4,
+          "step": "step_3_voice_lock"
+        },
+        "target_emo_cat": {
+          "value": "neutral",
+          "step": "step_4_emotion_target"
+        },
+        "target_intensity": {
+          "value": 0.52,
+          "step": "step_4_emotion_target"
+        },
+        "target_arousal": {
+          "value": 0.74,
+          "step": "step_4_emotion_target"
+        },
+        "target_valence": {
+          "value": 0.701,
+          "step": "step_4_emotion_target"
+        },
+        "ko_ser_emo": {
+          "value": "hap",
+          "step": "step_4_emotion_target"
+        },
+        "ref_text": {
+          "value": "Housewives, students, teachers, office workers... Even completely ordinary teenagers.",
+          "step": "step_5_translate_meaning"
+        },
+        "target_lang": {
+          "value": "en",
+          "step": "step_5_translate_meaning"
+        },
+        "tts_text": {
+          "value": "Housewives, students, teachers, office workers... even the profoundly ordinary teenagers.",
+          "step": "step_6_timing_fit"
+        },
+        "rewritten": {
+          "value": true,
+          "step": "step_6_timing_fit"
+        },
+        "rewrite_reason": {
+          "value": "needed longer by 1295ms (init=-1540ms)",
+          "step": "step_6_timing_fit"
+        },
+        "meaning_justification": {
+          "value": "Preserves the context and meaning.",
+          "step": "step_6_timing_fit"
+        },
+        "placed_start": {
+          "value": 60.05,
+          "step": "step_9_stack"
+        },
+        "placed_end": {
+          "value": 66.09,
+          "step": "step_9_stack"
+        },
+        "end_delta_ms": {
+          "value": -1160,
+          "step": "step_6_timing_fit"
+        },
+        "engine_used": {
+          "value": "ChatterboxTTS",
+          "step": "step_7_tts_select"
+        },
+        "anchor_style": {
+          "value": "neutral",
+          "step": "step_7_tts_select"
+        },
+        "word_overlap": {
+          "value": 1.0,
+          "step": "step_7_tts_select"
+        },
+        "utmos": {
+          "value": 4.501,
+          "step": "step_7_tts_select"
+        },
+        "tts_calls": {
+          "value": 7,
+          "step": "step_7_tts_select"
+        },
+        "pre_stack_verified": {
+          "value": false,
+          "step": "step_8_metadata_check"
+        },
+        "dub_gender": {
+          "value": "M",
+          "step": "step_8_metadata_check"
+        },
+        "dub_age_band": {
+          "value": "adult",
+          "step": "step_8_metadata_check"
+        },
+        "emo_emb_cos": {
+          "value": 0.799,
+          "step": "step_8_metadata_check"
+        },
+        "arousal_delta": {
+          "value": 0.192,
+          "step": "step_8_metadata_check"
+        },
+        "emo_pass": {
+          "value": false,
+          "step": "step_8_metadata_check"
+        },
+        "stacked": {
+          "value": true,
+          "step": "step_9_stack"
+        },
+        "is_overlapping": {
+          "value": false,
+          "step": "step_9_stack"
+        }
+      },
+      "steps": {
+        "step_1_speech_detect": {
+          "frozen": true,
+          "ts": "13:36:01",
+          "data": {
+            "has_speech": true,
+            "decision": "dub",
+            "speech_evidence": {
+              "vocals_db": -17.7,
+              "reason": "clear_vocals_energy"
+            }
+          }
+        },
+        "step_2_source_asr": {
+          "frozen": true,
+          "ts": "13:36:01",
+          "data": {
+            "ko_asr": "가정주부, 학생, 교사, 일반회사, 심지어는 10대들까지 아주 평범한...",
+            "source_lang": "ko",
+            "verified": true
+          }
+        },
+        "step_3_voice_lock": {
+          "frozen": true,
+          "ts": "13:36:18",
+          "data": {
+            "character_id": "show_char_001_M",
+            "orig_gender": "M",
+            "orig_age_band": "adult",
+            "locked_anchor": "male_steffan",
+            "orig_f0_hz": 143.4
+          }
+        },
+        "step_4_emotion_target": {
+          "frozen": true,
+          "ts": "13:36:18",
+          "data": {
+            "target_emo_cat": "neutral",
+            "target_intensity": 0.52,
+            "target_arousal": 0.74,
+            "target_valence": 0.701,
+            "ko_ser_emo": "hap"
+          }
+        },
+        "step_5_translate_meaning": {
+          "frozen": true,
+          "ts": "13:36:18",
+          "data": {
+            "ref_text": "Housewives, students, teachers, office workers... Even completely ordinary teenagers.",
+            "target_lang": "en"
+          }
+        },
+        "step_6_timing_fit": {
+          "frozen": true,
+          "ts": "13:39:10",
+          "data": {
+            "tts_text": "Housewives, students, teachers, office workers... even the profoundly ordinary teenagers.",
+            "rewritten": true,
+            "rewrite_reason": "needed longer by 1295ms (init=-1540ms)",
+            "meaning_justification": "Preserves the context and meaning.",
+            "placed_start": 60.05,
+            "placed_end": 66.09,
+            "end_delta_ms": -1160
+          }
+        },
+        "step_7_tts_select": {
+          "frozen": true,
+          "ts": "13:39:10",
+          "data": {
+            "engine_used": "ChatterboxTTS",
+            "anchor_style": "neutral",
+            "word_overlap": 1.0,
+            "utmos": 4.501,
+            "tts_calls": 7
+          }
+        },
+        "step_8_metadata_check": {
+          "frozen": true,
+          "ts": "13:39:10",
+          "data": {
+            "pre_stack_verified": false,
+            "dub_gender": "M",
+            "dub_age_band": "adult",
+            "emo_emb_cos": 0.799,
+            "arousal_delta": 0.192,
+            "emo_pass": false
+          }
+        },
+        "step_9_stack": {
+          "frozen": true,
+          "ts": "13:42:58",
+          "data": {
+            "stacked": true,
+            "placed_start": 60.05,
+            "placed_end": 66.09,
+            "is_overlapping": false
+          }
+        }
+      }
+    },
+    "sent_0014": {
+      "line_id": "sent_0014",
+      "frozen_fields": {
+        "has_speech": {
+          "value": true,
+          "step": "step_1_speech_detect"
+        },
+        "decision": {
+          "value": "dub",
+          "step": "step_1_speech_detect"
+        },
+        "speech_evidence": {
+          "value": {
+            "vocals_db": -19.3,
+            "reason": "clear_vocals_energy"
+          },
+          "step": "step_1_speech_detect"
+        },
+        "ko_asr": {
+          "value": "평범한 한 가정이 다 살았다니까 그 마약 때문에",
+          "step": "step_2_source_asr"
+        },
+        "source_lang": {
+          "value": "ko",
+          "step": "step_2_source_asr"
+        },
+        "verified": {
+          "value": true,
+          "step": "step_2_source_asr"
+        },
+        "character_id": {
+          "value": "show_char_003_F",
+          "step": "step_3_voice_lock"
+        },
+        "orig_gender": {
+          "value": "F",
+          "step": "step_3_voice_lock"
+        },
+        "orig_age_band": {
+          "value": "adult",
+          "step": "step_3_voice_lock"
+        },
+        "locked_anchor": {
+          "value": "female_ava",
+          "step": "step_3_voice_lock"
+        },
+        "orig_f0_hz": {
+          "value": 204.0,
+          "step": "step_3_voice_lock"
+        },
+        "target_emo_cat": {
+          "value": "angry",
+          "step": "step_4_emotion_target"
+        },
+        "target_intensity": {
+          "value": 0.81,
+          "step": "step_4_emotion_target"
+        },
+        "target_arousal": {
+          "value": 0.873,
+          "step": "step_4_emotion_target"
+        },
+        "target_valence": {
+          "value": 0.654,
+          "step": "step_4_emotion_target"
+        },
+        "ko_ser_emo": {
+          "value": "ang",
+          "step": "step_4_emotion_target"
+        },
+        "ref_text": {
+          "value": "Drugs completely destroyed an ordinary family.",
+          "step": "step_5_translate_meaning"
+        },
+        "target_lang": {
+          "value": "en",
+          "step": "step_5_translate_meaning"
+        },
+        "tts_text": {
+          "value": "Drugs completely destroyed an ordinary family.",
+          "step": "step_6_timing_fit"
+        },
+        "rewritten": {
+          "value": false,
+          "step": "step_6_timing_fit"
+        },
+        "rewrite_reason": {
+          "value": "exact ref",
+          "step": "step_6_timing_fit"
+        },
+        "meaning_justification": {
+          "value": "Exact original reference text.",
+          "step": "step_6_timing_fit"
+        },
+        "placed_start": {
+          "value": 67.2,
+          "step": "step_9_stack"
+        },
+        "placed_end": {
+          "value": 70.5,
+          "step": "step_9_stack"
+        },
+        "end_delta_ms": {
+          "value": 0,
+          "step": "step_6_timing_fit"
+        },
+        "engine_used": {
+          "value": "ChatterboxTTS",
+          "step": "step_7_tts_select"
+        },
+        "anchor_style": {
+          "value": "angry",
+          "step": "step_7_tts_select"
+        },
+        "word_overlap": {
+          "value": 1.0,
+          "step": "step_7_tts_select"
+        },
+        "utmos": {
+          "value": 4.217,
+          "step": "step_7_tts_select"
+        },
+        "tts_calls": {
+          "value": 2,
+          "step": "step_7_tts_select"
+        },
+        "pre_stack_verified": {
+          "value": false,
+          "step": "step_8_metadata_check"
+        },
+        "dub_gender": {
+          "value": "F",
+          "step": "step_8_metadata_check"
+        },
+        "dub_age_band": {
+          "value": "adult",
+          "step": "step_8_metadata_check"
+        },
+        "emo_emb_cos": {
+          "value": 0.717,
+          "step": "step_8_metadata_check"
+        },
+        "arousal_delta": {
+          "value": 0.166,
+          "step": "step_8_metadata_check"
+        },
+        "emo_pass": {
+          "value": false,
+          "step": "step_8_metadata_check"
+        },
+        "stacked": {
+          "value": true,
+          "step": "step_9_stack"
+        },
+        "is_overlapping": {
+          "value": false,
+          "step": "step_9_stack"
+        }
+      },
+      "steps": {
+        "step_1_speech_detect": {
+          "frozen": true,
+          "ts": "13:36:01",
+          "data": {
+            "has_speech": true,
+            "decision": "dub",
+            "speech_evidence": {
+              "vocals_db": -19.3,
+              "reason": "clear_vocals_energy"
+            }
+          }
+        },
+        "step_2_source_asr": {
+          "frozen": true,
+          "ts": "13:36:01",
+          "data": {
+            "ko_asr": "평범한 한 가정이 다 살았다니까 그 마약 때문에",
+            "source_lang": "ko",
+            "verified": true
+          }
+        },
+        "step_3_voice_lock": {
+          "frozen": true,
+          "ts": "13:36:18",
+          "data": {
+            "character_id": "show_char_003_F",
+            "orig_gender": "F",
+            "orig_age_band": "adult",
+            "locked_anchor": "female_ava",
+            "orig_f0_hz": 204.0
+          }
+        },
+        "step_4_emotion_target": {
+          "frozen": true,
+          "ts": "13:36:18",
+          "data": {
+            "target_emo_cat": "angry",
+            "target_intensity": 0.81,
+            "target_arousal": 0.873,
+            "target_valence": 0.654,
+            "ko_ser_emo": "ang"
+          }
+        },
+        "step_5_translate_meaning": {
+          "frozen": true,
+          "ts": "13:36:18",
+          "data": {
+            "ref_text": "Drugs completely destroyed an ordinary family.",
+            "target_lang": "en"
+          }
+        },
+        "step_6_timing_fit": {
+          "frozen": true,
+          "ts": "13:39:20",
+          "data": {
+            "tts_text": "Drugs completely destroyed an ordinary family.",
+            "rewritten": false,
+            "rewrite_reason": "exact ref",
+            "meaning_justification": "Exact original reference text.",
+            "placed_start": 67.2,
+            "placed_end": 70.5,
+            "end_delta_ms": 0
+          }
+        },
+        "step_7_tts_select": {
+          "frozen": true,
+          "ts": "13:39:20",
+          "data": {
+            "engine_used": "ChatterboxTTS",
+            "anchor_style": "angry",
+            "word_overlap": 1.0,
+            "utmos": 4.217,
+            "tts_calls": 2
+          }
+        },
+        "step_8_metadata_check": {
+          "frozen": true,
+          "ts": "13:39:20",
+          "data": {
+            "pre_stack_verified": false,
+            "dub_gender": "F",
+            "dub_age_band": "adult",
+            "emo_emb_cos": 0.717,
+            "arousal_delta": 0.166,
+            "emo_pass": false
+          }
+        },
+        "step_9_stack": {
+          "frozen": true,
+          "ts": "13:42:58",
+          "data": {
+            "stacked": true,
+            "placed_start": 67.2,
+            "placed_end": 70.5,
+            "is_overlapping": false
+          }
+        }
+      }
+    },
+    "sent_0015": {
+      "line_id": "sent_0015",
+      "frozen_fields": {
+        "has_speech": {
+          "value": true,
+          "step": "step_1_speech_detect"
+        },
+        "decision": {
+          "value": "dub",
+          "step": "step_1_speech_detect"
+        },
+        "speech_evidence": {
+          "value": {
+            "vocals_db": -14.4,
+            "reason": "clear_vocals_energy"
+          },
+          "step": "step_1_speech_detect"
+        },
+        "ko_asr": {
+          "value": "저는 슬럽고 작은 걸 제외해.",
+          "step": "step_2_source_asr"
+        },
+        "source_lang": {
+          "value": "ko",
+          "step": "step_2_source_asr"
+        },
+        "verified": {
+          "value": true,
+          "step": "step_2_source_asr"
+        },
+        "character_id": {
+          "value": "show_char_002_M",
+          "step": "step_3_voice_lock"
+        },
+        "orig_gender": {
+          "value": "M",
+          "step": "step_3_voice_lock"
+        },
+        "orig_age_band": {
+          "value": "adult",
+          "step": "step_3_voice_lock"
+        },
+        "locked_anchor": {
+          "value": "male_ryan",
+          "step": "step_3_voice_lock"
+        },
+        "orig_f0_hz": {
+          "value": 160.0,
+          "step": "step_3_voice_lock"
+        },
+        "target_emo_cat": {
+          "value": "sad",
+          "step": "step_4_emotion_target"
+        },
+        "target_intensity": {
+          "value": 0.21,
+          "step": "step_4_emotion_target"
+        },
+        "target_arousal": {
+          "value": 0.368,
+          "step": "step_4_emotion_target"
+        },
+        "target_valence": {
+          "value": 0.441,
+          "step": "step_4_emotion_target"
+        },
+        "ko_ser_emo": {
+          "value": "sad",
+          "step": "step_4_emotion_target"
+        },
+        "ref_text": {
+          "value": "I regret taking meth the most.",
+          "step": "step_5_translate_meaning"
+        },
+        "target_lang": {
+          "value": "en",
+          "step": "step_5_translate_meaning"
+        },
+        "tts_text": {
+          "value": "I regret taking meth the most.",
+          "step": "step_6_timing_fit"
+        },
+        "rewritten": {
+          "value": false,
+          "step": "step_6_timing_fit"
+        },
+        "rewrite_reason": {
+          "value": "exact ref",
+          "step": "step_6_timing_fit"
+        },
+        "meaning_justification": {
+          "value": "Exact original reference text.",
+          "step": "step_6_timing_fit"
+        },
+        "placed_start": {
+          "value": 70.5,
+          "step": "step_9_stack"
+        },
+        "placed_end": {
+          "value": 72.265,
+          "step": "step_9_stack"
+        },
+        "end_delta_ms": {
+          "value": -175,
+          "step": "step_6_timing_fit"
+        },
+        "engine_used": {
+          "value": "ChatterboxTTS",
+          "step": "step_7_tts_select"
+        },
+        "anchor_style": {
+          "value": "sad",
+          "step": "step_7_tts_select"
+        },
+        "word_overlap": {
+          "value": 1.0,
+          "step": "step_7_tts_select"
+        },
+        "utmos": {
+          "value": 4.21,
+          "step": "step_7_tts_select"
+        },
+        "tts_calls": {
+          "value": 2,
+          "step": "step_7_tts_select"
+        },
+        "pre_stack_verified": {
+          "value": false,
+          "step": "step_8_metadata_check"
+        },
+        "dub_gender": {
+          "value": "M",
+          "step": "step_8_metadata_check"
+        },
+        "dub_age_band": {
+          "value": "adult",
+          "step": "step_8_metadata_check"
+        },
+        "emo_emb_cos": {
+          "value": 0.65,
+          "step": "step_8_metadata_check"
+        },
+        "arousal_delta": {
+          "value": 0.1,
+          "step": "step_8_metadata_check"
+        },
+        "emo_pass": {
+          "value": true,
+          "step": "step_8_metadata_check"
+        },
+        "stacked": {
+          "value": true,
+          "step": "step_9_stack"
+        },
+        "is_overlapping": {
+          "value": false,
+          "step": "step_9_stack"
+        }
+      },
+      "steps": {
+        "step_1_speech_detect": {
+          "frozen": true,
+          "ts": "13:36:01",
+          "data": {
+            "has_speech": true,
+            "decision": "dub",
+            "speech_evidence": {
+              "vocals_db": -14.4,
+              "reason": "clear_vocals_energy"
+            }
+          }
+        },
+        "step_2_source_asr": {
+          "frozen": true,
+          "ts": "13:36:01",
+          "data": {
+            "ko_asr": "저는 슬럽고 작은 걸 제외해.",
+            "source_lang": "ko",
+            "verified": true
+          }
+        },
+        "step_3_voice_lock": {
+          "frozen": true,
+          "ts": "13:36:18",
+          "data": {
+            "character_id": "show_char_002_M",
+            "orig_gender": "M",
+            "orig_age_band": "adult",
+            "locked_anchor": "male_ryan",
+            "orig_f0_hz": 160.0
+          }
+        },
+        "step_4_emotion_target": {
+          "frozen": true,
+          "ts": "13:36:18",
+          "data": {
+            "target_emo_cat": "sad",
+            "target_intensity": 0.21,
+            "target_arousal": 0.368,
+            "target_valence": 0.441,
+            "ko_ser_emo": "sad"
+          }
+        },
+        "step_5_translate_meaning": {
+          "frozen": true,
+          "ts": "13:36:18",
+          "data": {
+            "ref_text": "I regret taking meth the most.",
+            "target_lang": "en"
+          }
+        },
+        "step_6_timing_fit": {
+          "frozen": true,
+          "ts": "13:39:57",
+          "data": {
+            "tts_text": "I regret taking meth the most.",
+            "rewritten": false,
+            "rewrite_reason": "exact ref",
+            "meaning_justification": "Exact original reference text.",
+            "placed_start": 70.5,
+            "placed_end": 72.265,
+            "end_delta_ms": -175
+          }
+        },
+        "step_7_tts_select": {
+          "frozen": true,
+          "ts": "13:39:57",
+          "data": {
+            "engine_used": "ChatterboxTTS",
+            "anchor_style": "sad",
+            "word_overlap": 1.0,
+            "utmos": 4.21,
+            "tts_calls": 2
+          }
+        },
+        "step_8_metadata_check": {
+          "frozen": true,
+          "ts": "13:39:57",
+          "data": {
+            "pre_stack_verified": false,
+            "dub_gender": "M",
+            "dub_age_band": "adult",
+            "emo_emb_cos": 0.65,
+            "arousal_delta": 0.1,
+            "emo_pass": true
+          }
+        },
+        "step_9_stack": {
+          "frozen": true,
+          "ts": "13:42:58",
+          "data": {
+            "stacked": true,
+            "placed_start": 70.5,
+            "placed_end": 72.265,
+            "is_overlapping": false
+          }
+        }
+      }
+    },
+    "sent_0016": {
+      "line_id": "sent_0016",
+      "frozen_fields": {
+        "has_speech": {
+          "value": true,
+          "step": "step_1_speech_detect"
+        },
+        "decision": {
+          "value": "dub",
+          "step": "step_1_speech_detect"
+        },
+        "speech_evidence": {
+          "value": {
+            "vocals_db": -21.9,
+            "reason": "clear_vocals_energy"
+          },
+          "step": "step_1_speech_detect"
+        },
+        "ko_asr": {
+          "value": "가족보다 간절해요",
+          "step": "step_2_source_asr"
+        },
+        "source_lang": {
+          "value": "ko",
+          "step": "step_2_source_asr"
+        },
+        "verified": {
+          "value": true,
+          "step": "step_2_source_asr"
+        },
+        "character_id": {
+          "value": "show_char_001_M",
+          "step": "step_3_voice_lock"
+        },
+        "orig_gender": {
+          "value": "M",
+          "step": "step_3_voice_lock"
+        },
+        "orig_age_band": {
+          "value": "adult",
+          "step": "step_3_voice_lock"
+        },
+        "locked_anchor": {
+          "value": "male_steffan",
+          "step": "step_3_voice_lock"
+        },
+        "orig_f0_hz": {
+          "value": 145.9,
+          "step": "step_3_voice_lock"
+        },
+        "target_emo_cat": {
+          "value": "happy",
+          "step": "step_4_emotion_target"
+        },
+        "target_intensity": {
+          "value": 0.31,
+          "step": "step_4_emotion_target"
+        },
+        "target_arousal": {
+          "value": 0.445,
+          "step": "step_4_emotion_target"
+        },
+        "target_valence": {
+          "value": 0.632,
+          "step": "step_4_emotion_target"
+        },
+        "ko_ser_emo": {
+          "value": "hap",
+          "step": "step_4_emotion_target"
+        },
+        "ref_text": {
+          "value": "I wanted it more than my family.",
+          "step": "step_5_translate_meaning"
+        },
+        "target_lang": {
+          "value": "en",
+          "step": "step_5_translate_meaning"
+        },
+        "tts_text": {
+          "value": "I wanted it more.",
+          "step": "step_6_timing_fit"
+        },
+        "rewritten": {
+          "value": true,
+          "step": "step_6_timing_fit"
+        },
+        "rewrite_reason": {
+          "value": "needed shorter by 820ms (init=+550ms)",
+          "step": "step_6_timing_fit"
+        },
+        "meaning_justification": {
+          "value": "Fallback sim=0.83",
+          "step": "step_6_timing_fit"
+        },
+        "placed_start": {
+          "value": 74.08,
+          "step": "step_9_stack"
+        },
+        "placed_end": {
+          "value": 75.35,
+          "step": "step_9_stack"
+        },
+        "end_delta_ms": {
+          "value": 130,
+          "step": "step_6_timing_fit"
+        },
+        "engine_used": {
+          "value": "ChatterboxTTS",
+          "step": "step_7_tts_select"
+        },
+        "anchor_style": {
+          "value": "excited",
+          "step": "step_7_tts_select"
+        },
+        "word_overlap": {
+          "value": 1.0,
+          "step": "step_7_tts_select"
+        },
+        "utmos": {
+          "value": 3.928,
+          "step": "step_7_tts_select"
+        },
+        "tts_calls": {
+          "value": 2,
+          "step": "step_7_tts_select"
+        },
+        "pre_stack_verified": {
+          "value": true,
+          "step": "step_8_metadata_check"
+        },
+        "dub_gender": {
+          "value": "M",
+          "step": "step_8_metadata_check"
+        },
+        "dub_age_band": {
+          "value": "adult",
+          "step": "step_8_metadata_check"
+        },
+        "emo_emb_cos": {
+          "value": 0.759,
+          "step": "step_8_metadata_check"
+        },
+        "arousal_delta": {
+          "value": 0.126,
+          "step": "step_8_metadata_check"
+        },
+        "emo_pass": {
+          "value": true,
+          "step": "step_8_metadata_check"
+        },
+        "stacked": {
+          "value": true,
+          "step": "step_9_stack"
+        },
+        "is_overlapping": {
+          "value": false,
+          "step": "step_9_stack"
+        }
+      },
+      "steps": {
+        "step_1_speech_detect": {
+          "frozen": true,
+          "ts": "13:36:01",
+          "data": {
+            "has_speech": true,
+            "decision": "dub",
+            "speech_evidence": {
+              "vocals_db": -21.9,
+              "reason": "clear_vocals_energy"
+            }
+          }
+        },
+        "step_2_source_asr": {
+          "frozen": true,
+          "ts": "13:36:01",
+          "data": {
+            "ko_asr": "가족보다 간절해요",
+            "source_lang": "ko",
+            "verified": true
+          }
+        },
+        "step_3_voice_lock": {
+          "frozen": true,
+          "ts": "13:36:18",
+          "data": {
+            "character_id": "show_char_001_M",
+            "orig_gender": "M",
+            "orig_age_band": "adult",
+            "locked_anchor": "male_steffan",
+            "orig_f0_hz": 145.9
+          }
+        },
+        "step_4_emotion_target": {
+          "frozen": true,
+          "ts": "13:36:18",
+          "data": {
+            "target_emo_cat": "happy",
+            "target_intensity": 0.31,
+            "target_arousal": 0.445,
+            "target_valence": 0.632,
+            "ko_ser_emo": "hap"
+          }
+        },
+        "step_5_translate_meaning": {
+          "frozen": true,
+          "ts": "13:36:18",
+          "data": {
+            "ref_text": "I wanted it more than my family.",
+            "target_lang": "en"
+          }
+        },
+        "step_6_timing_fit": {
+          "frozen": true,
+          "ts": "13:40:14",
+          "data": {
+            "tts_text": "I wanted it more.",
+            "rewritten": true,
+            "rewrite_reason": "needed shorter by 820ms (init=+550ms)",
+            "meaning_justification": "Fallback sim=0.83",
+            "placed_start": 74.08,
+            "placed_end": 75.35,
+            "end_delta_ms": 130
+          }
+        },
+        "step_7_tts_select": {
+          "frozen": true,
+          "ts": "13:40:14",
+          "data": {
+            "engine_used": "ChatterboxTTS",
+            "anchor_style": "excited",
+            "word_overlap": 1.0,
+            "utmos": 3.928,
+            "tts_calls": 2
+          }
+        },
+        "step_8_metadata_check": {
+          "frozen": true,
+          "ts": "13:40:14",
+          "data": {
+            "pre_stack_verified": true,
+            "dub_gender": "M",
+            "dub_age_band": "adult",
+            "emo_emb_cos": 0.759,
+            "arousal_delta": 0.126,
+            "emo_pass": true
+          }
+        },
+        "step_9_stack": {
+          "frozen": true,
+          "ts": "13:42:58",
+          "data": {
+            "stacked": true,
+            "placed_start": 74.08,
+            "placed_end": 75.35,
+            "is_overlapping": false
+          }
+        }
+      }
+    },
+    "sent_0017": {
+      "line_id": "sent_0017",
+      "frozen_fields": {
+        "has_speech": {
+          "value": true,
+          "step": "step_1_speech_detect"
+        },
+        "decision": {
+          "value": "dub",
+          "step": "step_1_speech_detect"
+        },
+        "speech_evidence": {
+          "value": {
+            "vocals_db": -18.8,
+            "reason": "clear_vocals_energy"
+          },
+          "step": "step_1_speech_detect"
+        },
+        "ko_asr": {
+          "value": "부모님보다 간절해요",
+          "step": "step_2_source_asr"
+        },
+        "source_lang": {
+          "value": "ko",
+          "step": "step_2_source_asr"
+        },
+        "verified": {
+          "value": true,
+          "step": "step_2_source_asr"
+        },
+        "character_id": {
+          "value": "show_char_001_M",
+          "step": "step_3_voice_lock"
+        },
+        "orig_gender": {
+          "value": "M",
+          "step": "step_3_voice_lock"
+        },
+        "orig_age_band": {
+          "value": "adult",
+          "step": "step_3_voice_lock"
+        },
+        "locked_anchor": {
+          "value": "male_steffan",
+          "step": "step_3_voice_lock"
+        },
+        "orig_f0_hz": {
+          "value": 146.3,
+          "step": "step_3_voice_lock"
+        },
+        "target_emo_cat": {
+          "value": "happy",
+          "step": "step_4_emotion_target"
+        },
+        "target_intensity": {
+          "value": 0.26,
+          "step": "step_4_emotion_target"
+        },
+        "target_arousal": {
+          "value": 0.408,
+          "step": "step_4_emotion_target"
+        },
+        "target_valence": {
+          "value": 0.587,
+          "step": "step_4_emotion_target"
+        },
+        "ko_ser_emo": {
+          "value": "hap",
+          "step": "step_4_emotion_target"
+        },
+        "ref_text": {
+          "value": "I wanted it more than my parents.",
+          "step": "step_5_translate_meaning"
+        },
+        "target_lang": {
+          "value": "en",
+          "step": "step_5_translate_meaning"
+        },
+        "tts_text": {
+          "value": "I wanted it more.",
+          "step": "step_6_timing_fit"
+        },
+        "rewritten": {
+          "value": true,
+          "step": "step_6_timing_fit"
+        },
+        "rewrite_reason": {
+          "value": "needed shorter by 600ms (init=+600ms)",
+          "step": "step_6_timing_fit"
+        },
+        "meaning_justification": {
+          "value": "Preserves the meaning and context.",
+          "step": "step_6_timing_fit"
+        },
+        "placed_start": {
+          "value": 75.81,
+          "step": "step_9_stack"
+        },
+        "placed_end": {
+          "value": 77.05,
+          "step": "step_9_stack"
+        },
+        "end_delta_ms": {
+          "value": 0,
+          "step": "step_6_timing_fit"
+        },
+        "engine_used": {
+          "value": "ChatterboxTTS",
+          "step": "step_7_tts_select"
+        },
+        "anchor_style": {
+          "value": "excited",
+          "step": "step_7_tts_select"
+        },
+        "word_overlap": {
+          "value": 1.0,
+          "step": "step_7_tts_select"
+        },
+        "utmos": {
+          "value": 3.64,
+          "step": "step_7_tts_select"
+        },
+        "tts_calls": {
+          "value": 2,
+          "step": "step_7_tts_select"
+        },
+        "pre_stack_verified": {
+          "value": true,
+          "step": "step_8_metadata_check"
+        },
+        "dub_gender": {
+          "value": "M",
+          "step": "step_8_metadata_check"
+        },
+        "dub_age_band": {
+          "value": "adult",
+          "step": "step_8_metadata_check"
+        },
+        "emo_emb_cos": {
+          "value": 0.785,
+          "step": "step_8_metadata_check"
+        },
+        "arousal_delta": {
+          "value": 0.05,
+          "step": "step_8_metadata_check"
+        },
+        "emo_pass": {
+          "value": true,
+          "step": "step_8_metadata_check"
+        },
+        "stacked": {
+          "value": true,
+          "step": "step_9_stack"
+        },
+        "is_overlapping": {
+          "value": false,
+          "step": "step_9_stack"
+        }
+      },
+      "steps": {
+        "step_1_speech_detect": {
+          "frozen": true,
+          "ts": "13:36:01",
+          "data": {
+            "has_speech": true,
+            "decision": "dub",
+            "speech_evidence": {
+              "vocals_db": -18.8,
+              "reason": "clear_vocals_energy"
+            }
+          }
+        },
+        "step_2_source_asr": {
+          "frozen": true,
+          "ts": "13:36:01",
+          "data": {
+            "ko_asr": "부모님보다 간절해요",
+            "source_lang": "ko",
+            "verified": true
+          }
+        },
+        "step_3_voice_lock": {
+          "frozen": true,
+          "ts": "13:36:18",
+          "data": {
+            "character_id": "show_char_001_M",
+            "orig_gender": "M",
+            "orig_age_band": "adult",
+            "locked_anchor": "male_steffan",
+            "orig_f0_hz": 146.3
+          }
+        },
+        "step_4_emotion_target": {
+          "frozen": true,
+          "ts": "13:36:18",
+          "data": {
+            "target_emo_cat": "happy",
+            "target_intensity": 0.26,
+            "target_arousal": 0.408,
+            "target_valence": 0.587,
+            "ko_ser_emo": "hap"
+          }
+        },
+        "step_5_translate_meaning": {
+          "frozen": true,
+          "ts": "13:36:18",
+          "data": {
+            "ref_text": "I wanted it more than my parents.",
+            "target_lang": "en"
+          }
+        },
+        "step_6_timing_fit": {
+          "frozen": true,
+          "ts": "13:40:32",
+          "data": {
+            "tts_text": "I wanted it more.",
+            "rewritten": true,
+            "rewrite_reason": "needed shorter by 600ms (init=+600ms)",
+            "meaning_justification": "Preserves the meaning and context.",
+            "placed_start": 75.81,
+            "placed_end": 77.05,
+            "end_delta_ms": 0
+          }
+        },
+        "step_7_tts_select": {
+          "frozen": true,
+          "ts": "13:40:32",
+          "data": {
+            "engine_used": "ChatterboxTTS",
+            "anchor_style": "excited",
+            "word_overlap": 1.0,
+            "utmos": 3.64,
+            "tts_calls": 2
+          }
+        },
+        "step_8_metadata_check": {
+          "frozen": true,
+          "ts": "13:40:32",
+          "data": {
+            "pre_stack_verified": true,
+            "dub_gender": "M",
+            "dub_age_band": "adult",
+            "emo_emb_cos": 0.785,
+            "arousal_delta": 0.05,
+            "emo_pass": true
+          }
+        },
+        "step_9_stack": {
+          "frozen": true,
+          "ts": "13:42:58",
+          "data": {
+            "stacked": true,
+            "placed_start": 75.81,
+            "placed_end": 77.05,
+            "is_overlapping": false
+          }
+        }
+      }
+    },
+    "sent_0018": {
+      "line_id": "sent_0018",
+      "frozen_fields": {
+        "has_speech": {
+          "value": true,
+          "step": "step_1_speech_detect"
+        },
+        "decision": {
+          "value": "dub",
+          "step": "step_1_speech_detect"
+        },
+        "speech_evidence": {
+          "value": {
+            "vocals_db": -19.7,
+            "reason": "clear_vocals_energy"
+          },
+          "step": "step_1_speech_detect"
+        },
+        "ko_asr": {
+          "value": "한국의 마약사건들은 이 버닝싼의 그 전과 프로 많이 낳는다고 생각하거든요.",
+          "step": "step_2_source_asr"
+        },
+        "source_lang": {
+          "value": "ko",
+          "step": "step_2_source_asr"
+        },
+        "verified": {
+          "value": true,
+          "step": "step_2_source_asr"
+        },
+        "character_id": {
+          "value": "show_char_002_M",
+          "step": "step_3_voice_lock"
+        },
+        "orig_gender": {
+          "value": "M",
+          "step": "step_3_voice_lock"
+        },
+        "orig_age_band": {
+          "value": "adult",
+          "step": "step_3_voice_lock"
+        },
+        "locked_anchor": {
+          "value": "male_ryan",
+          "step": "step_3_voice_lock"
+        },
+        "orig_f0_hz": {
+          "value": 118.5,
+          "step": "step_3_voice_lock"
+        },
+        "target_emo_cat": {
+          "value": "neutral",
+          "step": "step_4_emotion_target"
+        },
+        "target_intensity": {
+          "value": 0.56,
+          "step": "step_4_emotion_target"
+        },
+        "target_arousal": {
+          "value": 0.658,
+          "step": "step_4_emotion_target"
+        },
+        "target_valence": {
+          "value": 0.587,
+          "step": "step_4_emotion_target"
+        },
+        "ko_ser_emo": {
+          "value": "neu",
+          "step": "step_4_emotion_target"
+        },
+        "ref_text": {
+          "value": "Drug cases in Korea are divided into before and after the Burning Sun Scandal.",
+          "step": "step_5_translate_meaning"
+        },
+        "target_lang": {
+          "value": "en",
+          "step": "step_5_translate_meaning"
+        },
+        "tts_text": {
+          "value": "Drug cases in Korea are divided into before and after the Burning Sun Scandal.",
+          "step": "step_6_timing_fit"
+        },
+        "rewritten": {
+          "value": false,
+          "step": "step_6_timing_fit"
+        },
+        "rewrite_reason": {
+          "value": "exact ref",
+          "step": "step_6_timing_fit"
+        },
+        "meaning_justification": {
+          "value": "Exact original reference text.",
+          "step": "step_6_timing_fit"
+        },
+        "placed_start": {
+          "value": 79.21,
+          "step": "step_9_stack"
+        },
+        "placed_end": {
+          "value": 83.645,
+          "step": "step_9_stack"
+        },
+        "end_delta_ms": {
+          "value": 155,
+          "step": "step_6_timing_fit"
+        },
+        "engine_used": {
+          "value": "ChatterboxTTS",
+          "step": "step_7_tts_select"
+        },
+        "anchor_style": {
+          "value": "neutral",
+          "step": "step_7_tts_select"
+        },
+        "word_overlap": {
+          "value": 1.0,
+          "step": "step_7_tts_select"
+        },
+        "utmos": {
+          "value": 4.448,
+          "step": "step_7_tts_select"
+        },
+        "tts_calls": {
+          "value": 3,
+          "step": "step_7_tts_select"
+        },
+        "pre_stack_verified": {
+          "value": false,
+          "step": "step_8_metadata_check"
+        },
+        "dub_gender": {
+          "value": "M",
+          "step": "step_8_metadata_check"
+        },
+        "dub_age_band": {
+          "value": "adult",
+          "step": "step_8_metadata_check"
+        },
+        "emo_emb_cos": {
+          "value": 0.753,
+          "step": "step_8_metadata_check"
+        },
+        "arousal_delta": {
+          "value": 0.108,
+          "step": "step_8_metadata_check"
+        },
+        "emo_pass": {
+          "value": false,
+          "step": "step_8_metadata_check"
+        },
+        "stacked": {
+          "value": true,
+          "step": "step_9_stack"
+        },
+        "is_overlapping": {
+          "value": false,
+          "step": "step_9_stack"
+        }
+      },
+      "steps": {
+        "step_1_speech_detect": {
+          "frozen": true,
+          "ts": "13:36:01",
+          "data": {
+            "has_speech": true,
+            "decision": "dub",
+            "speech_evidence": {
+              "vocals_db": -19.7,
+              "reason": "clear_vocals_energy"
+            }
+          }
+        },
+        "step_2_source_asr": {
+          "frozen": true,
+          "ts": "13:36:01",
+          "data": {
+            "ko_asr": "한국의 마약사건들은 이 버닝싼의 그 전과 프로 많이 낳는다고 생각하거든요.",
+            "source_lang": "ko",
+            "verified": true
+          }
+        },
+        "step_3_voice_lock": {
+          "frozen": true,
+          "ts": "13:36:18",
+          "data": {
+            "character_id": "show_char_002_M",
+            "orig_gender": "M",
+            "orig_age_band": "adult",
+            "locked_anchor": "male_ryan",
+            "orig_f0_hz": 118.5
+          }
+        },
+        "step_4_emotion_target": {
+          "frozen": true,
+          "ts": "13:36:18",
+          "data": {
+            "target_emo_cat": "neutral",
+            "target_intensity": 0.56,
+            "target_arousal": 0.658,
+            "target_valence": 0.587,
+            "ko_ser_emo": "neu"
+          }
+        },
+        "step_5_translate_meaning": {
+          "frozen": true,
+          "ts": "13:36:18",
+          "data": {
+            "ref_text": "Drug cases in Korea are divided into before and after the Burning Sun Scandal.",
+            "target_lang": "en"
+          }
+        },
+        "step_6_timing_fit": {
+          "frozen": true,
+          "ts": "13:41:07",
+          "data": {
+            "tts_text": "Drug cases in Korea are divided into before and after the Burning Sun Scandal.",
+            "rewritten": false,
+            "rewrite_reason": "exact ref",
+            "meaning_justification": "Exact original reference text.",
+            "placed_start": 79.21,
+            "placed_end": 83.645,
+            "end_delta_ms": 155
+          }
+        },
+        "step_7_tts_select": {
+          "frozen": true,
+          "ts": "13:41:07",
+          "data": {
+            "engine_used": "ChatterboxTTS",
+            "anchor_style": "neutral",
+            "word_overlap": 1.0,
+            "utmos": 4.448,
+            "tts_calls": 3
+          }
+        },
+        "step_8_metadata_check": {
+          "frozen": true,
+          "ts": "13:41:07",
+          "data": {
+            "pre_stack_verified": false,
+            "dub_gender": "M",
+            "dub_age_band": "adult",
+            "emo_emb_cos": 0.753,
+            "arousal_delta": 0.108,
+            "emo_pass": false
+          }
+        },
+        "step_9_stack": {
+          "frozen": true,
+          "ts": "13:42:58",
+          "data": {
+            "stacked": true,
+            "placed_start": 79.21,
+            "placed_end": 83.645,
+            "is_overlapping": false
+          }
+        }
+      }
+    },
+    "sent_0019": {
+      "line_id": "sent_0019",
+      "frozen_fields": {
+        "has_speech": {
+          "value": true,
+          "step": "step_1_speech_detect"
+        },
+        "decision": {
+          "value": "dub",
+          "step": "step_1_speech_detect"
+        },
+        "speech_evidence": {
+          "value": {
+            "vocals_db": -19.9,
+            "reason": "clear_vocals_energy"
+          },
+          "step": "step_1_speech_detect"
+        },
+        "ko_asr": {
+          "value": "버닝선에 대한 죄값은 치러지지 않았어요.",
+          "step": "step_2_source_asr"
+        },
+        "source_lang": {
+          "value": "ko",
+          "step": "step_2_source_asr"
+        },
+        "verified": {
+          "value": true,
+          "step": "step_2_source_asr"
+        },
+        "character_id": {
+          "value": "show_char_002_M",
+          "step": "step_3_voice_lock"
+        },
+        "orig_gender": {
+          "value": "M",
+          "step": "step_3_voice_lock"
+        },
+        "orig_age_band": {
+          "value": "adult",
+          "step": "step_3_voice_lock"
+        },
+        "locked_anchor": {
+          "value": "male_ryan",
+          "step": "step_3_voice_lock"
+        },
+        "orig_f0_hz": {
+          "value": 150.2,
+          "step": "step_3_voice_lock"
+        },
+        "target_emo_cat": {
+          "value": "neutral",
+          "step": "step_4_emotion_target"
+        },
+        "target_intensity": {
+          "value": 0.55,
+          "step": "step_4_emotion_target"
+        },
+        "target_arousal": {
+          "value": 0.652,
+          "step": "step_4_emotion_target"
+        },
+        "target_valence": {
+          "value": 0.758,
+          "step": "step_4_emotion_target"
+        },
+        "ko_ser_emo": {
+          "value": "neu",
+          "step": "step_4_emotion_target"
+        },
+        "ref_text": {
+          "value": "No price was paid for what happened at Burning Sun.",
+          "step": "step_5_translate_meaning"
+        },
+        "target_lang": {
+          "value": "en",
+          "step": "step_5_translate_meaning"
+        },
+        "tts_text": {
+          "value": "No price was paid for what happened at Burning Sun.",
+          "step": "step_6_timing_fit"
+        },
+        "rewritten": {
+          "value": false,
+          "step": "step_6_timing_fit"
+        },
+        "rewrite_reason": {
+          "value": "exact ref",
+          "step": "step_6_timing_fit"
+        },
+        "meaning_justification": {
+          "value": "Exact original reference text.",
+          "step": "step_6_timing_fit"
+        },
+        "placed_start": {
+          "value": 84.52,
+          "step": "step_9_stack"
+        },
+        "placed_end": {
+          "value": 87.125,
+          "step": "step_9_stack"
+        },
+        "end_delta_ms": {
+          "value": 125,
+          "step": "step_6_timing_fit"
+        },
+        "engine_used": {
+          "value": "ChatterboxTTS",
+          "step": "step_7_tts_select"
+        },
+        "anchor_style": {
+          "value": "neutral",
+          "step": "step_7_tts_select"
+        },
+        "word_overlap": {
+          "value": 1.0,
+          "step": "step_7_tts_select"
+        },
+        "utmos": {
+          "value": 4.419,
+          "step": "step_7_tts_select"
+        },
+        "tts_calls": {
+          "value": 3,
+          "step": "step_7_tts_select"
+        },
+        "pre_stack_verified": {
+          "value": false,
+          "step": "step_8_metadata_check"
+        },
+        "dub_gender": {
+          "value": "M",
+          "step": "step_8_metadata_check"
+        },
+        "dub_age_band": {
+          "value": "adult",
+          "step": "step_8_metadata_check"
+        },
+        "emo_emb_cos": {
+          "value": 0.817,
+          "step": "step_8_metadata_check"
+        },
+        "arousal_delta": {
+          "value": 0.14,
+          "step": "step_8_metadata_check"
+        },
+        "emo_pass": {
+          "value": false,
+          "step": "step_8_metadata_check"
+        },
+        "stacked": {
+          "value": true,
+          "step": "step_9_stack"
+        },
+        "is_overlapping": {
+          "value": false,
+          "step": "step_9_stack"
+        }
+      },
+      "steps": {
+        "step_1_speech_detect": {
+          "frozen": true,
+          "ts": "13:36:01",
+          "data": {
+            "has_speech": true,
+            "decision": "dub",
+            "speech_evidence": {
+              "vocals_db": -19.9,
+              "reason": "clear_vocals_energy"
+            }
+          }
+        },
+        "step_2_source_asr": {
+          "frozen": true,
+          "ts": "13:36:01",
+          "data": {
+            "ko_asr": "버닝선에 대한 죄값은 치러지지 않았어요.",
+            "source_lang": "ko",
+            "verified": true
+          }
+        },
+        "step_3_voice_lock": {
+          "frozen": true,
+          "ts": "13:36:18",
+          "data": {
+            "character_id": "show_char_002_M",
+            "orig_gender": "M",
+            "orig_age_band": "adult",
+            "locked_anchor": "male_ryan",
+            "orig_f0_hz": 150.2
+          }
+        },
+        "step_4_emotion_target": {
+          "frozen": true,
+          "ts": "13:36:18",
+          "data": {
+            "target_emo_cat": "neutral",
+            "target_intensity": 0.55,
+            "target_arousal": 0.652,
+            "target_valence": 0.758,
+            "ko_ser_emo": "neu"
+          }
+        },
+        "step_5_translate_meaning": {
+          "frozen": true,
+          "ts": "13:36:18",
+          "data": {
+            "ref_text": "No price was paid for what happened at Burning Sun.",
+            "target_lang": "en"
+          }
+        },
+        "step_6_timing_fit": {
+          "frozen": true,
+          "ts": "13:41:27",
+          "data": {
+            "tts_text": "No price was paid for what happened at Burning Sun.",
+            "rewritten": false,
+            "rewrite_reason": "exact ref",
+            "meaning_justification": "Exact original reference text.",
+            "placed_start": 84.52,
+            "placed_end": 87.125,
+            "end_delta_ms": 125
+          }
+        },
+        "step_7_tts_select": {
+          "frozen": true,
+          "ts": "13:41:27",
+          "data": {
+            "engine_used": "ChatterboxTTS",
+            "anchor_style": "neutral",
+            "word_overlap": 1.0,
+            "utmos": 4.419,
+            "tts_calls": 3
+          }
+        },
+        "step_8_metadata_check": {
+          "frozen": true,
+          "ts": "13:41:27",
+          "data": {
+            "pre_stack_verified": false,
+            "dub_gender": "M",
+            "dub_age_band": "adult",
+            "emo_emb_cos": 0.817,
+            "arousal_delta": 0.14,
+            "emo_pass": false
+          }
+        },
+        "step_9_stack": {
+          "frozen": true,
+          "ts": "13:42:58",
+          "data": {
+            "stacked": true,
+            "placed_start": 84.52,
+            "placed_end": 87.125,
+            "is_overlapping": false
+          }
+        }
+      }
+    },
+    "sent_0020": {
+      "line_id": "sent_0020",
+      "frozen_fields": {
+        "has_speech": {
+          "value": true,
+          "step": "step_1_speech_detect"
+        },
+        "decision": {
+          "value": "dub",
+          "step": "step_1_speech_detect"
+        },
+        "speech_evidence": {
+          "value": {
+            "vocals_db": -19.9,
+            "reason": "clear_vocals_energy"
+          },
+          "step": "step_1_speech_detect"
+        },
+        "ko_asr": {
+          "value": "결과적으로 보자면 여긴에서 책임진 사람은 단 한 명도 없어요.",
+          "step": "step_2_source_asr"
+        },
+        "source_lang": {
+          "value": "ko",
+          "step": "step_2_source_asr"
+        },
+        "verified": {
+          "value": true,
+          "step": "step_2_source_asr"
+        },
+        "character_id": {
+          "value": "show_char_002_M",
+          "step": "step_3_voice_lock"
+        },
+        "orig_gender": {
+          "value": "M",
+          "step": "step_3_voice_lock"
+        },
+        "orig_age_band": {
+          "value": "adult",
+          "step": "step_3_voice_lock"
+        },
+        "locked_anchor": {
+          "value": "male_ryan",
+          "step": "step_3_voice_lock"
+        },
+        "orig_f0_hz": {
+          "value": 143.4,
+          "step": "step_3_voice_lock"
+        },
+        "target_emo_cat": {
+          "value": "neutral",
+          "step": "step_4_emotion_target"
+        },
+        "target_intensity": {
+          "value": 0.67,
+          "step": "step_4_emotion_target"
+        },
+        "target_arousal": {
+          "value": 0.756,
+          "step": "step_4_emotion_target"
+        },
+        "target_valence": {
+          "value": 0.639,
+          "step": "step_4_emotion_target"
+        },
+        "ko_ser_emo": {
+          "value": "neu",
+          "step": "step_4_emotion_target"
+        },
+        "ref_text": {
+          "value": "Ultimately, not a single person was held accountable.",
+          "step": "step_5_translate_meaning"
+        },
+        "target_lang": {
+          "value": "en",
+          "step": "step_5_translate_meaning"
+        },
+        "tts_text": {
+          "value": "Ultimately, not a single person was held accountable.",
+          "step": "step_6_timing_fit"
+        },
+        "rewritten": {
+          "value": false,
+          "step": "step_6_timing_fit"
+        },
+        "rewrite_reason": {
+          "value": "exact ref",
+          "step": "step_6_timing_fit"
+        },
+        "meaning_justification": {
+          "value": "Exact original reference text.",
+          "step": "step_6_timing_fit"
+        },
+        "placed_start": {
+          "value": 86.83,
+          "step": "step_9_stack"
+        },
+        "placed_end": {
+          "value": 90.02,
+          "step": "step_9_stack"
+        },
+        "end_delta_ms": {
+          "value": -130,
+          "step": "step_6_timing_fit"
+        },
+        "engine_used": {
+          "value": "ChatterboxTTS",
+          "step": "step_7_tts_select"
+        },
+        "anchor_style": {
+          "value": "neutral",
+          "step": "step_7_tts_select"
+        },
+        "word_overlap": {
+          "value": 1.0,
+          "step": "step_7_tts_select"
+        },
+        "utmos": {
+          "value": 4.396,
+          "step": "step_7_tts_select"
+        },
+        "tts_calls": {
+          "value": 2,
+          "step": "step_7_tts_select"
+        },
+        "pre_stack_verified": {
+          "value": false,
+          "step": "step_8_metadata_check"
+        },
+        "dub_gender": {
+          "value": "M",
+          "step": "step_8_metadata_check"
+        },
+        "dub_age_band": {
+          "value": "adult",
+          "step": "step_8_metadata_check"
+        },
+        "emo_emb_cos": {
+          "value": 0.843,
+          "step": "step_8_metadata_check"
+        },
+        "arousal_delta": {
+          "value": 0.233,
+          "step": "step_8_metadata_check"
+        },
+        "emo_pass": {
+          "value": false,
+          "step": "step_8_metadata_check"
+        },
+        "stacked": {
+          "value": true,
+          "step": "step_9_stack"
+        },
+        "is_overlapping": {
+          "value": false,
+          "step": "step_9_stack"
+        }
+      },
+      "steps": {
+        "step_1_speech_detect": {
+          "frozen": true,
+          "ts": "13:36:01",
+          "data": {
+            "has_speech": true,
+            "decision": "dub",
+            "speech_evidence": {
+              "vocals_db": -19.9,
+              "reason": "clear_vocals_energy"
+            }
+          }
+        },
+        "step_2_source_asr": {
+          "frozen": true,
+          "ts": "13:36:01",
+          "data": {
+            "ko_asr": "결과적으로 보자면 여긴에서 책임진 사람은 단 한 명도 없어요.",
+            "source_lang": "ko",
+            "verified": true
+          }
+        },
+        "step_3_voice_lock": {
+          "frozen": true,
+          "ts": "13:36:18",
+          "data": {
+            "character_id": "show_char_002_M",
+            "orig_gender": "M",
+            "orig_age_band": "adult",
+            "locked_anchor": "male_ryan",
+            "orig_f0_hz": 143.4
+          }
+        },
+        "step_4_emotion_target": {
+          "frozen": true,
+          "ts": "13:36:18",
+          "data": {
+            "target_emo_cat": "neutral",
+            "target_intensity": 0.67,
+            "target_arousal": 0.756,
+            "target_valence": 0.639,
+            "ko_ser_emo": "neu"
+          }
+        },
+        "step_5_translate_meaning": {
+          "frozen": true,
+          "ts": "13:36:18",
+          "data": {
+            "ref_text": "Ultimately, not a single person was held accountable.",
+            "target_lang": "en"
+          }
+        },
+        "step_6_timing_fit": {
+          "frozen": true,
+          "ts": "13:41:37",
+          "data": {
+            "tts_text": "Ultimately, not a single person was held accountable.",
+            "rewritten": false,
+            "rewrite_reason": "exact ref",
+            "meaning_justification": "Exact original reference text.",
+            "placed_start": 86.83,
+            "placed_end": 90.02,
+            "end_delta_ms": -130
+          }
+        },
+        "step_7_tts_select": {
+          "frozen": true,
+          "ts": "13:41:37",
+          "data": {
+            "engine_used": "ChatterboxTTS",
+            "anchor_style": "neutral",
+            "word_overlap": 1.0,
+            "utmos": 4.396,
+            "tts_calls": 2
+          }
+        },
+        "step_8_metadata_check": {
+          "frozen": true,
+          "ts": "13:41:37",
+          "data": {
+            "pre_stack_verified": false,
+            "dub_gender": "M",
+            "dub_age_band": "adult",
+            "emo_emb_cos": 0.843,
+            "arousal_delta": 0.233,
+            "emo_pass": false
+          }
+        },
+        "step_9_stack": {
+          "frozen": true,
+          "ts": "13:42:58",
+          "data": {
+            "stacked": true,
+            "placed_start": 86.83,
+            "placed_end": 90.02,
+            "is_overlapping": false
+          }
+        }
+      }
+    },
+    "sent_0021": {
+      "line_id": "sent_0021",
+      "frozen_fields": {
+        "has_speech": {
+          "value": true,
+          "step": "step_1_speech_detect"
+        },
+        "decision": {
+          "value": "dub",
+          "step": "step_1_speech_detect"
+        },
+        "speech_evidence": {
+          "value": {
+            "vocals_db": -18.9,
+            "reason": "clear_vocals_energy"
+          },
+          "step": "step_1_speech_detect"
+        },
+        "ko_asr": {
+          "value": "고등학생들이 이렇게까지 마약을 한단 말이야 제가 보고 굉장히 충격을 받았습니다",
+          "step": "step_2_source_asr"
+        },
+        "source_lang": {
+          "value": "ko",
+          "step": "step_2_source_asr"
+        },
+        "verified": {
+          "value": true,
+          "step": "step_2_source_asr"
+        },
+        "character_id": {
+          "value": "show_char_001_M",
+          "step": "step_3_voice_lock"
+        },
+        "orig_gender": {
+          "value": "M",
+          "step": "step_3_voice_lock"
+        },
+        "orig_age_band": {
+          "value": "adult",
+          "step": "step_3_voice_lock"
+        },
+        "locked_anchor": {
+          "value": "male_steffan",
+          "step": "step_3_voice_lock"
+        },
+        "orig_f0_hz": {
+          "value": 107.4,
+          "step": "step_3_voice_lock"
+        },
+        "target_emo_cat": {
+          "value": "neutral",
+          "step": "step_4_emotion_target"
+        },
+        "target_intensity": {
+          "value": 0.55,
+          "step": "step_4_emotion_target"
+        },
+        "target_arousal": {
+          "value": 0.65,
+          "step": "step_4_emotion_target"
+        },
+        "target_valence": {
+          "value": 0.592,
+          "step": "step_4_emotion_target"
+        },
+        "ko_ser_emo": {
+          "value": "neu",
+          "step": "step_4_emotion_target"
+        },
+        "ref_text": {
+          "value": "I was shocked to see that high schoolers were so deep into drugs.",
+          "step": "step_5_translate_meaning"
+        },
+        "target_lang": {
+          "value": "en",
+          "step": "step_5_translate_meaning"
+        },
+        "tts_text": {
+          "value": "I was shocked to see that high schoolers were so deep into drugs.",
+          "step": "step_6_timing_fit"
+        },
+        "rewritten": {
+          "value": false,
+          "step": "step_6_timing_fit"
+        },
+        "rewrite_reason": {
+          "value": "exact ref",
+          "step": "step_6_timing_fit"
+        },
+        "meaning_justification": {
+          "value": "Exact original reference text.",
+          "step": "step_6_timing_fit"
+        },
+        "placed_start": {
+          "value": 91.3,
+          "step": "step_9_stack"
+        },
+        "placed_end": {
+          "value": 94.84,
+          "step": "step_9_stack"
+        },
+        "end_delta_ms": {
+          "value": 0,
+          "step": "step_6_timing_fit"
+        },
+        "engine_used": {
+          "value": "ChatterboxTTS",
+          "step": "step_7_tts_select"
+        },
+        "anchor_style": {
+          "value": "neutral",
+          "step": "step_7_tts_select"
+        },
+        "word_overlap": {
+          "value": 1.0,
+          "step": "step_7_tts_select"
+        },
+        "utmos": {
+          "value": 4.461,
+          "step": "step_7_tts_select"
+        },
+        "tts_calls": {
+          "value": 1,
+          "step": "step_7_tts_select"
+        },
+        "pre_stack_verified": {
+          "value": true,
+          "step": "step_8_metadata_check"
+        },
+        "dub_gender": {
+          "value": "M",
+          "step": "step_8_metadata_check"
+        },
+        "dub_age_band": {
+          "value": "adult",
+          "step": "step_8_metadata_check"
+        },
+        "emo_emb_cos": {
+          "value": 0.733,
+          "step": "step_8_metadata_check"
+        },
+        "arousal_delta": {
+          "value": 0.158,
+          "step": "step_8_metadata_check"
+        },
+        "emo_pass": {
+          "value": true,
+          "step": "step_8_metadata_check"
+        },
+        "stacked": {
+          "value": true,
+          "step": "step_9_stack"
+        },
+        "is_overlapping": {
+          "value": false,
+          "step": "step_9_stack"
+        }
+      },
+      "steps": {
+        "step_1_speech_detect": {
+          "frozen": true,
+          "ts": "13:36:01",
+          "data": {
+            "has_speech": true,
+            "decision": "dub",
+            "speech_evidence": {
+              "vocals_db": -18.9,
+              "reason": "clear_vocals_energy"
+            }
+          }
+        },
+        "step_2_source_asr": {
+          "frozen": true,
+          "ts": "13:36:01",
+          "data": {
+            "ko_asr": "고등학생들이 이렇게까지 마약을 한단 말이야 제가 보고 굉장히 충격을 받았습니다",
+            "source_lang": "ko",
+            "verified": true
+          }
+        },
+        "step_3_voice_lock": {
+          "frozen": true,
+          "ts": "13:36:18",
+          "data": {
+            "character_id": "show_char_001_M",
+            "orig_gender": "M",
+            "orig_age_band": "adult",
+            "locked_anchor": "male_steffan",
+            "orig_f0_hz": 107.4
+          }
+        },
+        "step_4_emotion_target": {
+          "frozen": true,
+          "ts": "13:36:18",
+          "data": {
+            "target_emo_cat": "neutral",
+            "target_intensity": 0.55,
+            "target_arousal": 0.65,
+            "target_valence": 0.592,
+            "ko_ser_emo": "neu"
+          }
+        },
+        "step_5_translate_meaning": {
+          "frozen": true,
+          "ts": "13:36:18",
+          "data": {
+            "ref_text": "I was shocked to see that high schoolers were so deep into drugs.",
+            "target_lang": "en"
+          }
+        },
+        "step_6_timing_fit": {
+          "frozen": true,
+          "ts": "13:41:46",
+          "data": {
+            "tts_text": "I was shocked to see that high schoolers were so deep into drugs.",
+            "rewritten": false,
+            "rewrite_reason": "exact ref",
+            "meaning_justification": "Exact original reference text.",
+            "placed_start": 91.3,
+            "placed_end": 94.84,
+            "end_delta_ms": 0
+          }
+        },
+        "step_7_tts_select": {
+          "frozen": true,
+          "ts": "13:41:46",
+          "data": {
+            "engine_used": "ChatterboxTTS",
+            "anchor_style": "neutral",
+            "word_overlap": 1.0,
+            "utmos": 4.461,
+            "tts_calls": 1
+          }
+        },
+        "step_8_metadata_check": {
+          "frozen": true,
+          "ts": "13:41:46",
+          "data": {
+            "pre_stack_verified": true,
+            "dub_gender": "M",
+            "dub_age_band": "adult",
+            "emo_emb_cos": 0.733,
+            "arousal_delta": 0.158,
+            "emo_pass": true
+          }
+        },
+        "step_9_stack": {
+          "frozen": true,
+          "ts": "13:42:58",
+          "data": {
+            "stacked": true,
+            "placed_start": 91.3,
+            "placed_end": 94.84,
+            "is_overlapping": false
+          }
+        }
+      }
+    },
+    "sent_0022": {
+      "line_id": "sent_0022",
+      "frozen_fields": {
+        "has_speech": {
+          "value": true,
+          "step": "step_1_speech_detect"
+        },
+        "decision": {
+          "value": "dub",
+          "step": "step_1_speech_detect"
+        },
+        "speech_evidence": {
+          "value": {
+            "vocals_db": -18.0,
+            "reason": "clear_vocals_energy"
+          },
+          "step": "step_1_speech_detect"
+        },
+        "ko_asr": {
+          "value": "금방 크게 커져가지고",
+          "step": "step_2_source_asr"
+        },
+        "source_lang": {
+          "value": "ko",
+          "step": "step_2_source_asr"
+        },
+        "verified": {
+          "value": true,
+          "step": "step_2_source_asr"
+        },
+        "character_id": {
+          "value": "show_char_001_M",
+          "step": "step_3_voice_lock"
+        },
+        "orig_gender": {
+          "value": "M",
+          "step": "step_3_voice_lock"
+        },
+        "orig_age_band": {
+          "value": "adult",
+          "step": "step_3_voice_lock"
+        },
+        "locked_anchor": {
+          "value": "male_steffan",
+          "step": "step_3_voice_lock"
+        },
+        "orig_f0_hz": {
+          "value": 148.0,
+          "step": "step_3_voice_lock"
+        },
+        "target_emo_cat": {
+          "value": "angry",
+          "step": "step_4_emotion_target"
+        },
+        "target_intensity": {
+          "value": 0.48,
+          "step": "step_4_emotion_target"
+        },
+        "target_arousal": {
+          "value": 0.593,
+          "step": "step_4_emotion_target"
+        },
+        "target_valence": {
+          "value": 0.485,
+          "step": "step_4_emotion_target"
+        },
+        "ko_ser_emo": {
+          "value": "ang",
+          "step": "step_4_emotion_target"
+        },
+        "ref_text": {
+          "value": "It blew up in an instant.",
+          "step": "step_5_translate_meaning"
+        },
+        "target_lang": {
+          "value": "en",
+          "step": "step_5_translate_meaning"
+        },
+        "tts_text": {
+          "value": "It exploded instantly without any warning.",
+          "step": "step_6_timing_fit"
+        },
+        "rewritten": {
+          "value": true,
+          "step": "step_6_timing_fit"
+        },
+        "rewrite_reason": {
+          "value": "needed longer by 260ms (init=-260ms)",
+          "step": "step_6_timing_fit"
+        },
+        "meaning_justification": {
+          "value": "Fallback sim=0.80",
+          "step": "step_6_timing_fit"
+        },
+        "placed_start": {
+          "value": 95.87,
+          "step": "step_9_stack"
+        },
+        "placed_end": {
+          "value": 98.055,
+          "step": "step_9_stack"
+        },
+        "end_delta_ms": {
+          "value": 145,
+          "step": "step_6_timing_fit"
+        },
+        "engine_used": {
+          "value": "ChatterboxTTS",
+          "step": "step_7_tts_select"
+        },
+        "anchor_style": {
+          "value": "angry",
+          "step": "step_7_tts_select"
+        },
+        "word_overlap": {
+          "value": 1.0,
+          "step": "step_7_tts_select"
+        },
+        "utmos": {
+          "value": 4.242,
+          "step": "step_7_tts_select"
+        },
+        "tts_calls": {
+          "value": 3,
+          "step": "step_7_tts_select"
+        },
+        "pre_stack_verified": {
+          "value": true,
+          "step": "step_8_metadata_check"
+        },
+        "dub_gender": {
+          "value": "M",
+          "step": "step_8_metadata_check"
+        },
+        "dub_age_band": {
+          "value": "adult",
+          "step": "step_8_metadata_check"
+        },
+        "emo_emb_cos": {
+          "value": 0.839,
+          "step": "step_8_metadata_check"
+        },
+        "arousal_delta": {
+          "value": 0.03,
+          "step": "step_8_metadata_check"
+        },
+        "emo_pass": {
+          "value": true,
+          "step": "step_8_metadata_check"
+        },
+        "stacked": {
+          "value": true,
+          "step": "step_9_stack"
+        },
+        "is_overlapping": {
+          "value": false,
+          "step": "step_9_stack"
+        }
+      },
+      "steps": {
+        "step_1_speech_detect": {
+          "frozen": true,
+          "ts": "13:36:01",
+          "data": {
+            "has_speech": true,
+            "decision": "dub",
+            "speech_evidence": {
+              "vocals_db": -18.0,
+              "reason": "clear_vocals_energy"
+            }
+          }
+        },
+        "step_2_source_asr": {
+          "frozen": true,
+          "ts": "13:36:01",
+          "data": {
+            "ko_asr": "금방 크게 커져가지고",
+            "source_lang": "ko",
+            "verified": true
+          }
+        },
+        "step_3_voice_lock": {
+          "frozen": true,
+          "ts": "13:36:18",
+          "data": {
+            "character_id": "show_char_001_M",
+            "orig_gender": "M",
+            "orig_age_band": "adult",
+            "locked_anchor": "male_steffan",
+            "orig_f0_hz": 148.0
+          }
+        },
+        "step_4_emotion_target": {
+          "frozen": true,
+          "ts": "13:36:18",
+          "data": {
+            "target_emo_cat": "angry",
+            "target_intensity": 0.48,
+            "target_arousal": 0.593,
+            "target_valence": 0.485,
+            "ko_ser_emo": "ang"
+          }
+        },
+        "step_5_translate_meaning": {
+          "frozen": true,
+          "ts": "13:36:18",
+          "data": {
+            "ref_text": "It blew up in an instant.",
+            "target_lang": "en"
+          }
+        },
+        "step_6_timing_fit": {
+          "frozen": true,
+          "ts": "13:42:17",
+          "data": {
+            "tts_text": "It exploded instantly without any warning.",
+            "rewritten": true,
+            "rewrite_reason": "needed longer by 260ms (init=-260ms)",
+            "meaning_justification": "Fallback sim=0.80",
+            "placed_start": 95.87,
+            "placed_end": 98.055,
+            "end_delta_ms": 145
+          }
+        },
+        "step_7_tts_select": {
+          "frozen": true,
+          "ts": "13:42:17",
+          "data": {
+            "engine_used": "ChatterboxTTS",
+            "anchor_style": "angry",
+            "word_overlap": 1.0,
+            "utmos": 4.242,
+            "tts_calls": 3
+          }
+        },
+        "step_8_metadata_check": {
+          "frozen": true,
+          "ts": "13:42:17",
+          "data": {
+            "pre_stack_verified": true,
+            "dub_gender": "M",
+            "dub_age_band": "adult",
+            "emo_emb_cos": 0.839,
+            "arousal_delta": 0.03,
+            "emo_pass": true
+          }
+        },
+        "step_9_stack": {
+          "frozen": true,
+          "ts": "13:42:58",
+          "data": {
+            "stacked": true,
+            "placed_start": 95.87,
+            "placed_end": 98.055,
+            "is_overlapping": false
+          }
+        }
+      }
+    },
+    "sent_0023": {
+      "line_id": "sent_0023",
+      "frozen_fields": {
+        "has_speech": {
+          "value": true,
+          "step": "step_1_speech_detect"
+        },
+        "decision": {
+          "value": "dub",
+          "step": "step_1_speech_detect"
+        },
+        "speech_evidence": {
+          "value": {
+            "vocals_db": -17.6,
+            "reason": "clear_vocals_energy"
+          },
+          "step": "step_1_speech_detect"
+        },
+        "ko_asr": {
+          "value": "진짜 1툴도 안 됐어요. 거지는 게.",
+          "step": "step_2_source_asr"
+        },
+        "source_lang": {
+          "value": "ko",
+          "step": "step_2_source_asr"
+        },
+        "verified": {
+          "value": true,
+          "step": "step_2_source_asr"
+        },
+        "character_id": {
+          "value": "show_char_001_M",
+          "step": "step_3_voice_lock"
+        },
+        "orig_gender": {
+          "value": "M",
+          "step": "step_3_voice_lock"
+        },
+        "orig_age_band": {
+          "value": "adult",
+          "step": "step_3_voice_lock"
+        },
+        "locked_anchor": {
+          "value": "male_steffan",
+          "step": "step_3_voice_lock"
+        },
+        "orig_f0_hz": {
+          "value": 117.8,
+          "step": "step_3_voice_lock"
+        },
+        "target_emo_cat": {
+          "value": "neutral",
+          "step": "step_4_emotion_target"
+        },
+        "target_intensity": {
+          "value": 0.42,
+          "step": "step_4_emotion_target"
+        },
+        "target_arousal": {
+          "value": 0.541,
+          "step": "step_4_emotion_target"
+        },
+        "target_valence": {
+          "value": 0.517,
+          "step": "step_4_emotion_target"
+        },
+        "ko_ser_emo": {
+          "value": "neu",
+          "step": "step_4_emotion_target"
+        },
+        "ref_text": {
+          "value": "It took less than a week,",
+          "step": "step_5_translate_meaning"
+        },
+        "target_lang": {
+          "value": "en",
+          "step": "step_5_translate_meaning"
+        },
+        "tts_text": {
+          "value": "It took less than a full week.",
+          "step": "step_6_timing_fit"
+        },
+        "rewritten": {
+          "value": true,
+          "step": "step_6_timing_fit"
+        },
+        "rewrite_reason": {
+          "value": "needed longer by 155ms (init=-200ms)",
+          "step": "step_6_timing_fit"
+        },
+        "meaning_justification": {
+          "value": "Fallback sim=0.96",
+          "step": "step_6_timing_fit"
+        },
+        "placed_start": {
+          "value": 98.35,
+          "step": "step_9_stack"
+        },
+        "placed_end": {
+          "value": 100.37,
+          "step": "step_9_stack"
+        },
+        "end_delta_ms": {
+          "value": -20,
+          "step": "step_6_timing_fit"
+        },
+        "engine_used": {
+          "value": "ChatterboxTTS",
+          "step": "step_7_tts_select"
+        },
+        "anchor_style": {
+          "value": "neutral",
+          "step": "step_7_tts_select"
+        },
+        "word_overlap": {
+          "value": 1.0,
+          "step": "step_7_tts_select"
+        },
+        "utmos": {
+          "value": 4.317,
+          "step": "step_7_tts_select"
+        },
+        "tts_calls": {
+          "value": 4,
+          "step": "step_7_tts_select"
+        },
+        "pre_stack_verified": {
+          "value": true,
+          "step": "step_8_metadata_check"
+        },
+        "dub_gender": {
+          "value": "M",
+          "step": "step_8_metadata_check"
+        },
+        "dub_age_band": {
+          "value": "adult",
+          "step": "step_8_metadata_check"
+        },
+        "emo_emb_cos": {
+          "value": 0.782,
+          "step": "step_8_metadata_check"
+        },
+        "arousal_delta": {
+          "value": 0.12,
+          "step": "step_8_metadata_check"
+        },
+        "emo_pass": {
+          "value": true,
+          "step": "step_8_metadata_check"
+        },
+        "stacked": {
+          "value": true,
+          "step": "step_9_stack"
+        },
+        "is_overlapping": {
+          "value": false,
+          "step": "step_9_stack"
+        }
+      },
+      "steps": {
+        "step_1_speech_detect": {
+          "frozen": true,
+          "ts": "13:36:01",
+          "data": {
+            "has_speech": true,
+            "decision": "dub",
+            "speech_evidence": {
+              "vocals_db": -17.6,
+              "reason": "clear_vocals_energy"
+            }
+          }
+        },
+        "step_2_source_asr": {
+          "frozen": true,
+          "ts": "13:36:01",
+          "data": {
+            "ko_asr": "진짜 1툴도 안 됐어요. 거지는 게.",
+            "source_lang": "ko",
+            "verified": true
+          }
+        },
+        "step_3_voice_lock": {
+          "frozen": true,
+          "ts": "13:36:18",
+          "data": {
+            "character_id": "show_char_001_M",
+            "orig_gender": "M",
+            "orig_age_band": "adult",
+            "locked_anchor": "male_steffan",
+            "orig_f0_hz": 117.8
+          }
+        },
+        "step_4_emotion_target": {
+          "frozen": true,
+          "ts": "13:36:18",
+          "data": {
+            "target_emo_cat": "neutral",
+            "target_intensity": 0.42,
+            "target_arousal": 0.541,
+            "target_valence": 0.517,
+            "ko_ser_emo": "neu"
+          }
+        },
+        "step_5_translate_meaning": {
+          "frozen": true,
+          "ts": "13:36:18",
+          "data": {
+            "ref_text": "It took less than a week,",
+            "target_lang": "en"
+          }
+        },
+        "step_6_timing_fit": {
+          "frozen": true,
+          "ts": "13:42:43",
+          "data": {
+            "tts_text": "It took less than a full week.",
+            "rewritten": true,
+            "rewrite_reason": "needed longer by 155ms (init=-200ms)",
+            "meaning_justification": "Fallback sim=0.96",
+            "placed_start": 98.35,
+            "placed_end": 100.37,
+            "end_delta_ms": -20
+          }
+        },
+        "step_7_tts_select": {
+          "frozen": true,
+          "ts": "13:42:43",
+          "data": {
+            "engine_used": "ChatterboxTTS",
+            "anchor_style": "neutral",
+            "word_overlap": 1.0,
+            "utmos": 4.317,
+            "tts_calls": 4
+          }
+        },
+        "step_8_metadata_check": {
+          "frozen": true,
+          "ts": "13:42:43",
+          "data": {
+            "pre_stack_verified": true,
+            "dub_gender": "M",
+            "dub_age_band": "adult",
+            "emo_emb_cos": 0.782,
+            "arousal_delta": 0.12,
+            "emo_pass": true
+          }
+        },
+        "step_9_stack": {
+          "frozen": true,
+          "ts": "13:42:58",
+          "data": {
+            "stacked": true,
+            "placed_start": 98.35,
+            "placed_end": 100.37,
+            "is_overlapping": false
+          }
+        }
+      }
+    },
+    "sent_0024": {
+      "line_id": "sent_0024",
+      "frozen_fields": {
+        "has_speech": {
+          "value": true,
+          "step": "step_1_speech_detect"
+        },
+        "decision": {
+          "value": "dub",
+          "step": "step_1_speech_detect"
+        },
+        "speech_evidence": {
+          "value": {
+            "vocals_db": -21.6,
+            "reason": "clear_vocals_energy"
+          },
+          "step": "step_1_speech_detect"
+        },
+        "ko_asr": {
+          "value": "바다랑일 보다 많이 많으실거에요",
+          "step": "step_2_source_asr"
+        },
+        "source_lang": {
+          "value": "ko",
+          "step": "step_2_source_asr"
+        },
+        "verified": {
+          "value": true,
+          "step": "step_2_source_asr"
+        },
+        "character_id": {
+          "value": "show_char_001_M",
+          "step": "step_3_voice_lock"
+        },
+        "orig_gender": {
+          "value": "M",
+          "step": "step_3_voice_lock"
+        },
+        "orig_age_band": {
+          "value": "adult",
+          "step": "step_3_voice_lock"
+        },
+        "locked_anchor": {
+          "value": "male_steffan",
+          "step": "step_3_voice_lock"
+        },
+        "orig_f0_hz": {
+          "value": 138.5,
+          "step": "step_3_voice_lock"
+        },
+        "target_emo_cat": {
+          "value": "sad",
+          "step": "step_4_emotion_target"
+        },
+        "target_intensity": {
+          "value": 0.54,
+          "step": "step_4_emotion_target"
+        },
+        "target_arousal": {
+          "value": 0.642,
+          "step": "step_4_emotion_target"
+        },
+        "target_valence": {
+          "value": 0.655,
+          "step": "step_4_emotion_target"
+        },
+        "ko_ser_emo": {
+          "value": "sad",
+          "step": "step_4_emotion_target"
+        },
+        "ref_text": {
+          "value": "I sold more than Park Wang-yeol.",
+          "step": "step_5_translate_meaning"
+        },
+        "target_lang": {
+          "value": "en",
+          "step": "step_5_translate_meaning"
+        },
+        "tts_text": {
+          "value": "I sold more than Park Wang-yeol.",
+          "step": "step_6_timing_fit"
+        },
+        "rewritten": {
+          "value": false,
+          "step": "step_6_timing_fit"
+        },
+        "rewrite_reason": {
+          "value": "exact ref",
+          "step": "step_6_timing_fit"
+        },
+        "meaning_justification": {
+          "value": "Exact original reference text.",
+          "step": "step_6_timing_fit"
+        },
+        "placed_start": {
+          "value": 108.65,
+          "step": "step_9_stack"
+        },
+        "placed_end": {
+          "value": 110.88,
+          "step": "step_9_stack"
+        },
+        "end_delta_ms": {
+          "value": 30,
+          "step": "step_6_timing_fit"
+        },
+        "engine_used": {
+          "value": "ChatterboxTTS",
+          "step": "step_7_tts_select"
+        },
+        "anchor_style": {
+          "value": "sad",
+          "step": "step_7_tts_select"
+        },
+        "word_overlap": {
+          "value": 1.0,
+          "step": "step_7_tts_select"
+        },
+        "utmos": {
+          "value": 4.46,
+          "step": "step_7_tts_select"
+        },
+        "tts_calls": {
+          "value": 2,
+          "step": "step_7_tts_select"
+        },
+        "pre_stack_verified": {
+          "value": false,
+          "step": "step_8_metadata_check"
+        },
+        "dub_gender": {
+          "value": "M",
+          "step": "step_8_metadata_check"
+        },
+        "dub_age_band": {
+          "value": "adult",
+          "step": "step_8_metadata_check"
+        },
+        "emo_emb_cos": {
+          "value": 0.788,
+          "step": "step_8_metadata_check"
+        },
+        "arousal_delta": {
+          "value": 0.203,
+          "step": "step_8_metadata_check"
+        },
+        "emo_pass": {
+          "value": false,
+          "step": "step_8_metadata_check"
+        },
+        "stacked": {
+          "value": true,
+          "step": "step_9_stack"
+        },
+        "is_overlapping": {
+          "value": false,
+          "step": "step_9_stack"
+        }
+      },
+      "steps": {
+        "step_1_speech_detect": {
+          "frozen": true,
+          "ts": "13:36:01",
+          "data": {
+            "has_speech": true,
+            "decision": "dub",
+            "speech_evidence": {
+              "vocals_db": -21.6,
+              "reason": "clear_vocals_energy"
+            }
+          }
+        },
+        "step_2_source_asr": {
+          "frozen": true,
+          "ts": "13:36:01",
+          "data": {
+            "ko_asr": "바다랑일 보다 많이 많으실거에요",
+            "source_lang": "ko",
+            "verified": true
+          }
+        },
+        "step_3_voice_lock": {
+          "frozen": true,
+          "ts": "13:36:18",
+          "data": {
+            "character_id": "show_char_001_M",
+            "orig_gender": "M",
+            "orig_age_band": "adult",
+            "locked_anchor": "male_steffan",
+            "orig_f0_hz": 138.5
+          }
+        },
+        "step_4_emotion_target": {
+          "frozen": true,
+          "ts": "13:36:18",
+          "data": {
+            "target_emo_cat": "sad",
+            "target_intensity": 0.54,
+            "target_arousal": 0.642,
+            "target_valence": 0.655,
+            "ko_ser_emo": "sad"
+          }
+        },
+        "step_5_translate_meaning": {
+          "frozen": true,
+          "ts": "13:36:18",
+          "data": {
+            "ref_text": "I sold more than Park Wang-yeol.",
+            "target_lang": "en"
+          }
+        },
+        "step_6_timing_fit": {
+          "frozen": true,
+          "ts": "13:42:58",
+          "data": {
+            "tts_text": "I sold more than Park Wang-yeol.",
+            "rewritten": false,
+            "rewrite_reason": "exact ref",
+            "meaning_justification": "Exact original reference text.",
+            "placed_start": 108.65,
+            "placed_end": 110.88,
+            "end_delta_ms": 30
+          }
+        },
+        "step_7_tts_select": {
+          "frozen": true,
+          "ts": "13:42:58",
+          "data": {
+            "engine_used": "ChatterboxTTS",
+            "anchor_style": "sad",
+            "word_overlap": 1.0,
+            "utmos": 4.46,
+            "tts_calls": 2
+          }
+        },
+        "step_8_metadata_check": {
+          "frozen": true,
+          "ts": "13:42:58",
+          "data": {
+            "pre_stack_verified": false,
+            "dub_gender": "M",
+            "dub_age_band": "adult",
+            "emo_emb_cos": 0.788,
+            "arousal_delta": 0.203,
+            "emo_pass": false
+          }
+        },
+        "step_9_stack": {
+          "frozen": true,
+          "ts": "13:42:58",
+          "data": {
+            "stacked": true,
+            "placed_start": 108.65,
+            "placed_end": 110.88,
+            "is_overlapping": false
+          }
+        }
+      }
+    }
+  }
+}
