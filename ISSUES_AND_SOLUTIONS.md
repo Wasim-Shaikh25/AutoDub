@@ -1,4 +1,4 @@
-# AutoDub issues and solutions (v1–v8)
+# AutoDub issues and solutions (v1–v8, layering)
 
 This log records every major production issue found while dubbing Korean drama clips, with the symptom, the root cause, and the fix that landed in the repo. Pull requests are on [Wasim-Shaikh25/AutoDub](https://github.com/Wasim-Shaikh25/AutoDub).
 
@@ -250,6 +250,38 @@ Found by the architecture review in [docs/ARCHITECTURE_PROPOSALS.md](docs/ARCHIT
 | Demucs moved the whole-episode mix to the GPU | The mix stays on the CPU; Demucs moves one segment at a time |
 
 Not a bug: `_video_start()` returns 0.0 on purpose, because Stage 1 aligns the working timeline to the first video frame.
+
+## Layering pipeline (canonical)
+
+### Time-stretch and pitch-shift changed the read
+
+- **Symptom:** Lines were sped up, slowed down, or lifted in pitch until the delivery no longer sounded like a person in the scene.
+- **Root cause:** `max_stretch_pct=8` and `dialogue_pitch_semitones=0.8` were still the defaults.
+- **Solution:** Both default to 0. The layering pipeline rewrites the line instead. Reports record `stretch_factor=1.0` and `pitch_shift_semitones=0.0`.
+
+### Source-language leak from an ambient vocal bed
+
+- **Symptom:** Original dialogue was audible under the dub.
+- **Root cause:** A rejected mix kept a murmur bed built from original vocals.
+- **Solution:** The final mix is `no_vocals + dubbed_fg` only. Residual `mix − dubbed_fg − no_vocals` is measured after assemble.
+
+### v3.2 meaning drift, gender flips, and ringtone false speech
+
+- **Symptom:** Timing rewrites changed facts, borderline 160–185 Hz voices flipped gender, and a ringtone was treated as uncovered speech.
+- **Root cause:** Rewrites were accepted without a meaning gate; gender used a single F0 split; uncovered detection trusted energy alone.
+- **Solution:** v3.2 adds a 3-layer meaning gate, multi-signal gender voting, tonal-SFX rejection, and a generic proper-noun check derived from the reference text.
+
+### Repo pipeline diverged from the proven standalone layering scripts
+
+- **Symptom:** The scripts that passed by ear never became the CLI / Web UI path.
+- **Root cause:** `main` still ran the older stretch, pitch, and 3-layer mix.
+- **Solution:** `src/autodub/layering/` is the default pipeline for CLI and Web UI. Closed PRs #30 and #31 are not revived. RAM-aware chunk workers stay out. Language routing from `languages.py` is kept.
+
+### IndexTTS in the default image
+
+- **Symptom:** The Dockerfile left IndexTTS optional, which was easy to misread as the production cloner.
+- **Root cause:** Hybrid expressive routing used IndexTTS when present.
+- **Solution:** `INSTALL_INDEXTTS=false` stays the default. Layering clones with Chatterbox (Turbo for English, Multilingual otherwise). IndexTTS2 is an optional extra install.
 
 ## How to verify
 

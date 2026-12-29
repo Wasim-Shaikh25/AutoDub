@@ -208,13 +208,9 @@ def _is_empty_reduction_error(exc: BaseException) -> bool:
 
 
 def _chatterbox_lang(language: str) -> str:
-    mapping = {
-        "en": "en",
-        "ko": "ko",
-        "ja": "ja",
-        "zh": "zh",
-        "es": "es",
-        "fr": "fr",
-        "de": "de",
-    }
-    return mapping.get((language or "en").lower(), "en")
+    from autodub.languages import chatterbox_language_id, normalize_lang
+
+    try:
+        return chatterbox_language_id(language)
+    except ValueError:
+        return normalize_lang(language, default="en")

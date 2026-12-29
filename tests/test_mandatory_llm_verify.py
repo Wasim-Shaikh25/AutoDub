@@ -96,7 +96,7 @@ def test_verified_target_subtitles_skip_llm_verify_by_default(tmp_path: Path, mo
     monkeypatch.setattr("autodub.stages.translate.build_translator", boom_translator)
     monkeypatch.setattr("autodub.stages.translate.build_llm_verifier", boom_verifier)
     settings = get_settings(backend="auto", translator="nllb", device="cpu", source_lang="ko", target_lang="en")
-    assert settings.llm_verify is None
+    assert settings.llm_verify is True
     translated = run_translate(work, settings)
     assert translated[0].translated == "Don't go."
     assert loaded["translator"] == 0
@@ -119,7 +119,7 @@ def test_missing_target_subtitles_auto_enable_llm_verify_on_large_gpu(tmp_path: 
         source_lang="ko",
         target_lang="en",
     )
-    assert settings.llm_verify is None
+    assert settings.llm_verify is True
     translated = run_translate(work, settings)
     assert settings.llm_verify is True
     assert verifier.calls == 1
@@ -175,8 +175,7 @@ def test_missing_target_subtitles_vram_guard_falls_back_to_nllb(tmp_path: Path, 
     assert translated[0].translated == "가지 마 please"
     assert settings.llm_verify is False
     warning = " ".join(record.getMessage() for record in caplog.records)
-    assert "Target-language subtitles are missing" in warning
-    assert "VRAM is too small" in warning
+    assert "VRAM is too small" in warning or "CPU hosts cannot load" in warning
 
     monkeypatch.setattr("autodub.translate.llm_budget.resolve_device", lambda requested="auto": "cuda")
     monkeypatch.setattr("autodub.translate.llm_budget.probe_gpus", lambda: [fake_gpu(8)])
@@ -235,8 +234,8 @@ def test_cli_llm_verify_defaults_to_auto_and_help_mentions_target_subtitles():
             for p in command.commands[name].params
             if "--llm-verify" in getattr(p, "opts", []) or "--no-llm-verify" in getattr(p, "secondary_opts", [])
         )
-        assert param.default is None
+        assert param.default is True
         help_text = str(param.help or "")
-        assert "target" in help_text.lower()
+        assert "default" in help_text.lower() or "opt out" in help_text.lower()
         result = runner.invoke(app, [name, "--help"], env={"COLUMNS": "400", "TERMINAL_WIDTH": "400"})
         assert result.exit_code == 0

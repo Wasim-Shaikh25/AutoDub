@@ -102,6 +102,7 @@ label.check.disabled, label:has(select:disabled), label:has(input:disabled), sel
 .downloads a {
   color: var(--text); text-decoration: none; background: var(--chip); padding: 10px 12px; border-radius: 10px;
 }
+.voice-row { display: grid; grid-template-columns: 2fr 1fr auto; gap: 8px; margin: 8px 0; align-items: center; }
 
 @media (max-width: 860px) {
   .layout, .row, .preview { grid-template-columns: 1fr; }

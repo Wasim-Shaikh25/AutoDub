@@ -5,6 +5,7 @@
 # Model weights are NOT baked in; they download into /workspace/models on the pod.
 FROM nvidia/cuda:12.4.1-runtime-ubuntu22.04
 
+# Layering clones with Chatterbox. IndexTTS2 is optional and stays off unless requested.
 ARG INSTALL_INDEXTTS=false
 
 ENV DEBIAN_FRONTEND=noninteractive \

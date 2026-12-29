@@ -65,6 +65,10 @@ JOB_SETTING_KEYS = (
     "glossary_path",
     "speaker_overrides",
     "dialogue_anchor",
+    "turbo_paralinguistics",
+    "retry_attempts",
+    "ffmpeg_timeout_s",
+    "loudness_mode",
 )
 
 
@@ -216,11 +220,13 @@ class JobStore:
         try:
             pipeline = DubPipeline(settings, progress=on_progress)
             dense = float(cfg.get("pick_dense_window") or 0.0)
+            bank = cfg.get("voice_bank")
             outputs = pipeline.run(
                 Path(job.video_path),
                 Path(job.output_dir),
                 resume=bool(cfg.get("resume", True)),
                 pick_dense_window=dense if dense > 0 else None,
+                voice_bank_dir=Path(bank) if bank else Path(job.output_dir) / "voice_bank",
             )
             self._update(
                 job_id,

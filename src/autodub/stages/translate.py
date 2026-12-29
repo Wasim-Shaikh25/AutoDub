@@ -459,7 +459,7 @@ def _resolve_stage4_llm_verify(
         return
 
     auto = requested_verify is None
-    if auto and target_subs:
+    if target_subs and requested_verify is not False:
         settings.llm_verify = False
         logger.info("Verified target-language subtitles are present; Stage 4 LLM verification stays off")
         return

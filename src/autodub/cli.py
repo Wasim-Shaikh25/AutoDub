@@ -42,7 +42,7 @@ def dub(
     translator: str = typer.Option("nllb", "--translator", help="nllb | llm | stub"),
     audio_only: bool = typer.Option(False, "--audio-only/--no-audio-only", help="Write only the dubbed audio track; skip video mux"),
     one_shot_llm: bool = typer.Option(False, "--one-shot-llm/--no-one-shot-llm", help="Opt in to local 4-bit one-shot translation and duration sizing"),
-    llm_verify: Optional[bool] = typer.Option(None, "--llm-verify/--no-llm-verify", help="Auto by default: repair suspicious NLLB lines when target-language subtitles are missing. --llm-verify always verifies; --no-llm-verify opts out. Ignored on CPU or GPUs below 10 GiB."),
+    llm_verify: Optional[bool] = typer.Option(True, "--llm-verify/--no-llm-verify", help="On by default: repair suspicious translations. Pass --no-llm-verify to opt out. Ignored on CPU or GPUs below 10 GiB."),
     verify_tts: str = typer.Option("suspect", "--verify-tts", help="Post-TTS intelligibility back-check: off | suspect | all"),
     resume: bool = typer.Option(True, "--resume/--no-resume"),
     output: Path = typer.Option(Path("./outputs"), "--output", "-o"),
@@ -55,9 +55,9 @@ def dub(
     emotion_ref: bool = typer.Option(True, "--emotion-ref/--no-emotion-ref", help="Use each line's original vocal as emotion reference"),
     hybrid_expressive: bool = typer.Option(True, "--hybrid-expressive/--no-hybrid-expressive", help="With --tts chatterbox-turbo, route angry/excited/urgent lines and QA repairs to IndexTTS-2.5 or standard Chatterbox"),
     turbo_paralinguistics: bool = typer.Option(False, "--turbo-paralinguistics/--no-turbo-paralinguistics", help="Opt in to Chatterbox-Turbo audible tags such as [laugh] or [sigh]"),
-    max_stretch_pct: float = typer.Option(8.0, "--max-stretch-pct", help="Tight polish band after rewriting (percent)"),
-    max_rewrite_attempts: int = typer.Option(1, "--max-rewrite-attempts"),
-    dialogue_pitch_semitones: float = typer.Option(0.8, "--dialogue-pitch-semitones", help="Formant-preserving dialogue pitch lift in semitones. 0 disables."),
+    max_stretch_pct: float = typer.Option(0.0, "--max-stretch-pct", help="Layering pipeline never stretches; kept at 0."),
+    max_rewrite_attempts: int = typer.Option(3, "--max-rewrite-attempts"),
+    dialogue_pitch_semitones: float = typer.Option(0.0, "--dialogue-pitch-semitones", help="Layering pipeline never pitch-shifts; kept at 0."),
     dialogue_variants: bool = typer.Option(True, "--dialogue-variants/--no-dialogue-variants", help="Fit mismatched lines by rewriting tight/standard/expanded variants"),
     max_variant_synths: int = typer.Option(2, "--max-variant-synths", help="Maximum TTS variants synthesized per mismatched line"),
     words_per_second: float = typer.Option(2.5, "--words-per-second"),
@@ -73,8 +73,8 @@ def dub(
     glossary: Optional[Path] = typer.Option(None, "--glossary", exists=True, readable=True, help="JSON {source: target} names and terms"),
     speaker_overrides: Optional[Path] = typer.Option(None, "--speaker-overrides", exists=True, readable=True, help="JSON to force a speaker's gender or merge speaker IDs"),
     dialogue_anchor: bool = typer.Option(True, "--dialogue-anchor/--no-dialogue-anchor", help="Lift quiet dialogue toward a steady level in the mix"),
-    preserve_bg_vocals: bool = typer.Option(True, "--preserve-bg-vocals/--no-preserve-bg-vocals"),
-    preserve_ambient_bed: bool = typer.Option(True, "--preserve-ambient-bed/--no-preserve-ambient-bed"),
+    preserve_bg_vocals: bool = typer.Option(False, "--preserve-bg-vocals/--no-preserve-bg-vocals"),
+    preserve_ambient_bed: bool = typer.Option(False, "--preserve-ambient-bed/--no-preserve-ambient-bed"),
     fg_snr_db: float = typer.Option(8.0, "--fg-snr-db"),
     bg_speech_snr_db: float = typer.Option(3.0, "--bg-speech-snr-db"),
     loudness_mode: str = typer.Option("match", "--loudness-mode", help="match | fixed"),
@@ -209,7 +209,7 @@ def batch(
     translator: str = typer.Option("nllb", "--translator"),
     audio_only: bool = typer.Option(False, "--audio-only/--no-audio-only", help="Write only the dubbed audio track; skip video mux"),
     one_shot_llm: bool = typer.Option(False, "--one-shot-llm/--no-one-shot-llm", help="Opt in to local 4-bit one-shot translation and duration sizing"),
-    llm_verify: Optional[bool] = typer.Option(None, "--llm-verify/--no-llm-verify", help="Auto by default: repair suspicious NLLB lines when target-language subtitles are missing. --llm-verify always verifies; --no-llm-verify opts out. Ignored on CPU or GPUs below 10 GiB."),
+    llm_verify: Optional[bool] = typer.Option(True, "--llm-verify/--no-llm-verify", help="On by default: repair suspicious translations. Pass --no-llm-verify to opt out. Ignored on CPU or GPUs below 10 GiB."),
     verify_tts: str = typer.Option("suspect", "--verify-tts", help="Post-TTS intelligibility back-check: off | suspect | all"),
     resume: bool = typer.Option(True, "--resume/--no-resume"),
     device: str = typer.Option("auto", "--device"),
@@ -220,9 +220,9 @@ def batch(
     emotion_ref: bool = typer.Option(True, "--emotion-ref/--no-emotion-ref"),
     hybrid_expressive: bool = typer.Option(True, "--hybrid-expressive/--no-hybrid-expressive", help="With --tts chatterbox-turbo, route high-emotion lines to IndexTTS-2.5 or standard Chatterbox"),
     turbo_paralinguistics: bool = typer.Option(False, "--turbo-paralinguistics/--no-turbo-paralinguistics", help="Opt in to Chatterbox-Turbo audible tags such as [laugh] or [sigh]"),
-    max_stretch_pct: float = typer.Option(8.0, "--max-stretch-pct"),
-    max_rewrite_attempts: int = typer.Option(1, "--max-rewrite-attempts"),
-    dialogue_pitch_semitones: float = typer.Option(0.8, "--dialogue-pitch-semitones", help="Formant-preserving dialogue pitch lift in semitones. 0 disables."),
+    max_stretch_pct: float = typer.Option(0.0, "--max-stretch-pct"),
+    max_rewrite_attempts: int = typer.Option(3, "--max-rewrite-attempts"),
+    dialogue_pitch_semitones: float = typer.Option(0.0, "--dialogue-pitch-semitones", help="Layering pipeline never pitch-shifts; kept at 0."),
     dialogue_variants: bool = typer.Option(True, "--dialogue-variants/--no-dialogue-variants", help="Fit mismatched lines by rewriting tight/standard/expanded variants"),
     max_variant_synths: int = typer.Option(2, "--max-variant-synths", help="Maximum TTS variants synthesized per mismatched line"),
     words_per_second: float = typer.Option(2.5, "--words-per-second"),
@@ -240,8 +240,8 @@ def batch(
     dialogue_anchor: bool = typer.Option(True, "--dialogue-anchor/--no-dialogue-anchor", help="Lift quiet dialogue toward a steady level in the mix"),
     tts_workers: str = typer.Option("auto", "--tts-workers", help="Stage 5 TTS workers: auto or integer >= 1"),
     ffmpeg_timeout_s: float = typer.Option(28800.0, "--ffmpeg-timeout-s", help="Stop a whole-episode ffmpeg step that runs longer than this many seconds"),
-    preserve_bg_vocals: bool = typer.Option(True, "--preserve-bg-vocals/--no-preserve-bg-vocals"),
-    preserve_ambient_bed: bool = typer.Option(True, "--preserve-ambient-bed/--no-preserve-ambient-bed"),
+    preserve_bg_vocals: bool = typer.Option(False, "--preserve-bg-vocals/--no-preserve-bg-vocals"),
+    preserve_ambient_bed: bool = typer.Option(False, "--preserve-ambient-bed/--no-preserve-ambient-bed"),
     fg_snr_db: float = typer.Option(8.0, "--fg-snr-db"),
     loudness_mode: str = typer.Option("match", "--loudness-mode", help="match | fixed"),
     auto_stop_pod: bool = typer.Option(False, "--auto-stop-pod/--no-auto-stop-pod", help="Stop the RunPod pod when the batch finishes"),
@@ -356,6 +356,34 @@ def merge_chunks_cmd(
     """Stitch chunk videos, audio, and subtitles into one episode."""
     outputs = merge_chunks(input_dir, stem, duration=duration, audio_only=audio_only)
     console.print(outputs)
+
+
+@app.command("compare")
+def compare_cmd(
+    orig_wav: Path = typer.Option(..., "--orig-wav", exists=True, readable=True),
+    no_vocals: Path = typer.Option(..., "--no-vocals", exists=True, readable=True),
+    dub_mix: Path = typer.Option(..., "--dub-mix", exists=True, readable=True),
+    dub_fg: Path = typer.Option(..., "--dub-fg", exists=True, readable=True),
+    sync_report: Path = typer.Option(..., "--sync-report", exists=True, readable=True),
+    source_lang: str = typer.Option("ko", "--source-lang"),
+    target_lang: str = typer.Option("en", "--target-lang"),
+    output: Path = typer.Option(Path("./compare"), "--output", "-o"),
+) -> None:
+    """Write the per-line original-vs-dub metadata comparison and scorecard."""
+    from autodub.layering.compare import compare_episode
+
+    scorecard = compare_episode(
+        orig_wav=orig_wav,
+        no_vocals_wav=no_vocals,
+        dub_mix_wav=dub_mix,
+        dub_fg_wav=dub_fg,
+        sync_report=sync_report,
+        source_lang=source_lang,
+        target_lang=target_lang,
+        out_dir=output,
+    )
+    console.print(Path(scorecard["txt"]).read_text(encoding="utf-8"))
+    console.print(f"Scorecard: {scorecard.get('json')}")
 
 
 @app.command()

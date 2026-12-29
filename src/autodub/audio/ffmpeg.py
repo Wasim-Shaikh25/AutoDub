@@ -495,26 +495,32 @@ def mux_video(video: Path, audio: Path, output: Path, subtitle: Path | None = No
         str(video),
         "-i",
         str(mux_audio),
-        "-map",
-        "0:v:0",
-        "-map",
-        "1:a:0",
-        "-c:v",
-        "copy",
-        "-c:a",
-        audio_codec,
-        "-b:a",
-        "192k",
-        "-avoid_negative_ts",
-        "make_zero",
-        "-muxpreload",
-        "0",
-        "-muxdelay",
-        "0",
-        "-shortest",
     ]
     if subtitle and Path(subtitle).exists():
-        args.extend(["-i", str(subtitle), "-map", "2:0", "-c:s", subtitle_codec_for_container(output)])
+        args.extend(["-i", str(subtitle)])
+    args.extend(
+        [
+            "-map",
+            "0:v:0",
+            "-map",
+            "1:a:0",
+            "-c:v",
+            "copy",
+            "-c:a",
+            audio_codec,
+            "-b:a",
+            "192k",
+            "-avoid_negative_ts",
+            "make_zero",
+            "-muxpreload",
+            "0",
+            "-muxdelay",
+            "0",
+            "-shortest",
+        ]
+    )
+    if subtitle and Path(subtitle).exists():
+        args.extend(["-map", "2:0", "-c:s", subtitle_codec_for_container(output)])
     args.append(str(output))
     try:
         run_ffmpeg(args)
@@ -543,28 +549,34 @@ def _mux_video_reencode(
         str(video),
         "-i",
         str(audio),
-        "-map",
-        "0:v:0",
-        "-map",
-        "1:a:0",
-        "-c:v",
-        encoder,
-        "-pix_fmt",
-        "yuv420p",
-        "-c:a",
-        audio_codec,
-        "-b:a",
-        "192k",
-        "-avoid_negative_ts",
-        "make_zero",
-        "-shortest",
     ]
+    if subtitle and Path(subtitle).exists():
+        args.extend(["-i", str(subtitle)])
+    args.extend(
+        [
+            "-map",
+            "0:v:0",
+            "-map",
+            "1:a:0",
+            "-c:v",
+            encoder,
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            audio_codec,
+            "-b:a",
+            "192k",
+            "-avoid_negative_ts",
+            "make_zero",
+            "-shortest",
+        ]
+    )
     if encoder == "h264_nvenc":
         args.extend(["-preset", "p4", "-cq", "19"])
     else:
         args.extend(["-preset", "veryfast", "-crf", "18"])
     if subtitle and Path(subtitle).exists():
-        args.extend(["-i", str(subtitle), "-map", "2:0", "-c:s", subtitle_codec_for_container(output)])
+        args.extend(["-map", "2:0", "-c:s", subtitle_codec_for_container(output)])
     args.append(str(output))
     try:
         run_ffmpeg(args)

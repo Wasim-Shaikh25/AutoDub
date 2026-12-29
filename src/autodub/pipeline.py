@@ -59,6 +59,20 @@ class DubPipeline:
             raise FileNotFoundError(video)
         output_dir = Path(output_dir)
         output_dir.mkdir(parents=True, exist_ok=True)
+        if str(getattr(self.settings, "pipeline_mode", "layering") or "layering") != "legacy":
+            from autodub.layering.pipeline import LayeringPipeline
+
+            return LayeringPipeline(self.settings, progress=self.progress).run(
+                video,
+                output_dir,
+                work_dir=work_dir,
+                resume=resume,
+                voice_bank_dir=voice_bank_dir,
+                stop_after=stop_after,
+                pick_dense_window=pick_dense_window,
+                preseed=preseed,
+                key_extra=key_extra,
+            )
         if pick_dense_window:
             from autodub.dense import cut_window, find_dense_window, write_dense_report
 

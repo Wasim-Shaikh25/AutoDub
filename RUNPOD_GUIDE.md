@@ -1,5 +1,7 @@
 # Run AutoDub on RunPod
 
+The default dub path is the layering pipeline: Demucs background, per-line gates, rewrite-only timing, locked character voices, and a mix of `no_vocals + dubbed_fg`. Do not enable time-stretch or pitch-shift.
+
 This is the practical path for a GPU pod: pick one card, cache models once, cut a clean 10-minute test clip, dub, download reports, then **terminate the pod**.
 
 Prices move. Check the live RunPod rate before you start. The numbers below are planning figures.
@@ -59,7 +61,7 @@ bash scripts/download_models.sh
 
 Weights land in `HF_HOME` / `TORCH_HOME` on the volume. The next pod in the same region should skip the download.
 
-IndexTTS2 / 2.5 checkpoints, if you want hybrid emotion routing, belong in `/workspace/models/indextts2` (`config.yaml` plus the GPT / s2mel weights). Without them, high-emotion lines fall back to standard Chatterbox.
+The published image leaves `INSTALL_INDEXTTS=false`. The layering pipeline clones with Chatterbox-Turbo for English and Chatterbox Multilingual for every other supported target. Install IndexTTS2 only if you explicitly want that optional backend; it is not required for a season dub.
 
 ## 4. Download the episode and cut a 10-minute test
 
@@ -115,7 +117,7 @@ If `video` `start_time` is still ~1.8 s, re-encode the cut. AutoDub will still t
 
 ## 5. Dub
 
-Fast hybrid default (Turbo for calm lines; angry / excited / QA repairs go to IndexTTS-2.5 when present, otherwise standard Chatterbox):
+Layering default (rewrite-only timing, no stretch, no pitch shift, leak-free mix):
 
 ```bash
 autodub dub /workspace/data/episode_10min.mp4 \
@@ -125,6 +127,8 @@ autodub dub /workspace/data/episode_10min.mp4 \
   --resume \
   --output /workspace/data/ep_test
 ```
+
+After the dub, read `compare/metadata_comparison.txt` and `scorecard.json`. Confirm `stretch_factor` is 1.0, pitch shift is 0, and the residual leak check is clean.
 
 Explicit backends:
 

@@ -56,6 +56,14 @@
               <option value="ja">Japanese</option>
               <option value="zh">Chinese</option>
               <option value="en">English</option>
+              <option value="es">Spanish</option>
+              <option value="fr">French</option>
+              <option value="de">German</option>
+              <option value="hi">Hindi</option>
+              <option value="ar">Arabic</option>
+              <option value="pt">Portuguese</option>
+              <option value="ru">Russian</option>
+              <option value="it">Italian</option>
             </select>
           </label>
           <label>Target language
@@ -63,7 +71,26 @@
               <option value="en" selected>English</option>
               <option value="ko">Korean</option>
               <option value="ja">Japanese</option>
+              <option value="zh">Chinese</option>
               <option value="es">Spanish</option>
+              <option value="fr">French</option>
+              <option value="de">German</option>
+              <option value="hi">Hindi</option>
+              <option value="ar">Arabic</option>
+              <option value="pt">Portuguese</option>
+              <option value="ru">Russian</option>
+              <option value="it">Italian</option>
+              <option value="nl">Dutch</option>
+              <option value="pl">Polish</option>
+              <option value="tr">Turkish</option>
+              <option value="sv">Swedish</option>
+              <option value="da">Danish</option>
+              <option value="fi">Finnish</option>
+              <option value="no">Norwegian</option>
+              <option value="el">Greek</option>
+              <option value="he">Hebrew</option>
+              <option value="ms">Malay</option>
+              <option value="sw">Swahili</option>
             </select>
           </label>
         </div>
@@ -106,8 +133,8 @@
         <label title="Auto-enables when verified target-language subtitles are missing. Always repairs suspicious NLLB lines. Off skips LLM verification. Needs a GPU with at least 10 GiB VRAM unless a remote LLM URL is set.">
           LLM verify
           <select name="llm_verify">
-            <option value="auto" selected>Auto (on when target subtitles are missing)</option>
-            <option value="true">Always repair suspicious lines</option>
+            <option value="true" selected>On (repair suspicious lines)</option>
+            <option value="auto">Auto (on when target subtitles are missing)</option>
             <option value="false">Off</option>
           </select>
         </label>
@@ -134,15 +161,15 @@
             <input name="min_gap_ms" type="number" value="150" min="0" max="1000" />
           </label>
           <label>Max rewrite attempts
-            <input name="max_rewrite_attempts" type="number" value="1" min="0" max="8" />
+            <input name="max_rewrite_attempts" type="number" value="3" min="0" max="8" />
           </label>
         </div>
         <div class="row">
           <label>Max stretch polish (%)
-            <input name="max_stretch_pct" type="number" value="8" min="0" max="20" step="0.5" />
+            <input name="max_stretch_pct" type="number" value="0" min="0" max="20" step="0.5" />
           </label>
           <label>Dialogue pitch lift (semitones)
-            <input name="dialogue_pitch_semitones" type="number" value="0.8" min="-2" max="8" step="0.1" />
+            <input name="dialogue_pitch_semitones" type="number" value="0" min="-2" max="8" step="0.1" />
           </label>
           <label>Foreground SNR (dB)
             <input name="fg_snr_db" type="number" value="8" min="0" max="30" step="0.5" />
@@ -159,8 +186,8 @@
         </label>
         <p class="muted" id="audio-only-help">Dubbed audio and subtitles are muxed into the video with stream copy.</p>
         <label class="check">
-          <input name="preserve_bg_vocals" type="checkbox" value="true" checked />
-          Keep Layer 3 ambient crowd bed and dub intelligible background speech at original quiet intensity
+          <input name="preserve_bg_vocals" type="checkbox" value="true" />
+          Keep original background vocals (off: mix is no_vocals + dubbed foreground only)
         </label>
         <label class="check">
           <input name="use_subtitles" type="checkbox" value="true" checked />
@@ -229,6 +256,35 @@
         <label>Max variant TTS takes per line
           <input name="max_variant_synths" type="number" value="2" min="1" max="3" />
         </label>
+        <label>Background speech SNR (dB)
+          <input name="bg_speech_snr_db" type="number" value="3" min="0" max="30" step="0.5" />
+        </label>
+        <label>Retry attempts
+          <input name="retry_attempts" type="number" value="3" min="1" max="8" />
+        </label>
+        <label>FFmpeg timeout (seconds)
+          <input name="ffmpeg_timeout_s" type="number" value="28800" min="30" />
+        </label>
+        <label class="check">
+          <input name="turbo_paralinguistics" type="checkbox" value="true" />
+          Chatterbox-Turbo audible tags such as [laugh] or [sigh]
+        </label>
+        <label class="check">
+          <input name="preserve_ambient_bed" type="checkbox" value="true" />
+          Preserve ambient murmur bed (off for the leak-free layering mix)
+        </label>
+        <label>Loudness mode
+          <select name="loudness_mode">
+            <option value="match" selected>Match source</option>
+            <option value="fixed">Fixed LUFS</option>
+          </select>
+        </label>
+        <label>Words per second
+          <input name="words_per_second" type="number" value="2.5" min="1" max="5" step="0.1" />
+        </label>
+        <label>Show / season voice bank folder (optional)
+          <input name="voice_bank" type="text" placeholder="Leave blank to use the job output folder" />
+        </label>
         <label>Quick test window (seconds, 0 = full episode)
           <input name="pick_dense_window" type="number" value="0" min="0" max="3600" />
         </label>
@@ -239,6 +295,16 @@
     <section class="panel wide">
       <h2>Job queue</h2>
       <div id="jobs" class="jobs"></div>
+    </section>
+
+    <section class="panel wide" id="voice-panel">
+      <h2>Character voices</h2>
+      <p class="muted">Each character keeps one locked synthetic voice across a season. Swap a voice, then lock it.</p>
+      <label>Voice bank JSON path
+        <input id="voice-bank-path" type="text" placeholder="outputs/voice_bank/voice_bank.json" />
+      </label>
+      <button type="button" id="voice-bank-load">Load voices</button>
+      <div id="voice-bank-list" class="muted">No voice bank loaded.</div>
     </section>
 
     <section class="panel wide" id="audit-panel" hidden>

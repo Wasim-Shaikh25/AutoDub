@@ -40,7 +40,9 @@ class Settings(BaseSettings):
     one_shot_llm: bool = False
     # None / "auto" = verify automatically when target-language subtitles are missing.
     # True = always verify. False = explicit --no-llm-verify opt-out.
-    llm_verify: Optional[bool] = None
+    # On by default. None / "auto" keeps the previous auto behaviour for callers
+    # that still pass auto; True verifies every machine line when VRAM allows.
+    llm_verify: Optional[bool] = True
     audio_only: bool = False
     verify_tts_intelligibility: VerifyTtsMode = "suspect"
 
@@ -64,10 +66,11 @@ class Settings(BaseSettings):
 
     min_gap_ms: int = 150
     same_speaker_gap_ms: int = 40
-    max_stretch_pct: float = 8.0
+    max_stretch_pct: float = 0.0
     allow_hard_stretch: bool = False
-    max_rewrite_attempts: int = 1
-    dialogue_pitch_semitones: float = 0.8
+    max_rewrite_attempts: int = 3
+    dialogue_pitch_semitones: float = 0.0
+    pipeline_mode: str = "layering"
     dialogue_variants: bool = True
     max_variant_synths: int = 2
     max_borrow_ms: int = 1200
@@ -91,8 +94,8 @@ class Settings(BaseSettings):
     bleed_suppress: bool = True
     envelope_transfer: bool = True
 
-    preserve_ambient_bed: bool = True
-    preserve_bg_vocals: bool = True
+    preserve_ambient_bed: bool = False
+    preserve_bg_vocals: bool = False
     fg_snr_db: float = 8.0
     bg_speech_snr_db: float = 3.0
     asr_min_logprob: float = -1.2

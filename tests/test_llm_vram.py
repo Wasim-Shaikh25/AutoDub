@@ -87,6 +87,7 @@ def test_stage4_unloads_llm_before_stage5(tmp_data: Path, synth_video: Path, mon
 
     monkeypatch.setattr("autodub.stages.translate.release_cuda_memory", spy)
     monkeypatch.setattr("autodub.pipeline.release_cuda_memory", spy)
+    monkeypatch.setattr("autodub.layering.pipeline.release_cuda_memory", spy)
     DubPipeline(settings).run(synth_video, out, work_dir=work, resume=False, stop_after=5)
     assert any("Stage 4" in reason for reason in released)
     assert any("Stage 5" in reason for reason in released)

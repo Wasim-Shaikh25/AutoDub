@@ -172,7 +172,7 @@ async def create_job(
     tts: str = Form(default="chatterbox"),
     translator: str = Form(default="nllb"),
     one_shot_llm: bool = Form(default=False),
-    llm_verify: str = Form(default="auto"),
+    llm_verify: str = Form(default="true"),
     verify_tts_intelligibility: str = Form(default="suspect"),
     backend: str = Form(default="auto"),
     device: str = Form(default="auto"),
@@ -180,18 +180,18 @@ async def create_job(
     llm_api_key: str = Form(default=""),
     llm_model: str = Form(default=""),
     min_gap_ms: int = Form(default=150),
-    max_rewrite_attempts: int = Form(default=1),
+    max_rewrite_attempts: int = Form(default=3),
     tts_workers: str = Form(default="auto"),
-    max_stretch_pct: float = Form(default=8.0),
-    dialogue_pitch_semitones: float = Form(default=0.8),
+    max_stretch_pct: float = Form(default=0.0),
+    dialogue_pitch_semitones: float = Form(default=0.0),
     dialogue_variants: bool = Form(default=True),
     max_variant_synths: int = Form(default=2),
     resume: bool = Form(default=True),
     use_line_emotion_ref: bool = Form(default=True),
     hybrid_expressive: bool = Form(default=True),
     audio_only: bool = Form(default=False),
-    preserve_bg_vocals: bool = Form(default=True),
-    preserve_ambient_bed: bool = Form(default=True),
+    preserve_bg_vocals: bool = Form(default=False),
+    preserve_ambient_bed: bool = Form(default=False),
     fg_snr_db: float = Form(default=8.0),
     loudness_mode: str = Form(default="match"),
     words_per_second: float = Form(default=2.5),
@@ -211,6 +211,11 @@ async def create_job(
     dialogue_anchor: bool = Form(default=True),
     glossary: UploadFile | None = File(default=None),
     speaker_overrides: UploadFile | None = File(default=None),
+    bg_speech_snr_db: float = Form(default=3.0),
+    retry_attempts: int = Form(default=3),
+    ffmpeg_timeout_s: float = Form(default=28800.0),
+    turbo_paralinguistics: bool = Form(default=False),
+    voice_bank: str = Form(default=""),
 ) -> dict[str, Any]:
     _check_token(authorization, autodub_token)
     settings = get_settings()
@@ -312,6 +317,14 @@ async def create_job(
         "dialogue_anchor": bool(dialogue_anchor),
         "glossary_path": glossary_path or None,
         "speaker_overrides": speaker_overrides_path or None,
+        "bg_speech_snr_db": bg_speech_snr_db,
+        "retry_attempts": retry_attempts,
+        "ffmpeg_timeout_s": ffmpeg_timeout_s,
+        "turbo_paralinguistics": bool(turbo_paralinguistics),
+        "preserve_ambient_bed": bool(preserve_ambient_bed),
+        "loudness_mode": loudness_mode or "match",
+        "words_per_second": words_per_second,
+        "voice_bank": (voice_bank or "").strip() or None,
     }
     try:
         settings_from_job_config(settings, config)
@@ -408,6 +421,46 @@ def download(
     if not path.exists():
         raise HTTPException(status_code=404, detail="File missing")
     return FileResponse(path, filename=path.name)
+
+
+class VoiceSwapRequest(BaseModel):
+    path: str
+    character_id: str
+    anchor_voice: str
+    locked: bool = True
+
+
+@app.get("/api/voice-bank")
+def get_voice_bank(
+    path: str,
+    authorization: str | None = Header(default=None),
+    autodub_token: str | None = Cookie(default=None),
+) -> dict[str, Any]:
+    _check_token(authorization, autodub_token)
+    from autodub.layering.voice import load_voice_bank
+
+    bank_path = Path(path)
+    if not bank_path.exists():
+        raise HTTPException(status_code=404, detail="Voice bank not found")
+    return load_voice_bank(bank_path)
+
+
+@app.post("/api/voice-bank/swap")
+def swap_voice(
+    payload: VoiceSwapRequest,
+    authorization: str | None = Header(default=None),
+    autodub_token: str | None = Cookie(default=None),
+) -> dict[str, Any]:
+    _check_token(authorization, autodub_token)
+    from autodub.layering.voice import swap_character_voice
+
+    bank_path = Path(payload.path)
+    return swap_character_voice(
+        bank_path,
+        payload.character_id,
+        payload.anchor_voice,
+        lock=payload.locked,
+    )
 
 
 def _report_path(job) -> Path | None:

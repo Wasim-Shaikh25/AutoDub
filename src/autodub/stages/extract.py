@@ -66,7 +66,7 @@ def run_extract(video: Path, work_dir: Path, settings: Settings) -> dict[str, st
                 raise RuntimeError(
                     "Demucs vocal separation failed "
                     f"({exc}). Refusing to fall back to the original Korean mix, "
-                    "which would leak source-language audio into a succeeded job."
+                    "which would leak the original dialogue into a succeeded job."
                 ) from exc
 
     return {

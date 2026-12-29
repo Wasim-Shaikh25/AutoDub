@@ -326,11 +326,60 @@ function syncAudioOnlyUi() {
   }
 }
 
+async function loadVoiceBank() {
+  const path = ($("voice-bank-path") && $("voice-bank-path").value) || "";
+  const root = $("voice-bank-list");
+  if (!path) {
+    root.textContent = "Enter a voice_bank.json path.";
+    return;
+  }
+  const bank = await api(`/api/voice-bank?path=${encodeURIComponent(path)}`);
+  root.replaceChildren();
+  const chars = bank.characters || [];
+  if (!chars.length) {
+    root.textContent = "Voice bank is empty.";
+    return;
+  }
+  for (const ch of chars) {
+    const row = document.createElement("div");
+    row.className = "voice-row";
+    const label = document.createElement("span");
+    label.textContent = `${ch.character_id} · ${ch.gender || "?"} / ${ch.age || "?"} · ${ch.anchor_voice || "unlocked"}`;
+    const input = document.createElement("input");
+    input.placeholder = "replacement voice id";
+    input.value = ch.anchor_voice || "";
+    const swap = document.createElement("button");
+    swap.type = "button";
+    swap.textContent = ch.locked ? "Locked" : "Swap and lock";
+    swap.onclick = async () => {
+      await api("/api/voice-bank/swap", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          path,
+          character_id: ch.character_id,
+          anchor_voice: input.value,
+          locked: true,
+        }),
+      });
+      await loadVoiceBank();
+    };
+    row.appendChild(label);
+    row.appendChild(input);
+    row.appendChild(swap);
+    root.appendChild(row);
+  }
+}
+
 function init() {
   bindUpload();
   $("job-form").addEventListener("submit", startJob);
   const audioOnly = document.querySelector('input[name="audio_only"]');
   if (audioOnly) audioOnly.addEventListener("change", syncAudioOnlyUi);
+  const loadVoices = $("voice-bank-load");
+  if (loadVoices) loadVoices.addEventListener("click", () => loadVoiceBank().catch((err) => {
+    $("voice-bank-list").textContent = String(err);
+  }));
   syncAudioOnlyUi();
   refreshHealth();
   browse("");

@@ -82,7 +82,7 @@ def test_worker_setting_parser():
     assert resolve_worker_count("2", 6) == 2
     settings = get_settings(tts_workers="auto")
     assert settings.tts_workers == "auto"
-    assert settings.max_rewrite_attempts == 1
+    assert settings.max_rewrite_attempts == 3
 
 
 def test_natural_timing_accepts_line_that_fits_borrowed_window():
@@ -202,7 +202,7 @@ def test_stage5_resume_skips_cached_line(tmp_data: Path, synth_video: Path):
     from autodub.pipeline import DubPipeline
     from autodub.stages.synthesize import run_synthesize
 
-    settings = get_settings(backend="stub", tts="stub", translator="stub", device="cpu")
+    settings = get_settings(backend="stub", tts="stub", translator="stub", device="cpu", pipeline_mode="legacy")
     out = tmp_data / "resume_out"
     work = out / "work"
     pipe = DubPipeline(settings)
@@ -266,7 +266,7 @@ def test_stage5_releases_main_process_vram_and_preps_in_parallel(tmp_data: Path,
     from autodub.pipeline import DubPipeline
     from autodub.stages import synthesize as synth_mod
 
-    settings = get_settings(backend="stub", tts="stub", translator="stub", device="cpu")
+    settings = get_settings(backend="stub", tts="stub", translator="stub", device="cpu", pipeline_mode="legacy")
     out = tmp_data / "prep_out"
     work = out / "work"
     DubPipeline(settings).run(synth_video, out, work_dir=work, resume=False, stop_after=4)

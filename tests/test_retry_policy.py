@@ -57,6 +57,7 @@ def test_pipeline_runs_a_stage_once_when_ffmpeg_already_gave_up(tmp_path, monkey
         raise FFmpegError("corrupt input")
 
     monkeypatch.setattr(pipeline_mod, "run_extract", broken_extract)
+    monkeypatch.setattr("autodub.layering.pipeline.run_extract", broken_extract)
     settings = get_settings(backend="stub", tts="stub", translator="stub", device="cpu", retry_attempts=3, retry_backoff_s=0.0)
     with pytest.raises(FFmpegError):
         pipeline_mod.DubPipeline(settings).run(synth_video, tmp_path / "out", resume=False)

@@ -59,7 +59,7 @@ def _write_stage2(work: Path, text: str = "가지 마 제발", translated: str =
 
 def test_llm_verify_defaults_off_and_does_not_switch_translator_to_llm():
     settings = get_settings()
-    assert settings.llm_verify is None
+    assert settings.llm_verify is True
     flagged = get_settings(llm_verify=True, translator="nllb")
     assert flagged.llm_verify is True
     assert flagged.translator == "nllb"

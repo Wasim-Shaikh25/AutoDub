@@ -29,6 +29,11 @@ def build_tts(settings: Settings) -> TTSBackend:
             sample_rate=settings.sample_rate,
             use_fp16=settings.indextts_fp16,
         )
+    from autodub.languages import is_english
+
+    if settings.tts == "chatterbox-turbo" and not is_english(settings.target_lang):
+        logger.info("Non-English target %s uses Chatterbox Multilingual instead of Turbo", settings.target_lang)
+        settings = settings.model_copy(update={"tts": "chatterbox"})
     if settings.tts == "chatterbox-turbo":
         try:
             from autodub.tts.chatterbox_turbo import ChatterboxTurboTTSBackend

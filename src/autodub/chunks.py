@@ -462,6 +462,9 @@ def run_chunk(
     # Stage 4 flips fields such as llm_verify on the settings it is given, and those fields are part of
     # the resume key. A private copy keeps one chunk's run from changing the next chunk's key.
     chunk_settings = settings.model_copy(deep=True)
+    # Chunking is unchanged in this PR. Keep the existing stage pipeline for chunk workers
+    # until the owner specifies how chunking should work with layering.
+    chunk_settings.pipeline_mode = "legacy"
     shared_target = _shared_loudness_target(reuse_prepared)
     if shared_target is not None and chunk_settings.loudness_mode == "match":
         # One target for the whole episode instead of each chunk matching its own five minutes.
