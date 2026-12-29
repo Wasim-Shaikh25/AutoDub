@@ -241,12 +241,117 @@ def test_short_slice_logs_a_line_clipped_at_the_slice_end(tmp_path: Path, monkey
         def mark_complete(self, *_args, **_kwargs) -> None:
             return None
 
-    seed = make_prepare_seeder(prep, source_video=tmp_path / "src.mp4", sliced_video=sliced, start=0.0, end=58.8)
-    with caplog.at_level("WARNING", logger="autodub.chunks"):
+    seed = make_prepare_seeder(
+        prep,
+        source_video=tmp_path / "src.mp4",
+        sliced_video=sliced,
+        start=0.0,
+        end=58.8,
+        next_start=58.8,
+        next_end=120.0,
+    )
+    with caplog.at_level("INFO", logger="autodub.chunks"):
         assert seed(tmp_path / "work", _Ckpt()) is True
     kept = json.loads((tmp_path / "work" / "stage2" / "segments.json").read_text(encoding="utf-8"))
     assert kept == []
-    assert "handing it on instead of keeping a sliver" in caplog.text
+    assert "goes to the slice that holds more of it" in caplog.text
+
+
+def test_short_line_fully_inside_a_chunk_is_kept(tmp_path: Path, monkeypatch):
+    prep = tmp_path / "_prepare"
+    for name in ("stage1", "stage2", "stage3"):
+        (prep / name).mkdir(parents=True)
+    (prep / "stage1" / "vocals.wav").write_bytes(b"wav")
+    rows = [{"id": "hey", "start": 1.0, "end": 1.2, "text": "Hey!", "layer": "foreground"}]
+    (prep / "stage2" / "segments.json").write_text(json.dumps(rows), encoding="utf-8")
+    (prep / "stage3" / "refs.json").write_text("{}", encoding="utf-8")
+    (prep / "voice_bank.json").write_text(json.dumps({"video_start": 0.0, "format_start": 0.0}), encoding="utf-8")
+    sliced = tmp_path / "chunk.mp4"
+    sliced.write_bytes(b"mp4")
+    monkeypatch.setattr("autodub.chunks.keyframe_at_or_before", lambda *_a, **_k: 0.0)
+    monkeypatch.setattr("autodub.chunks.probe_duration", lambda _path: 58.8)
+    monkeypatch.setattr("autodub.chunks.load_wav_slice", lambda *_a, **_k: (__import__("numpy").zeros(8), 16000))
+    monkeypatch.setattr("autodub.chunks.save_wav", lambda *_a, **_k: None)
+
+    class _Ckpt:
+        def mark_complete(self, *_args, **_kwargs) -> None:
+            return None
+
+    seed = make_prepare_seeder(prep, source_video=tmp_path / "src.mp4", sliced_video=sliced, start=0.0, end=58.8)
+    assert seed(tmp_path / "work", _Ckpt()) is True
+    kept = json.loads((tmp_path / "work" / "stage2" / "segments.json").read_text(encoding="utf-8"))
+    assert [row["id"] for row in kept] == ["hey"]
+
+
+def test_each_boundary_line_lands_in_exactly_one_chunk(tmp_path: Path, monkeypatch):
+    prep = tmp_path / "_prepare"
+    for name in ("stage1", "stage2", "stage3"):
+        (prep / name).mkdir(parents=True)
+    (prep / "stage1" / "vocals.wav").write_bytes(b"wav")
+    rows = [
+        {"id": "short", "start": 1.0, "end": 1.2, "text": "No.", "layer": "foreground"},
+        {"id": "split", "start": 57.0, "end": 58.4, "text": "across", "layer": "foreground"},
+        {"id": "straddle", "start": 59.75, "end": 60.25, "text": "Hey!", "layer": "foreground"},
+    ]
+    (prep / "stage2" / "segments.json").write_text(json.dumps(rows), encoding="utf-8")
+    (prep / "stage3" / "refs.json").write_text("{}", encoding="utf-8")
+    (prep / "voice_bank.json").write_text(json.dumps({"video_start": 0.0, "format_start": 0.0}), encoding="utf-8")
+    first_slice = tmp_path / "chunk_000.mp4"
+    second_slice = tmp_path / "chunk_001.mp4"
+    third_slice = tmp_path / "chunk_002.mp4"
+    for path in (first_slice, second_slice, third_slice):
+        path.write_bytes(b"mp4")
+
+    def fake_key(_video, t, **_k):
+        if t < 1:
+            return 0.0
+        if t < 59:
+            return 57.9
+        return 60.0
+
+    def fake_duration(path):
+        name = Path(path).name
+        if name == "chunk_000.mp4":
+            return 57.3
+        if name == "chunk_001.mp4":
+            return 2.1
+        return 20.0
+
+    monkeypatch.setattr("autodub.chunks.keyframe_at_or_before", fake_key)
+    monkeypatch.setattr("autodub.chunks.probe_duration", fake_duration)
+    monkeypatch.setattr("autodub.chunks.load_wav_slice", lambda *_a, **_k: (__import__("numpy").zeros(8), 16000))
+    monkeypatch.setattr("autodub.chunks.save_wav", lambda *_a, **_k: None)
+
+    class _Ckpt:
+        def mark_complete(self, *_args, **_kwargs) -> None:
+            return None
+
+    windows = [
+        (0.0, 58.0, first_slice, None, None, 58.0, 60.0, second_slice),
+        (58.0, 60.0, second_slice, 0.0, 58.0, 60.0, 80.0, third_slice),
+        (60.0, 80.0, third_slice, 58.0, 60.0, None, None, None),
+    ]
+    seen: list[str] = []
+    for index, (start, end, sliced, prev_start, prev_end, next_start, next_end, next_slice) in enumerate(windows):
+        seed = make_prepare_seeder(
+            prep,
+            source_video=tmp_path / "src.mp4",
+            sliced_video=sliced,
+            start=start,
+            end=end,
+            prev_start=prev_start,
+            prev_end=prev_end,
+            prev_sliced_video=first_slice if index == 1 else second_slice if index == 2 else None,
+            next_start=next_start,
+            next_end=next_end,
+            next_sliced_video=next_slice,
+        )
+        work = tmp_path / f"chunk{index}"
+        assert seed(work, _Ckpt()) is True
+        kept = json.loads((work / "stage2" / "segments.json").read_text(encoding="utf-8"))
+        seen.extend(row["id"] for row in kept)
+    assert sorted(seen) == ["short", "split", "straddle"]
+    assert len(seen) == len(set(seen))
 
 
 def test_short_slice_clip_with_nonzero_keyframe_keeps_a_usable_share(tmp_path: Path, monkeypatch, caplog):

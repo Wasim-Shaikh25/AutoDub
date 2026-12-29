@@ -355,12 +355,39 @@ def _slice_bounds(
     return k, k + duration
 
 
-def _slice_keep_floor(start: float, end: float) -> float:
-    return max(0.3, 0.5 * max(0.0, float(end) - float(start)))
-
-
 def _slice_overlap(start: float, end: float, slice_start: float, slice_end: float) -> float:
     return max(0.0, min(float(end), float(slice_end)) - max(float(start), float(slice_start)))
+
+
+def _estimated_slice_bounds(
+    source_video: Path,
+    sliced_video: Path | None,
+    planned_start: float,
+    planned_end: float,
+    *,
+    video_start: float,
+    format_start: float,
+) -> tuple[float, float] | None:
+    """Prefer a probed slice. Otherwise estimate the window from the keyframe and the planned end."""
+    if sliced_video is not None and Path(sliced_video).exists():
+        probed = _slice_bounds(
+            source_video,
+            Path(sliced_video),
+            planned_start,
+            video_start=video_start,
+            format_start=format_start,
+        )
+        if probed is not None:
+            return probed
+    key = keyframe_at_or_before(source_video, float(planned_start) + format_start)
+    if key is None and float(planned_start) <= 0.1:
+        key = float(video_start or format_start or 0.0)
+    if key is None:
+        return None
+    k = max(0.0, key - video_start)
+    if float(planned_start) <= 0.1 and k <= 0.1:
+        k = 0.0
+    return k, max(k, float(planned_end))
 
 
 def make_prepare_seeder(
@@ -371,7 +398,11 @@ def make_prepare_seeder(
     start: float,
     end: float,
     prev_start: float | None = None,
+    prev_end: float | None = None,
     prev_sliced_video: Path | None = None,
+    next_start: float | None = None,
+    next_end: float | None = None,
+    next_sliced_video: Path | None = None,
 ):
     """Build the ``preseed`` hook that gives a chunk the prepare pass's stage 1-3 results.
 
@@ -446,44 +477,58 @@ def make_prepare_seeder(
         kept_ids: set[str] = set()
         rows = []
         prev_bounds = None
-        if prev_sliced_video is not None and prev_start is not None and Path(prev_sliced_video).exists():
-            prev_bounds = _slice_bounds(
+        if prev_start is not None:
+            prev_bounds = _estimated_slice_bounds(
                 source_video,
-                Path(prev_sliced_video),
+                prev_sliced_video,
                 float(prev_start),
+                float(prev_end if prev_end is not None else start),
+                video_start=video_start,
+                format_start=format_start,
+            )
+        next_bounds = None
+        if next_start is not None and next_end is not None:
+            next_bounds = _estimated_slice_bounds(
+                source_video,
+                next_sliced_video,
+                float(next_start),
+                float(next_end),
                 video_start=video_start,
                 format_start=format_start,
             )
         for item in json.loads((stage2 / "segments.json").read_text(encoding="utf-8")):
             a, b = float(item.get("start", 0.0)), float(item.get("end", 0.0))
             mid = (a + b) / 2.0
-            floor = _slice_keep_floor(a, b)
             kept_here = _slice_overlap(a, b, k, window_end)
             # One owner per line: the planned half-open cut, not the keyframe overlap.
             owned = float(start) <= mid < float(end)
-            prev_kept = 0.0
-            if prev_bounds is not None:
-                prev_kept = _slice_overlap(a, b, prev_bounds[0], prev_bounds[1])
-            # A short previous slice can keep too little of a line. The next chunk
-            # takes that line only when the previous slice stayed under the floor.
-            adopted = (
-                not owned
-                and prev_bounds is not None
-                and mid < float(start)
-                and prev_kept + 1e-9 < floor
-            )
-            if not owned and not adopted:
+            prev_kept = _slice_overlap(a, b, prev_bounds[0], prev_bounds[1]) if prev_bounds else 0.0
+            next_kept = _slice_overlap(a, b, next_bounds[0], next_bounds[1]) if next_bounds else 0.0
+            # Keep the line in the slice that holds the larger share. The midpoint owner wins a tie.
+            if kept_here <= 1e-6:
+                if owned:
+                    logger.warning(
+                        "Chunk line %s (%.3f-%.3f) is outside slice %.3f-%.3f; this chunk does not keep it",
+                        item.get("id"),
+                        a,
+                        b,
+                        k,
+                        window_end,
+                    )
                 continue
-            if kept_here + 1e-9 < floor:
-                logger.warning(
-                    "Chunk line %s (%.3f-%.3f) keeps only %.3fs inside slice %.3f-%.3f; handing it on instead of keeping a sliver",
-                    item.get("id"),
-                    a,
-                    b,
-                    kept_here,
-                    k,
-                    window_end,
-                )
+            if owned:
+                if next_kept > kept_here + 1e-9 or prev_kept > kept_here + 1e-9:
+                    logger.info(
+                        "Chunk line %s (%.3f-%.3f) goes to the slice that holds more of it (here %.3fs, previous %.3fs, next %.3fs)",
+                        item.get("id"),
+                        a,
+                        b,
+                        kept_here,
+                        prev_kept,
+                        next_kept,
+                    )
+                    continue
+            elif not (mid < float(start) and kept_here > prev_kept + 1e-9 and kept_here + 1e-9 >= next_kept):
                 continue
             moved = _shift_row(item, k, chunk_duration)
             if moved is None:
@@ -499,14 +544,14 @@ def make_prepare_seeder(
                     float(end),
                 )
                 continue
-            if adopted:
+            if not owned:
                 logger.info(
-                    "Chunk adopted line %s at %.3f-%.3f; previous slice kept %.3fs, under the %.3fs floor",
+                    "Chunk adopted line %s at %.3f-%.3f; this slice holds %.3fs and the previous slice holds %.3fs",
                     item.get("id"),
                     a,
                     b,
+                    kept_here,
                     prev_kept,
-                    floor,
                 )
             if b > window_end + 1e-3:
                 logger.warning(
@@ -585,6 +630,7 @@ def run_chunk(
     voice_bank_dir: Path | None = None,
     resume: bool = True,
     reuse_prepared: Path | None = None,
+    next_end: float | None = None,
 ) -> dict:
     output_dir = Path(output_dir)
     chunk_dir = output_dir / f"chunk_{index:03d}"
@@ -627,6 +673,7 @@ def run_chunk(
     if reuse_prepared is not None:
         prev_sliced = None
         prev_start = None
+        next_sliced = None
         if index > 0:
             prev_dir = output_dir / f"chunk_{index - 1:03d}"
             prev_sliced = prev_dir / f"chunk_{index - 1:03d}{Path(video).suffix or '.mp4'}"
@@ -635,6 +682,9 @@ def run_chunk(
                 prev_start = float(prev_marker.get("start"))
             except (OSError, ValueError, TypeError):
                 prev_start = None
+        if next_end is not None:
+            next_dir = output_dir / f"chunk_{index + 1:03d}"
+            next_sliced = next_dir / f"chunk_{index + 1:03d}{Path(video).suffix or '.mp4'}"
         seeder = make_prepare_seeder(
             reuse_prepared,
             source_video=video,
@@ -642,7 +692,11 @@ def run_chunk(
             start=start,
             end=end,
             prev_start=prev_start,
+            prev_end=float(start) if prev_start is not None else None,
             prev_sliced_video=prev_sliced,
+            next_start=float(end) if next_end is not None else None,
+            next_end=next_end,
+            next_sliced_video=next_sliced,
         )
     seed_tag = "none"
     if reuse_prepared is not None:
@@ -755,7 +809,7 @@ def run_chunked_episode(
                     str(video),
                     str(output_dir),
                     settings.model_dump(),
-                    chunk,
+                    {**chunk, "next_end": next((item["end"] for item in chunks if item["index"] == chunk["index"] + 1), None)},
                     str(bank),
                     resume,
                     str(prep_dir) if reuse_prepare else None,
@@ -779,6 +833,7 @@ def run_chunked_episode(
                     voice_bank_dir=bank,
                     resume=resume,
                     reuse_prepared=prep_dir if reuse_prepare else None,
+                    next_end=next((item["end"] for item in chunks if item["index"] == chunk["index"] + 1), None),
                 )
             )
 
@@ -1021,6 +1076,7 @@ def _chunk_worker(
         voice_bank_dir=Path(bank),
         resume=resume,
         reuse_prepared=Path(prepared) if prepared else None,
+        next_end=float(chunk["next_end"]) if chunk.get("next_end") is not None else None,
     )
 
 
