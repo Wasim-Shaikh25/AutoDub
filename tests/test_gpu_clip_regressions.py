@@ -52,15 +52,77 @@ def test_clip_fragments_merge_into_reference_sentences():
 
 
 def test_title_cards_are_detected_and_not_merged_into_dialogue():
-    for text in (
-        "DO YOU HAVE ICE?",
-        "WOW",
-        "A STORY THAT HAS NEVER BEEN TOLD",
-        "HIGH KOREA UNDER THE INFLUENCE",
-    ):
-        assert looks_like_title_card(text)
+    from autodub.layering.lines import title_card_evidence
+
+    # All-caps is only a weak signal. The skip decision is speech mismatch.
+    assert looks_like_title_card("DO YOU HAVE ICE?")
     assert not looks_like_title_card("Hello?")
-    assert not looks_like_title_card("I can't talk for long.")
+    shouted = title_card_evidence(
+        "HELLO?",
+        "여보세요?",
+        "Hello?",
+        cue_start=1.0,
+        cue_end=2.0,
+        speech_start=1.0,
+        speech_end=2.0,
+    )
+    assert not shouted["is_title_card"]
+    card = title_card_evidence(
+        "DO YOU HAVE ICE?",
+        "안녕하세요",
+        "Hello.",
+        cue_start=21.2,
+        cue_end=23.8,
+        speech_start=21.2,
+        speech_end=23.8,
+    )
+    assert card["is_title_card"]
+    assert card["reason"] == "on_screen_text_speech_mismatch"
+
+
+def test_non_latin_title_cards_and_sentence_merge():
+    from autodub.layering.lines import merge_subtitle_cues, title_card_evidence
+
+    fixture = json.loads((Path(__file__).parent / "fixtures" / "non_latin_cues.json").read_text(encoding="utf-8"))
+    title = fixture["title_card"]
+    evidence = title_card_evidence(
+        title["text"],
+        title["spoken"],
+        title["spoken"],
+        cue_start=title["start"],
+        cue_end=title["end"],
+        speech_start=title["start"],
+        speech_end=title["end"],
+    )
+    assert evidence["is_title_card"]
+    assert not looks_like_title_card(title["text"])
+
+    dialogue = fixture["dialogue"]
+    kept = title_card_evidence(
+        dialogue["text"],
+        dialogue["spoken"],
+        dialogue["spoken"],
+        cue_start=dialogue["start"],
+        cue_end=dialogue["end"],
+        speech_start=dialogue["start"],
+        speech_end=dialogue["end"],
+    )
+    assert not kept["is_title_card"]
+
+    cues = [
+        SubtitleCue(index=i, start=float(c["start"]), end=float(c["end"]), text=c["text"])
+        for i, c in enumerate(fixture["fragments"], start=1)
+    ]
+    speakers = [c["speaker"] for c in fixture["fragments"]]
+    merged = merge_subtitle_cues(cues, speakers=speakers)
+    assert [c.text for c in merged] == fixture["expected_merged"]
+
+    other = [
+        SubtitleCue(index=1, start=0.0, end=1.0, text="그는 말했다"),
+        SubtitleCue(index=2, start=1.1, end=2.0, text="그리고 떠났다"),
+    ]
+    split = merge_subtitle_cues(other, speakers=["SPEAKER_00", "SPEAKER_01"])
+    assert len(split) == 2
 
 
 def test_glossary_keeps_real_names_and_drops_ordinary_words():

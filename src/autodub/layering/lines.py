@@ -134,24 +134,9 @@ def extract_lines(
     )
     cues = list(discovery.cues or [])
     raw_cue_count = len(cues)
+    asr_segments = list(asr_segments or [])
+    translator = None
     title_skips: list[dict] = []
-    if cues:
-        kept_cues = []
-        for cue in cues:
-            if looks_like_title_card(cue.text):
-                title_skips.append(
-                    {
-                        "id": f"title_{cue.index}",
-                        "start": cue.start,
-                        "end": cue.end,
-                        "text": cue.text,
-                        "evidence": {"reason": "on_screen_text", "title_like": True},
-                    }
-                )
-                logger.info("Skipping on-screen text cue %.2f-%.2f: %s", cue.start, cue.end, cue.text)
-                continue
-            kept_cues.append(cue)
-        cues = merge_subtitle_cues(kept_cues)
     subtitle_lang = ""
     already_target = False
     language_check: dict = {}
@@ -174,8 +159,42 @@ def extract_lines(
                 "Subtitles are not in the target language (detected=%s); they will be translated",
                 subtitle_lang or "unknown",
             )
+        kept_cues = []
+        for cue in cues:
+            spoken = _source_asr_for_window(asr_segments, float(cue.start), float(cue.end), source_lang)
+            compared, translator = _speech_text_for_cue(
+                cue.text,
+                spoken,
+                settings=settings,
+                source_lang=source_lang,
+                target_lang=target_lang,
+                already_target=already_target,
+                translator=translator,
+            )
+            cue_seg = slice_time(mono, sr, float(cue.start), float(cue.end))
+            speech_start, speech_end = speech_bounds(cue_seg, sr, float(cue.start))
+            title_ev = title_card_evidence(
+                cue.text,
+                spoken,
+                compared,
+                cue_start=float(cue.start),
+                cue_end=float(cue.end),
+                speech_start=speech_start,
+                speech_end=speech_end,
+                translator_name=getattr(settings, "translator", ""),
+                already_target=already_target,
+            )
+            stub_alignment = settings.backend == "stub" or settings.translator == "stub"
+            if (not stub_alignment) and title_ev["is_title_card"] and speech_presence(mono, sr, float(cue.start), float(cue.end)).present:
+                title_skips.append(
+                    {"id": f"title_{cue.index}", "start": cue.start, "end": cue.end, "text": cue.text, "evidence": title_ev}
+                )
+                logger.info("Skipping on-screen text cue %.2f-%.2f: %s", cue.start, cue.end, title_ev)
+                continue
+            kept_cues.append(cue)
+        speakers = [_speaker_for_window(asr_segments, float(c.start), float(c.end)) for c in kept_cues]
+        cues = merge_subtitle_cues(kept_cues, speakers=speakers)
 
-    asr_segments = list(asr_segments or [])
     lines: list[SpokenLine] = []
     skipped: list[dict] = list(title_skips)
     covered: list[tuple[float, float]] = []
@@ -190,11 +209,6 @@ def extract_lines(
                 continue
             speaker = _speaker_for_window(asr_segments, cue.start, cue.end)
             spoken = _source_asr_for_window(asr_segments, cue.start, cue.end, source_lang)
-            title_ev = title_card_evidence(cue.text, spoken, already_target=already_target)
-            if title_ev["is_title_card"]:
-                skipped.append({"id": line_id, "start": cue.start, "end": cue.end, "text": cue.text, "evidence": title_ev})
-                logger.info("Skipping on-screen text cue %s (%.2f-%.2f): %s", line_id, cue.start, cue.end, title_ev["reason"])
-                continue
             source_text = cue.text
             target_text = cue.text if already_target else ""
             # Target subtitles: attach source-language ASR for this window only.
@@ -276,6 +290,11 @@ def extract_lines(
             )
         )
 
+    if translator is not None:
+        try:
+            translator.unload()
+        except Exception:
+            pass
     lines.sort(key=lambda ln: (ln.start, ln.end))
     lines = _split_overlaps(lines)
     meta = {
@@ -364,36 +383,125 @@ def _mostly_latin_ok_for_source(source_lang: str) -> bool:
 
 
 def looks_like_title_card(text: str) -> bool:
+    """Weak all-caps signal. Scripts without case never match this check."""
     raw = (text or "").strip()
     letters = [c for c in raw if c.isalpha()]
-    if len(letters) < 2:
+    cased = [c for c in letters if c.lower() != c.upper()]
+    if len(cased) < 2:
         return False
-    upper_ratio = sum(1 for c in letters if c.isupper()) / len(letters)
-    words = [w for w in raw.replace("?", " ").replace("!", " ").split() if w]
-    if upper_ratio >= 0.85 and len(words) >= 2:
-        return True
-    if upper_ratio >= 0.85 and len(words) == 1 and raw.strip("!.? ").isupper():
-        return True
-    return False
+    upper_ratio = sum(1 for c in cased if c.isupper()) / len(cased)
+    return upper_ratio >= 0.85
 
 
-def title_card_evidence(cue_text: str, spoken: str, *, already_target: bool) -> dict:
-    title = looks_like_title_card(cue_text)
-    spoken_words = set((spoken or "").lower().split())
-    cue_words = set(re_words(cue_text))
-    overlap = (len(cue_words & spoken_words) / max(1, len(cue_words))) if cue_words and spoken_words else 0.0
-    # Target-language titles sitting on source-language speech will not overlap the ASR text.
-    aligned = overlap >= 0.34 if spoken and (not already_target or not _mostly_latin(spoken) or overlap >= 0.34) else False
-    if spoken and already_target and not _mostly_latin(spoken):
-        aligned = False
-    is_title = bool(title and not aligned)
-    reason = "on_screen_text" if is_title else "cue_aligned_or_dialogue"
+def _speech_text_for_cue(
+    cue_text: str,
+    spoken: str,
+    *,
+    settings: Settings,
+    source_lang: str,
+    target_lang: str,
+    already_target: bool,
+    translator,
+):
+    """Translate source ASR into the cue language before comparing."""
+    if not spoken:
+        return "", translator
+    cue_lang = detect_text_language(cue_text)
+    spoken_lang = detect_text_language(spoken)
+    compare_lang = cue_lang if cue_lang and cue_lang != "latin" else (target_lang if already_target else source_lang)
+    if spoken_lang and compare_lang and spoken_lang == compare_lang:
+        return spoken, translator
+    if spoken_lang in {"", "latin"} and compare_lang in {"", "latin", target_lang} and _mostly_latin(spoken) and _mostly_latin(cue_text):
+        return spoken, translator
+    if translator is None:
+        from autodub.translate.factory import build_translator
+
+        translator = build_translator(settings)
+    try:
+        translated = translator.translate(
+            spoken,
+            source_lang=source_lang if spoken_lang in {"", source_lang, "ko", "ja", "zh"} else (spoken_lang or source_lang),
+            target_lang=compare_lang or target_lang,
+            duration_s=1.0,
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Could not translate spoken text for cue alignment (%s)", exc)
+        return "", translator
+    return translated, translator
+
+
+def text_similarity(a: str, b: str) -> float:
+    """Word overlap, with character bigrams for scripts that do not use spaces."""
+    from autodub.layering.dsp import word_overlap
+    from autodub.layering.meaning import embedding_similarity
+
+    left = (a or "").strip()
+    right = (b or "").strip()
+    if not left or not right:
+        return 0.0
+    words = word_overlap(left, right)
+    grams_a = _char_bigrams(left)
+    grams_b = _char_bigrams(right)
+    gram = 0.0
+    if grams_a and grams_b:
+        gram = len(grams_a & grams_b) / max(1, len(grams_a | grams_b))
+    semantic = embedding_similarity(left, right)
+    return max(words, gram, semantic if semantic <= 1.0 else 0.0)
+
+
+def _char_bigrams(text: str) -> set[str]:
+    compact = "".join(ch.lower() for ch in text if ch.isalnum())
+    if len(compact) < 2:
+        return {compact} if compact else set()
+    return {compact[i : i + 2] for i in range(len(compact) - 1)}
+
+
+def _translation_usable(spoken: str, compared: str, translator_name: str) -> bool:
+    if not (spoken or "").strip() or not (compared or "").strip():
+        return False
+    # Stub fallback translations are not evidence of a mismatch.
+    if (translator_name or "") == "stub" and compared.strip().lower().startswith("okay"):
+        return False
+    return True
+
+
+def title_card_evidence(
+    cue_text: str,
+    spoken: str,
+    spoken_for_compare: str = "",
+    *,
+    cue_start: float = 0.0,
+    cue_end: float = 0.0,
+    speech_start: float = 0.0,
+    speech_end: float = 0.0,
+    translator_name: str = "",
+    already_target: bool = False,
+) -> dict:
+    """Primary test: speech under the cue does not match the cue text."""
+    weak_caps = looks_like_title_card(cue_text)
+    compared = spoken_for_compare or spoken
+    usable = _translation_usable(spoken, compared, translator_name)
+    similarity = text_similarity(cue_text, compared) if usable else 0.0
+    cue_dur = max(0.05, float(cue_end) - float(cue_start))
+    overlap_s = max(0.0, min(float(cue_end), float(speech_end)) - max(float(cue_start), float(speech_start)))
+    timing_overlap = overlap_s / cue_dur
+    speech_under_cue = timing_overlap >= 0.35
+    aligned = usable and similarity >= 0.28
+    # All-caps can tip a borderline mismatch, but never decides on its own.
+    mismatch = usable and speech_under_cue and not aligned
+    if weak_caps and usable and speech_under_cue and similarity < 0.40:
+        mismatch = True
+    reason = "on_screen_text_speech_mismatch" if mismatch else "cue_aligned_or_dialogue"
     return {
-        "is_title_card": is_title,
-        "title_like": title,
+        "is_title_card": bool(mismatch),
+        "title_like": weak_caps,
         "spoken": spoken,
-        "overlap": round(overlap, 3),
+        "compared": compared,
+        "similarity": round(similarity, 3),
+        "timing_overlap": round(timing_overlap, 3),
+        "speech_under_cue": speech_under_cue,
         "reason": reason,
+        "already_target": already_target,
     }
 
 
@@ -403,8 +511,19 @@ def re_words(text: str) -> list[str]:
     return [w.lower() for w in re.findall(r"[A-Za-zÀ-ÿ']+", text or "")]
 
 
-def merge_subtitle_cues(cues: list, *, max_gap_s: float = 0.55, max_dur_s: float = 12.0, max_words: int = 42) -> list:
-    """Merge consecutive subtitle fragments of the same sentence."""
+_TERMINAL_PUNCT = set(".!?。！？؟۔।॥…")
+_CONTINUE_PUNCT = set(",;:，、；：")
+
+
+def merge_subtitle_cues(
+    cues: list,
+    *,
+    speakers: list[str] | None = None,
+    max_gap_s: float = 0.55,
+    max_dur_s: float = 12.0,
+    max_words: int = 42,
+) -> list:
+    """Merge consecutive subtitle fragments of the same sentence and speaker."""
     if not cues:
         return []
     merged = []
@@ -413,40 +532,74 @@ def merge_subtitle_cues(cues: list, *, max_gap_s: float = 0.55, max_dur_s: float
     start = float(current.start)
     end = float(current.end)
     index = getattr(current, "index", 1)
-    for cue in cues[1:]:
+    speaker = (speakers[0] if speakers else "") or ""
+    for i, cue in enumerate(cues[1:], start=1):
         gap = float(cue.start) - end
         prev = texts[-1].strip()
         nxt = (cue.text or "").strip()
+        next_speaker = (speakers[i] if speakers and i < len(speakers) else speaker) or speaker
+        same_speaker = (not speaker) or (not next_speaker) or speaker == next_speaker
         same_sentence = _continues_sentence(prev, nxt)
-        combined_words = len(" ".join(texts + [nxt]).split())
+        combined = _join_fragments(texts + [nxt])
+        combined_words = max(len(combined.split()), len(combined) // 8)
         combined_dur = float(cue.end) - start
-        if gap <= max_gap_s and same_sentence and combined_dur <= max_dur_s and combined_words <= max_words:
+        if gap <= max_gap_s and same_speaker and same_sentence and combined_dur <= max_dur_s and combined_words <= max_words:
             texts.append(nxt)
             end = float(cue.end)
+            speaker = next_speaker or speaker
             continue
-        merged.append(_cue_clone(current, index, start, end, " ".join(texts)))
+        merged.append(_cue_clone(current, index, start, end, _join_fragments(texts)))
         current = cue
         texts = [nxt]
         start = float(cue.start)
         end = float(cue.end)
         index = getattr(cue, "index", index + 1)
-    merged.append(_cue_clone(current, index, start, end, " ".join(texts)))
+        speaker = next_speaker
+    merged.append(_cue_clone(current, index, start, end, _join_fragments(texts)))
     return merged
+
+
+def _join_fragments(texts: list[str]) -> str:
+    out = ""
+    for text in texts:
+        piece = (text or "").strip()
+        if not piece:
+            continue
+        if not out:
+            out = piece
+        elif _needs_space(out, piece):
+            out = f"{out} {piece}"
+        else:
+            out = f"{out}{piece}"
+    return out
+
+
+def _needs_space(left: str, right: str) -> bool:
+    if not left or not right:
+        return False
+    # CJK and similar scripts join without a space; Latin and Korean keep one.
+    def _cjk(ch: str) -> bool:
+        code = ord(ch)
+        return 0x3040 <= code <= 0x30FF or 0x4E00 <= code <= 0x9FFF
+    return not (_cjk(left[-1]) and _cjk(right[0]))
 
 
 def _continues_sentence(prev: str, nxt: str) -> bool:
     if not prev or not nxt:
         return False
-    if looks_like_title_card(prev) or looks_like_title_card(nxt):
-        return False
-    if prev.endswith("...") or prev[-1] in ",;:":
+    tail = prev.rstrip("\"'”’）)」』")
+    if tail.endswith("...") or tail.endswith("…") or (tail and tail[-1] in _CONTINUE_PUNCT):
         return True
-    if prev[-1] in ".!?":
+    if tail and tail[-1] in _TERMINAL_PUNCT:
         return False
-    # Next fragment starts lowercase, or previous has no terminal punctuation.
-    first = nxt.lstrip("\"'“”")[:1]
-    # A new sentence starts with a capital. A fragment continues in lowercase.
-    return bool(first) and first.islower()
+    first = nxt.lstrip("\"'“‘（(「『")[:1]
+    if not first:
+        return False
+    # Cased scripts: a lowercase start continues the sentence.
+    if first.lower() != first.upper():
+        return first.islower()
+    # Uncased scripts have no capital letters, so an unfinished cue continues.
+    return True
 
 
 def _cue_clone(template, index: int, start: float, end: float, text: str):
