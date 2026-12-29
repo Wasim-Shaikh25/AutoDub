@@ -197,6 +197,30 @@ def test_turbo_switches_to_fallback_after_three_failures(tmp_path: Path, monkeyp
     assert backend._fallback is not None
 
 
+def test_failed_fallback_load_resets_the_turbo_failure_counter(monkeypatch):
+    backend = ChatterboxTurboTTSBackend(device="cpu")
+    backend._model = object()
+    backend._turbo_failures = 2
+
+    def fake_turbo(*_args, **_kwargs):
+        raise RuntimeError("turbo failed")
+
+    class _Broken:
+        def __init__(self, **_kwargs) -> None:
+            return None
+
+        def _load(self) -> None:
+            raise RuntimeError("fallback load failed")
+
+    monkeypatch.setattr(backend, "_synthesize_turbo", fake_turbo)
+    monkeypatch.setattr("autodub.tts.chatterbox_turbo.ChatterboxTTSBackend", _Broken)
+    with pytest.raises(RuntimeError, match="fallback load failed"):
+        backend.synthesize("line", Path("/tmp/unused.wav"), language="en")
+    assert backend._fallback is None
+    assert backend._model is None
+    assert backend._turbo_failures == 0
+
+
 def test_short_slice_logs_a_line_clipped_at_the_slice_end(tmp_path: Path, monkeypatch, caplog):
     prep = tmp_path / "_prepare"
     for name in ("stage1", "stage2", "stage3"):
@@ -398,11 +422,48 @@ def test_head_trim_fits_the_opening_instead_of_cutting_it(tmp_path: Path):
     audio[: sr // 5] = 0.4
     path = tmp_path / "line.wav"
     save_wav(path, audio, sr)
-    _trim_fitted_clip(path, 0.6, head_s=0.2)
+    _trim_fitted_clip(path, 0.95, head_s=0.2, max_stretch_pct=8.0)
     fitted, fitted_sr = load_wav(path)
-    assert duration_seconds(fitted, fitted_sr) == pytest.approx(0.6, abs=0.03)
+    assert duration_seconds(fitted, fitted_sr) == pytest.approx(0.95, abs=0.03)
     assert float(np.max(np.abs(fitted[: int(0.05 * fitted_sr)]))) > 0.05
     assert float(np.max(np.abs(fitted[:8]))) < float(np.max(np.abs(fitted[int(0.02 * fitted_sr) : int(0.05 * fitted_sr)])))
+
+
+def test_head_trim_does_not_speed_a_clip_past_the_stage5_cap(tmp_path: Path, caplog):
+    from autodub.audio.io import duration_seconds, load_wav, save_wav
+    from autodub.stages.synthesize import _trim_fitted_clip
+
+    sr = 16000
+    audio = np.zeros(sr, dtype=np.float32)
+    audio[: sr // 5] = 0.4
+    path = tmp_path / "line.wav"
+    save_wav(path, audio, sr)
+    with caplog.at_level("WARNING", logger="autodub.stages.synthesize"):
+        _trim_fitted_clip(path, 0.6, head_s=0.2, max_stretch_pct=8.0)
+    fitted, fitted_sr = load_wav(path)
+    assert duration_seconds(fitted, fitted_sr) == pytest.approx(0.6, abs=0.03)
+    assert float(np.max(np.abs(fitted[: int(0.05 * fitted_sr)]))) < 0.05
+    assert "trimming the head instead" in caplog.text
+
+
+def test_failed_time_fit_falls_back_to_a_head_trim(tmp_path: Path, monkeypatch, caplog):
+    from autodub.audio.io import duration_seconds, load_wav, save_wav
+    from autodub.stages import synthesize
+
+    sr = 16000
+    audio = np.full(sr, 0.3, dtype=np.float32)
+    path = tmp_path / "line.wav"
+    save_wav(path, audio, sr)
+
+    def boom(*_args, **_kwargs):
+        raise RuntimeError("stretch failed")
+
+    monkeypatch.setattr(synthesize, "time_stretch_to_duration", boom)
+    with caplog.at_level("WARNING", logger="autodub.stages.synthesize"):
+        synthesize._trim_fitted_clip(path, 0.95, head_s=0.2, max_stretch_pct=8.0)
+    fitted, fitted_sr = load_wav(path)
+    assert duration_seconds(fitted, fitted_sr) == pytest.approx(0.8, abs=0.03)
+    assert "could not be time-fitted" in caplog.text
 
 
 def test_turbo_unloads_line_fallback_before_the_next_turbo_load(monkeypatch):

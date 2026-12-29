@@ -264,7 +264,7 @@ def test_remerge_does_not_shift_a_later_ordinary_line_past_its_window():
     assert merged["ordinary"]["placed_end"] <= 4.6 + 1e-6
 
 
-def test_remerge_does_not_drop_an_ordinary_line_inside_a_split_window():
+def test_remerge_does_not_drop_an_ordinary_line_inside_a_split_window(caplog):
     rows = [
         {
             "segment_id": "ordinary",
@@ -282,12 +282,16 @@ def test_remerge_does_not_drop_an_ordinary_line_inside_a_split_window():
             "split_group": "ms",
         },
     ]
-    merged = {row["segment_id"]: row for row in remerge_speaker_turns(rows)}
+    with caplog.at_level("WARNING", logger="autodub.subtitles.multispeaker"):
+        merged = {row["segment_id"]: row for row in remerge_speaker_turns(rows)}
     assert merged["ordinary"]["placed_start"] == 3.1
     assert merged["ordinary"]["placed_end"] == 4.3
     assert merged["ordinary"]["placed_end"] <= merged["ordinary"]["original_end"] + 1e-6
     assert merged["dash"]["placed_start"] == 3.0
     assert merged["dash"]["placed_end"] == 4.4
+    assert merged["ordinary"]["placed_start"] < merged["dash"]["placed_end"]
+    assert merged["dash"]["placed_start"] < merged["ordinary"]["placed_end"]
+    assert "would drop the line" in caplog.text
 
 
 def test_remerge_trims_the_end_of_a_line_that_starts_before_a_pushed_split_turn():

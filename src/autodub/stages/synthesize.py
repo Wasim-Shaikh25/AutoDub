@@ -901,7 +901,12 @@ def run_synthesize(
         head_s = max(0.0, placed_start - float(item.get("start") or 0.0))
         item["start"] = placed_start
         item["duration"] = placed_dur
-        _trim_fitted_clip(Path(item["path"]), placed_dur, head_s=head_s)
+        _trim_fitted_clip(
+            Path(item["path"]),
+            placed_dur,
+            head_s=head_s,
+            max_stretch_pct=float(settings.max_stretch_pct),
+        )
 
     ambient = [s.to_dict() for s in all_segments if s.is_ambient_bed]
     subtitle_meta = load_subtitle_meta(work_dir)
@@ -2379,7 +2384,13 @@ def _gate_with_pitch(result, wav_path: Path, seg) -> object:
     return result
 
 
-def _trim_fitted_clip(path: Path, duration_s: float, *, head_s: float = 0.0) -> None:
+def _trim_fitted_clip(
+    path: Path,
+    duration_s: float,
+    *,
+    head_s: float = 0.0,
+    max_stretch_pct: float = 8.0,
+) -> None:
     if not path.exists() or duration_s <= 0.04:
         return
     try:
@@ -2390,13 +2401,29 @@ def _trim_fitted_clip(path: Path, duration_s: float, *, head_s: float = 0.0) -> 
             logger.warning("Remeshed clip %s is empty; leaving it unchanged", path.name)
             return
         head_s = max(0.0, float(head_s))
-        if head_s > 0.04:
-            # Fit the whole line into the shorter window so the opening words stay.
+        current = duration_seconds(audio, sr)
+        max_speed = 1.0 + max(0.0, float(max_stretch_pct)) / 100.0
+        ratio = current / duration_s if duration_s > 0 else 99.0
+        stretched = False
+        if head_s > 0.04 and ratio <= max_speed + 1e-6:
+            # Fit the whole line only when the extra speed-up stays inside the Stage 5 cap.
             fitted = path.with_name(path.stem + ".remerge.wav")
-            time_stretch_to_duration(path, fitted, duration_s)
-            fitted.replace(path)
-            audio, sr = load_wav(path)
-        elif head_s > 0.0:
+            try:
+                time_stretch_to_duration(path, fitted, duration_s)
+                fitted.replace(path)
+                audio, sr = load_wav(path)
+                stretched = True
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Remeshed clip %s could not be time-fitted (%s); trimming the head instead", path.name, exc)
+                fitted.unlink(missing_ok=True)
+        elif head_s > 0.04:
+            logger.warning(
+                "Remeshed clip %s would need %.2fx speed to fit %.3fs; trimming the head instead",
+                path.name,
+                ratio,
+                duration_s,
+            )
+        if not stretched and head_s > 0.0:
             head = max(0, int(round(head_s * sr)))
             if head >= len(audio):
                 logger.warning("Remeshed clip %s would be empty after a %.3fs head trim", path.name, head_s)
@@ -2420,7 +2447,7 @@ def _trim_fitted_clip(path: Path, duration_s: float, *, head_s: float = 0.0) -> 
             clipped[-fade:] *= fade_out[:, None]
         save_wav(path, clipped, sr)
     except Exception as exc:  # noqa: BLE001
-        logger.info("Could not trim remeshed clip %s (%s)", path.name, exc)
+        logger.warning("Could not trim remeshed clip %s (%s)", path.name, exc)
 
 
 def _apply_pitch_fidelity_pass(prepared: list[dict], settings: Settings) -> None:

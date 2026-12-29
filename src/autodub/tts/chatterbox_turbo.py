@@ -129,15 +129,25 @@ class ChatterboxTurboTTSBackend(TTSBackend):
 
     def _activate_fallback(self) -> None:
         self._release_turbo()
-        self._using_fallback = True
         fallback = ChatterboxTTSBackend(
             device=self.device,
             sample_rate=self.sample_rate,
             exaggeration=self.exaggeration,
             cfg_weight=self.cfg_weight,
         )
-        fallback._load()
+        try:
+            fallback._load()
+        except Exception as exc:
+            self._fallback = None
+            self._using_fallback = False
+            self._turbo_failures = 0
+            logger.warning(
+                "Standard Chatterbox fallback failed to load (%s); the next line will try Turbo again",
+                exc,
+            )
+            raise
         self._fallback = fallback
+        self._using_fallback = True
 
     def _ensure_line_fallback(self) -> ChatterboxTTSBackend:
         if self._line_fallback is None:
