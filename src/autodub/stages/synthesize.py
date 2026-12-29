@@ -2386,19 +2386,38 @@ def _trim_fitted_clip(path: Path, duration_s: float, *, head_s: float = 0.0) -> 
         from autodub.audio.io import duration_seconds, load_wav, save_wav
 
         audio, sr = load_wav(path)
-        head = max(0, int(round(max(0.0, head_s) * sr)))
-        if head:
+        if audio.size == 0:
+            logger.warning("Remeshed clip %s is empty; leaving it unchanged", path.name)
+            return
+        head_s = max(0.0, float(head_s))
+        if head_s > 0.04:
+            # Fit the whole line into the shorter window so the opening words stay.
+            fitted = path.with_name(path.stem + ".remerge.wav")
+            time_stretch_to_duration(path, fitted, duration_s)
+            fitted.replace(path)
+            audio, sr = load_wav(path)
+        elif head_s > 0.0:
+            head = max(0, int(round(head_s * sr)))
+            if head >= len(audio):
+                logger.warning("Remeshed clip %s would be empty after a %.3fs head trim", path.name, head_s)
+                return
             audio = audio[head:]
-        if duration_seconds(audio, sr) <= duration_s + 0.01 and head == 0:
+        if duration_seconds(audio, sr) <= duration_s + 0.01 and head_s <= 0.0:
             return
         n = max(1, int(round(duration_s * sr)))
         clipped = np.array(audio[:n], copy=True)
-        fade = min(n, max(1, int(round(0.015 * sr))))
-        ramp = np.linspace(1.0, 0.0, fade, dtype=np.float32)
+        if clipped.size == 0:
+            logger.warning("Remeshed clip %s became empty; leaving the fitted audio", path.name)
+            return
+        fade = min(len(clipped), max(1, int(round(0.015 * sr))))
+        fade_in = np.linspace(0.0, 1.0, fade, dtype=np.float32)
+        fade_out = fade_in[::-1]
         if clipped.ndim == 1:
-            clipped[-fade:] *= ramp
+            clipped[:fade] *= fade_in
+            clipped[-fade:] *= fade_out
         else:
-            clipped[-fade:] *= ramp[:, None]
+            clipped[:fade] *= fade_in[:, None]
+            clipped[-fade:] *= fade_out[:, None]
         save_wav(path, clipped, sr)
     except Exception as exc:  # noqa: BLE001
         logger.info("Could not trim remeshed clip %s (%s)", path.name, exc)

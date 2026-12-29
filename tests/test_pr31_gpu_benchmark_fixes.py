@@ -5,6 +5,9 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import numpy as np
+import pytest
+
 from autodub.audio.diarize import preserve_f0_gender_locks
 from autodub.chunks import make_prepare_seeder
 from autodub.config import get_settings
@@ -160,6 +163,40 @@ def test_turbo_retries_the_next_line_after_a_one_line_fallback(tmp_path: Path, m
     assert second.read_bytes() == b"turbo"
 
 
+def test_turbo_switches_to_fallback_after_three_failures(tmp_path: Path, monkeypatch):
+    backend = ChatterboxTurboTTSBackend(device="cpu")
+    backend._model = object()
+    calls = {"turbo": 0, "fallback": 0, "loads": 0}
+
+    def fake_turbo(text, output_wav, **_kwargs):
+        calls["turbo"] += 1
+        raise RuntimeError("turbo failed")
+
+    class _Fallback:
+        def synthesize(self, text, output_wav, **_kwargs):
+            calls["fallback"] += 1
+            Path(output_wav).write_bytes(b"fallback")
+            return output_wav
+
+        def unload(self) -> None:
+            return None
+
+    def fake_activate() -> None:
+        calls["loads"] += 1
+        backend._model = None
+        backend._fallback = _Fallback()
+
+    monkeypatch.setattr(backend, "_synthesize_turbo", fake_turbo)
+    monkeypatch.setattr(backend, "_ensure_line_fallback", lambda: _Fallback())
+    monkeypatch.setattr(backend, "_activate_fallback", fake_activate)
+    for index in range(4):
+        backend.synthesize(f"line-{index}", tmp_path / f"{index}.wav", language="en")
+    assert calls["turbo"] == 3
+    assert calls["loads"] == 1
+    assert calls["fallback"] == 4
+    assert backend._fallback is not None
+
+
 def test_short_slice_logs_a_line_clipped_at_the_slice_end(tmp_path: Path, monkeypatch, caplog):
     prep = tmp_path / "_prepare"
     for name in ("stage1", "stage2", "stage3"):
@@ -236,6 +273,64 @@ def test_next_chunk_adopts_a_line_the_short_previous_slice_could_not_hold(tmp_pa
     assert second(second_work, _Ckpt()) is True
     kept_second = json.loads((second_work / "stage2" / "segments.json").read_text(encoding="utf-8"))
     assert [row["id"] for row in kept_second] == ["gap", "inside"]
+
+
+def test_next_chunk_keeps_an_adopted_line_that_starts_before_its_keyframe(tmp_path: Path, monkeypatch):
+    prep = tmp_path / "_prepare"
+    for name in ("stage1", "stage2", "stage3"):
+        (prep / name).mkdir(parents=True)
+    (prep / "stage1" / "vocals.wav").write_bytes(b"wav")
+    rows = [{"id": "gap", "start": 58.2, "end": 58.7, "text": "late", "layer": "foreground"}]
+    (prep / "stage2" / "segments.json").write_text(json.dumps(rows), encoding="utf-8")
+    (prep / "stage3" / "refs.json").write_text("{}", encoding="utf-8")
+    (prep / "voice_bank.json").write_text(json.dumps({"video_start": 0.0, "format_start": 0.0}), encoding="utf-8")
+    prev_slice = tmp_path / "chunk_000.mp4"
+    sliced = tmp_path / "chunk_001.mp4"
+    prev_slice.write_bytes(b"mp4")
+    sliced.write_bytes(b"mp4")
+    monkeypatch.setattr("autodub.chunks.keyframe_at_or_before", lambda _video, t, **_k: 0.0 if t < 1 else 58.4)
+    monkeypatch.setattr(
+        "autodub.chunks.probe_duration",
+        lambda path: 58.05 if Path(path).name == "chunk_000.mp4" else 62.0,
+    )
+    monkeypatch.setattr("autodub.chunks.load_wav_slice", lambda *_a, **_k: (__import__("numpy").zeros(8), 16000))
+    monkeypatch.setattr("autodub.chunks.save_wav", lambda *_a, **_k: None)
+
+    class _Ckpt:
+        def mark_complete(self, *_args, **_kwargs) -> None:
+            return None
+
+    seed = make_prepare_seeder(
+        prep,
+        source_video=tmp_path / "src.mp4",
+        sliced_video=sliced,
+        start=58.8,
+        end=120.0,
+        prev_start=0.0,
+        prev_sliced_video=prev_slice,
+    )
+    work = tmp_path / "chunk1"
+    assert seed(work, _Ckpt()) is True
+    kept = json.loads((work / "stage2" / "segments.json").read_text(encoding="utf-8"))
+    assert [row["id"] for row in kept] == ["gap"]
+    assert kept[0]["start"] == 0.0
+    assert kept[0]["end"] == pytest.approx(0.3)
+
+
+def test_head_trim_fits_the_opening_instead_of_cutting_it(tmp_path: Path):
+    from autodub.audio.io import duration_seconds, load_wav, save_wav
+    from autodub.stages.synthesize import _trim_fitted_clip
+
+    sr = 16000
+    audio = np.zeros(sr, dtype=np.float32)
+    audio[: sr // 5] = 0.4
+    path = tmp_path / "line.wav"
+    save_wav(path, audio, sr)
+    _trim_fitted_clip(path, 0.6, head_s=0.2)
+    fitted, fitted_sr = load_wav(path)
+    assert duration_seconds(fitted, fitted_sr) == pytest.approx(0.6, abs=0.03)
+    assert float(np.max(np.abs(fitted[: int(0.05 * fitted_sr)]))) > 0.05
+    assert float(np.max(np.abs(fitted[:8]))) < float(np.max(np.abs(fitted[int(0.02 * fitted_sr) : int(0.05 * fitted_sr)])))
 
 
 def test_turbo_unloads_line_fallback_before_the_next_turbo_load(monkeypatch):

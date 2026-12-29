@@ -264,6 +264,65 @@ def test_remerge_does_not_shift_a_later_ordinary_line_past_its_window():
     assert merged["ordinary"]["placed_end"] <= 4.6 + 1e-6
 
 
+def test_remerge_does_not_drop_an_ordinary_line_inside_a_split_window():
+    rows = [
+        {
+            "segment_id": "ordinary",
+            "placed_start": 3.1,
+            "placed_end": 4.3,
+            "original_start": 3.1,
+            "original_end": 4.3,
+        },
+        {
+            "segment_id": "dash",
+            "placed_start": 3.2,
+            "placed_end": 4.4,
+            "original_start": 3.0,
+            "original_end": 4.4,
+            "split_group": "ms",
+        },
+    ]
+    merged = {row["segment_id"]: row for row in remerge_speaker_turns(rows)}
+    assert merged["ordinary"]["placed_start"] == 3.1
+    assert merged["ordinary"]["placed_end"] == 4.3
+    assert merged["ordinary"]["placed_end"] <= merged["ordinary"]["original_end"] + 1e-6
+    assert merged["dash"]["placed_start"] == 3.0
+    assert merged["dash"]["placed_end"] == 4.4
+
+
+def test_remerge_trims_the_end_of_a_line_that_starts_before_a_pushed_split_turn():
+    rows = [
+        {
+            "segment_id": "short",
+            "placed_start": 3.1,
+            "placed_end": 3.5,
+            "original_start": 3.1,
+            "original_end": 3.5,
+        },
+        {
+            "segment_id": "dash",
+            "placed_start": 3.2,
+            "placed_end": 4.4,
+            "original_start": 3.0,
+            "original_end": 4.4,
+            "split_group": "ms",
+        },
+        {
+            "segment_id": "overlap",
+            "placed_start": 3.4,
+            "placed_end": 3.9,
+            "original_start": 3.4,
+            "original_end": 3.9,
+        },
+    ]
+    merged = {row["segment_id"]: row for row in remerge_speaker_turns(rows)}
+    assert merged["dash"]["placed_start"] >= 3.5 - 1e-6
+    assert merged["overlap"]["placed_start"] == 3.4
+    assert merged["overlap"]["placed_end"] <= merged["dash"]["placed_start"] + 1e-6
+    assert merged["overlap"]["placed_end"] <= 3.9 + 1e-6
+    assert merged["overlap"]["placed_end"] - merged["overlap"]["placed_start"] > 0.04
+
+
 def test_remerge_leaves_ordinary_overlapping_lines_untrimmed():
     rows = [
         {

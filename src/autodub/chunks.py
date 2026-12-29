@@ -474,6 +474,13 @@ def make_prepare_seeder(
                     float(start),
                     float(end),
                 )
+                if adopted and b <= k + 1e-3:
+                    logger.warning(
+                        "Adopted line %s ends at %.3f, before this slice starts at %.3f; the gap audio is in neither chunk",
+                        item.get("id"),
+                        b,
+                        k,
+                    )
                 continue
             if adopted:
                 logger.info(

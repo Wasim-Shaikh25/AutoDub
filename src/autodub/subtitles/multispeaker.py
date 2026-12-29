@@ -185,13 +185,23 @@ def _split_min_keep(original_start: float, original_end: float) -> float:
     return max(0.3, 0.5 * max(0.0, original_end - original_start))
 
 
+MIN_ORDINARY_KEEP_S = 0.15
+
+
 def _trim_ordinary_after(row: dict, boundary: float) -> None:
-    """Move an ordinary line to the tail that still sits after ``boundary``."""
+    """Keep the tail of an ordinary line only when that tail stays inside its window."""
     start, end, _original_start, original_end = _row_window(row)
     new_start = max(start, boundary)
-    new_end = end if end > new_start else original_end
-    if new_end <= new_start:
-        new_end = new_start + 0.04
+    new_end = min(end, original_end)
+    if new_end - new_start < MIN_ORDINARY_KEEP_S or new_start >= original_end - 1e-6:
+        logger.warning(
+            "Remerge left ordinary line %s at %.3f-%.3f; trimming it past %.3f would drop the line",
+            row.get("segment_id"),
+            start,
+            end,
+            boundary,
+        )
+        return
     if new_start > start + 1e-6 or new_end < end - 1e-6:
         logger.info(
             "Remerge trimmed ordinary line %s from %.3f-%.3f to %.3f-%.3f",
@@ -295,15 +305,46 @@ def remerge_speaker_turns(
                             )
                             _write_window(prev, candidate, prev_original_end)
                             continue
-                    if start < prev_end:
-                        start = prev_end + min_gap_s
-                        item["remerge_trimmed"] = True
-                        logger.info(
-                            "Remerge trimmed ordinary line %s to start at %.3f after split turn %s",
-                            item.get("segment_id"),
-                            start,
-                            prev.get("segment_id"),
-                        )
+                    if start < prev_start:
+                        # The line began before the split turn. Shorten its end instead of
+                        # moving the whole line past the turn.
+                        trimmed_end = min(end, prev_start - min_gap_s)
+                        if trimmed_end > start + 0.04 and trimmed_end <= original_end + 1e-6:
+                            logger.info(
+                                "Remerge trimmed ordinary line %s to end at %.3f before split turn %s",
+                                item.get("segment_id"),
+                                trimmed_end,
+                                prev.get("segment_id"),
+                            )
+                            end = trimmed_end
+                            item["remerge_trimmed"] = True
+                        else:
+                            logger.warning(
+                                "Remerge left ordinary line %s at %.3f-%.3f overlapping split turn %s",
+                                item.get("segment_id"),
+                                start,
+                                end,
+                                prev.get("segment_id"),
+                            )
+                    elif start < prev_end:
+                        tail = min(end, original_end) - (prev_end + min_gap_s)
+                        if tail >= MIN_ORDINARY_KEEP_S and prev_end < original_end:
+                            start = prev_end + min_gap_s
+                            item["remerge_trimmed"] = True
+                            logger.info(
+                                "Remerge trimmed ordinary line %s to start at %.3f after split turn %s",
+                                item.get("segment_id"),
+                                start,
+                                prev.get("segment_id"),
+                            )
+                        else:
+                            logger.warning(
+                                "Remerge left ordinary line %s at %.3f-%.3f; moving it past split turn %s would drop the line",
+                                item.get("segment_id"),
+                                start,
+                                end,
+                                prev.get("segment_id"),
+                            )
         if item.get("split_group"):
             end = original_end if original_end > start else start + 0.04
             if end > original_end:

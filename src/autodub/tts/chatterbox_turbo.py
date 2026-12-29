@@ -66,6 +66,7 @@ _TAG_RE = re.compile(
 _TURBO_BLOCKED_KWARGS = {"language_id", "cfg_weight", "exaggeration", "min_p"}
 TURBO_MIN_PROMPT_S = 5.2
 TURBO_TARGET_PROMPT_S = 6.0
+TURBO_FALLBACK_AFTER = 3
 
 
 class ChatterboxTurboTTSBackend(TTSBackend):
@@ -88,6 +89,7 @@ class ChatterboxTurboTTSBackend(TTSBackend):
         self._fallback: ChatterboxTTSBackend | None = None
         self._line_fallback: ChatterboxTTSBackend | None = None
         self._using_fallback = False
+        self._turbo_failures = 0
 
     def _release_line_fallback(self) -> None:
         fallback = self._line_fallback
@@ -181,7 +183,7 @@ class ChatterboxTurboTTSBackend(TTSBackend):
                 temperature=temperature,
             )
         try:
-            return self._synthesize_turbo(
+            spoken = self._synthesize_turbo(
                 text,
                 output_wav,
                 language=language,
@@ -191,25 +193,34 @@ class ChatterboxTurboTTSBackend(TTSBackend):
                 emotion_ref=emotion_ref,
                 temperature=temperature,
             )
+            self._turbo_failures = 0
+            return spoken
         except Exception as exc:
+            self._turbo_failures += 1
             logger.warning(
                 "Chatterbox-Turbo failed for this line (%s); falling back to standard ChatterboxTTS",
                 exc,
             )
-            try:
-                return self._ensure_line_fallback().synthesize(
-                    text,
-                    output_wav,
-                    language=language,
-                    speaker_ref=speaker_ref,
-                    exaggeration=exaggeration,
-                    cfg_weight=cfg_weight,
-                    emotion=emotion,
-                    emotion_intensity=emotion_intensity,
-                    emotion_ref=emotion_ref,
-                    target_duration=target_duration,
-                    temperature=temperature,
+            fallback_kwargs = dict(
+                language=language,
+                speaker_ref=speaker_ref,
+                exaggeration=exaggeration,
+                cfg_weight=cfg_weight,
+                emotion=emotion,
+                emotion_intensity=emotion_intensity,
+                emotion_ref=emotion_ref,
+                target_duration=target_duration,
+                temperature=temperature,
+            )
+            if self._turbo_failures >= TURBO_FALLBACK_AFTER:
+                logger.warning(
+                    "Chatterbox-Turbo failed %s lines in a row; using standard Chatterbox for the rest of this worker",
+                    self._turbo_failures,
                 )
+                self._activate_fallback()
+                return self._fallback.synthesize(text, output_wav, **fallback_kwargs)
+            try:
+                return self._ensure_line_fallback().synthesize(text, output_wav, **fallback_kwargs)
             finally:
                 # The fallback covers this line only. The next line tries Turbo again.
                 self._release_line_fallback()
