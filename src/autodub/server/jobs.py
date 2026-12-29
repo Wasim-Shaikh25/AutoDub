@@ -69,6 +69,8 @@ JOB_SETTING_KEYS = (
     "retry_attempts",
     "ffmpeg_timeout_s",
     "loudness_mode",
+    "show_id",
+    "show_dir",
 )
 
 

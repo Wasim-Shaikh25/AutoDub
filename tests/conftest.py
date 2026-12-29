@@ -23,6 +23,8 @@ def tmp_data(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("AUTODUB_MEDIA_ROOT", str(media))
     monkeypatch.setenv("AUTODUB_BACKEND", "stub")
     monkeypatch.setenv("AUTODUB_DEVICE", "cpu")
+    monkeypatch.setenv("AUTODUB_SHOW_DIR", str(tmp_path / "shows"))
+    monkeypatch.setenv("AUTODUB_SHOW_ID", "test-show")
     return tmp_path
 
 

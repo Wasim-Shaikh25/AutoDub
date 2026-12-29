@@ -58,8 +58,13 @@ def build_anchors(
     return anchors
 
 
-def assign_character_anchors(characters: list[CharacterVoice], anchors: dict[str, dict]) -> list[CharacterVoice]:
-    used_in_show: set[str] = set()
+def assign_character_anchors(
+    characters: list[CharacterVoice],
+    anchors: dict[str, dict],
+    *,
+    reserved_voices: set[str] | None = None,
+) -> list[CharacterVoice]:
+    used_in_show: set[str] = set(reserved_voices or ())
     for ch in characters:
         if ch.locked and ch.anchor_path and Path(ch.anchor_path).exists():
             used_in_show.add(ch.anchor_voice or ch.character_id)

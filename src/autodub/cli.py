@@ -49,6 +49,8 @@ def dub(
     device: str = typer.Option("auto", "--device", help="auto | cuda | cpu"),
     backend: str = typer.Option("auto", "--backend", help="auto | stub"),
     voice_bank: Optional[Path] = typer.Option(None, "--voice-bank"),
+    show_id: str = typer.Option("default", "--show-id", help="Persistent per-show dataset id under --show-dir"),
+    show_dir: Path = typer.Option(Path("./shows"), "--show-dir", help="Root folder for per-show reference datasets"),
     llm_base_url: Optional[str] = typer.Option(None, "--llm-base-url"),
     llm_model: Optional[str] = typer.Option(None, "--llm-model", help="Local HF model or remote model id (default Qwen/Qwen2.5-7B-Instruct)"),
     llm_api_key: Optional[str] = typer.Option(None, "--llm-api-key"),
@@ -145,6 +147,8 @@ def dub(
         tts_workers=tts_workers,
         retry_attempts=retry_attempts,
         ffmpeg_timeout_s=ffmpeg_timeout_s,
+        show_id=show_id,
+        show_dir=show_dir,
     )
     output.mkdir(parents=True, exist_ok=True)
     if chunks or chunk:
@@ -368,10 +372,18 @@ def compare_cmd(
     source_lang: str = typer.Option("ko", "--source-lang"),
     target_lang: str = typer.Option("en", "--target-lang"),
     output: Path = typer.Option(Path("./compare"), "--output", "-o"),
+    show_id: str = typer.Option("", "--show-id", help="Optional show dataset to cross-check against"),
+    show_dir: Path = typer.Option(Path("./shows"), "--show-dir"),
 ) -> None:
     """Write the per-line original-vs-dub metadata comparison and scorecard."""
     from autodub.layering.compare import compare_episode
 
+    show = None
+    if show_id:
+        from autodub.layering.show_dataset import ShowDataset
+
+        show = ShowDataset(show_dir, show_id)
+        show.ensure()
     scorecard = compare_episode(
         orig_wav=orig_wav,
         no_vocals_wav=no_vocals,
@@ -381,9 +393,26 @@ def compare_cmd(
         source_lang=source_lang,
         target_lang=target_lang,
         out_dir=output,
+        show_dataset=show,
     )
     console.print(Path(scorecard["txt"]).read_text(encoding="utf-8"))
     console.print(f"Scorecard: {scorecard.get('json')}")
+
+
+@app.command("show-note")
+def show_note_cmd(
+    text: str = typer.Argument(..., help="Human note to append to the show dataset"),
+    show_id: str = typer.Option("default", "--show-id"),
+    show_dir: Path = typer.Option(Path("./shows"), "--show-dir"),
+    episode_id: str = typer.Option("", "--episode-id"),
+) -> None:
+    """Append a human note to the persistent show dataset."""
+    from autodub.layering.show_dataset import ShowDataset
+
+    show = ShowDataset(show_dir, show_id)
+    show.ensure()
+    show.add_human_note(text, episode_id=episode_id)
+    console.print(f"Saved note to {show.root / 'notes.jsonl'}")
 
 
 @app.command()

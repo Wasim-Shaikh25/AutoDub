@@ -344,7 +344,7 @@ async function loadVoiceBank() {
     const row = document.createElement("div");
     row.className = "voice-row";
     const label = document.createElement("span");
-    label.textContent = `${ch.character_id} · ${ch.gender || "?"} / ${ch.age || "?"} · ${ch.anchor_voice || "unlocked"}`;
+    label.textContent = `${ch.display_name || ch.character_id} · ${ch.gender || "?"} / ${ch.age || "?"} · ${ch.anchor_voice || "unlocked"}`;
     const input = document.createElement("input");
     input.placeholder = "replacement voice id";
     input.value = ch.anchor_voice || "";

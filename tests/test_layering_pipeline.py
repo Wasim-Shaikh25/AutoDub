@@ -183,7 +183,7 @@ def test_mix_is_background_plus_foreground_without_source_leak():
 
 
 def test_stub_layering_pipeline_end_to_end(tmp_data: Path, synth_video: Path):
-    settings = get_settings(backend="stub", tts="stub", translator="stub", device="cpu")
+    settings = get_settings(backend="stub", tts="stub", translator="stub", device="cpu", show_id="layer-test", show_dir=tmp_data / "shows")
     out = tmp_data / "layer_out"
     outputs = DubPipeline(settings).run(synth_video, out, resume=False)
     report = json.loads(Path(outputs["sync_report"]).read_text(encoding="utf-8"))
@@ -198,6 +198,8 @@ def test_stub_layering_pipeline_end_to_end(tmp_data: Path, synth_video: Path):
         assert "rewrite_notes" in seg
     assert Path(outputs["video"]).exists()
     assert Path(outputs["voice_bank"]).exists()
+    assert Path(outputs["show_dataset"]).exists()
+    assert (Path(outputs["show_dataset"]) / "characters.json").exists()
     assert Path(outputs["metadata_comparison"]).exists()
     mix, sr = sf.read(outputs["mixed_wav"])
     fg, _ = sf.read(outputs["dubbed_fg_vocals"])

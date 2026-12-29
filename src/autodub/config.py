@@ -71,6 +71,8 @@ class Settings(BaseSettings):
     max_rewrite_attempts: int = 3
     dialogue_pitch_semitones: float = 0.0
     pipeline_mode: str = "layering"
+    show_id: str = "default"
+    show_dir: Path = Path("./shows")
     dialogue_variants: bool = True
     max_variant_synths: int = 2
     max_borrow_ms: int = 1200

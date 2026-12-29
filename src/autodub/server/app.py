@@ -216,6 +216,8 @@ async def create_job(
     ffmpeg_timeout_s: float = Form(default=28800.0),
     turbo_paralinguistics: bool = Form(default=False),
     voice_bank: str = Form(default=""),
+    show_id: str = Form(default="default"),
+    show_dir: str = Form(default="./shows"),
 ) -> dict[str, Any]:
     _check_token(authorization, autodub_token)
     settings = get_settings()
@@ -325,6 +327,8 @@ async def create_job(
         "loudness_mode": loudness_mode or "match",
         "words_per_second": words_per_second,
         "voice_bank": (voice_bank or "").strip() or None,
+        "show_id": (show_id or "default").strip() or "default",
+        "show_dir": (show_dir or "./shows").strip() or "./shows",
     }
     try:
         settings_from_job_config(settings, config)
@@ -442,6 +446,21 @@ def get_voice_bank(
     bank_path = Path(path)
     if not bank_path.exists():
         raise HTTPException(status_code=404, detail="Voice bank not found")
+    if bank_path.name == "characters.json":
+        data = __import__("json").loads(bank_path.read_text(encoding="utf-8"))
+        chars = []
+        for row in data.get("characters") or []:
+            chars.append(
+                {
+                    "character_id": row.get("id") or row.get("character_id"),
+                    "gender": row.get("gender"),
+                    "age": row.get("age"),
+                    "anchor_voice": row.get("anchor_voice"),
+                    "locked": row.get("locked"),
+                    "display_name": row.get("display_name") or "",
+                }
+            )
+        return {"show": data.get("show_id") or bank_path.parent.name, "characters": chars}
     return load_voice_bank(bank_path)
 
 
@@ -455,6 +474,23 @@ def swap_voice(
     from autodub.layering.voice import swap_character_voice
 
     bank_path = Path(payload.path)
+    if bank_path.name == "characters.json":
+        import json
+
+        data = json.loads(bank_path.read_text(encoding="utf-8")) if bank_path.exists() else {"characters": []}
+        found = False
+        for row in data.get("characters") or []:
+            if (row.get("id") or row.get("character_id")) == payload.character_id:
+                row["anchor_voice"] = payload.anchor_voice
+                row["locked"] = bool(payload.locked)
+                found = True
+                break
+        if not found:
+            data.setdefault("characters", []).append(
+                {"id": payload.character_id, "anchor_voice": payload.anchor_voice, "locked": bool(payload.locked)}
+            )
+        bank_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        return data
     return swap_character_voice(
         bank_path,
         payload.character_id,

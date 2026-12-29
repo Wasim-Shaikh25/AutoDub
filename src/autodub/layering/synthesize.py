@@ -31,6 +31,7 @@ from autodub.layering.invariants import (
 )
 from autodub.layering.lines import SpokenLine
 from autodub.layering.meaning import extract_proper_nouns, strict_meaning_gate
+from autodub.layering.show_dataset import ShowDataset, apply_glossary, apply_tts_respelling
 from autodub.layering.mix import match_line_level, place_clip
 from autodub.layering.rewrite import heuristic_rewrite, review_passes
 from autodub.layering.voice import CharacterVoice
@@ -66,6 +67,10 @@ def synthesize_lines(
     canvas = np.zeros((max(len(no_vocals), int(round(duration * sr))), 2), dtype=np.float32)
     needs_translator = any(not (line.target_text or "").strip() for line in lines)
     translator = build_translator(settings) if needs_translator else _PassthroughTranslator()
+    show = ShowDataset(settings.show_dir, settings.show_id)
+    show.ensure(source_lang=settings.source_lang, target_lang=settings.target_lang)
+    glossary_terms = show.load_glossary()
+    prior_style = [row.get("final") or row.get("translated") or "" for row in show.read_jsonl("translations.jsonl")[-12:]]
     tts = build_tts(settings)
     char_by_id = {c.character_id: c for c in characters}
     clip_dir = work_dir / "layering" / "clips"
@@ -87,6 +92,8 @@ def synthesize_lines(
                 sr=sr,
                 next_start=next_start,
                 clip_dir=clip_dir,
+                glossary_terms=glossary_terms,
+                prior_style=prior_style,
             )
             reports[idx] = report
             hard_end = min(duration, (lines[idx + 1].start - 0.05) if idx + 1 < len(lines) else duration)
@@ -124,6 +131,8 @@ def _synth_one_line(
     sr: int,
     next_start: float,
     clip_dir: Path,
+    glossary_terms: list[dict] | None = None,
+    prior_style: list[str] | None = None,
 ) -> tuple[dict, np.ndarray]:
     src_seg = slice_time(vocals, sr, line.start, line.end)
     src_feat = analyze_voice_features(src_seg, sr)
@@ -136,6 +145,7 @@ def _synth_one_line(
     orig_emotion = emotion_from_features(orig_rms, float(src_feat.get("f0_p75") or 0) - float(src_feat.get("f0_p25") or 0))
 
     source_gate = gate_source_understanding(line.subtitle_text or line.source_text, line.source_text, source_lang=settings.source_lang)
+    glossary_terms = glossary_terms or []
     target = (line.target_text or "").strip()
     if not target:
         target = translator.translate(
@@ -163,6 +173,10 @@ def _synth_one_line(
         if retry.strip():
             target = retry
             trans_gate = gate_translation(line.source_text, target, source_lang=settings.source_lang, target_lang=settings.target_lang)
+    target = apply_glossary(target, glossary_terms)
+    if prior_style:
+        # Keep names already fixed for this show even when the translator varies spelling.
+        target = apply_glossary(target, glossary_terms)
 
     notes = []
     best = None
@@ -174,7 +188,7 @@ def _synth_one_line(
     for attempt in range(max_rw + 1):
         wav_path = clip_dir / f"{line.id}_a{attempt}.wav"
         def _synth() -> Path:
-            tts_in = _respell_names_for_tts(current)
+            tts_in = apply_tts_respelling(_respell_names_for_tts(current), glossary_terms)
             seed = (101, 202, 303, 404)[min(attempt, 3)]
             try:
                 import torch
@@ -256,6 +270,7 @@ def _synth_one_line(
         shorter = raw_dur > (orig_en - line.start)
         needed_ms = int(round(((orig_en - line.start) - raw_dur) * 1000.0))
         rewritten = _rewrite_line(translator, settings, line.source_text, current, shorter=shorter, duration_s=max(0.3, orig_en - line.start), tts_duration_s=raw_dur)
+        rewritten = apply_glossary(rewritten, glossary_terms)
         meaning = strict_meaning_gate(target, rewritten, source_asr=line.source_text)
         note = meaning.to_note(
             current,

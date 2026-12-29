@@ -37,6 +37,7 @@ def compare_episode(
     target_lang: str,
     out_dir: Path,
     back_asr: dict[str, str] | None = None,
+    show_dataset=None,
 ) -> dict:
     orig, sr = load_wav(orig_wav)
     nv, _ = load_wav(no_vocals_wav)
@@ -113,6 +114,24 @@ def compare_episode(
             fails.append("missing_pause")
         if float(seg.get("truncated_s") or 0.0) > 0.05:
             fails.append("hard_cut")
+        if show_dataset is not None:
+            from autodub.layering.show_dataset import crosscheck_against_archive, glossary_consistency_flags
+
+            fails.extend(
+                glossary_consistency_flags(src_text, tgt_text, heard, show_dataset.load_glossary())
+            )
+            fails.extend(
+                crosscheck_against_archive(
+                    character_id=str(seg.get("character_id") or seg.get("speaker") or ""),
+                    anchor_voice=str(seg.get("anchor_voice") or ""),
+                    dub_f0=en_f0,
+                    registry=show_dataset.load_characters(),
+                    prior_lines=show_dataset.read_jsonl("lines.jsonl"),
+                )
+            )
+            # Keep fail labels unique while preserving order.
+            seen = set()
+            fails = [f for f in fails if not (f in seen or seen.add(f))]
         for item in fails:
             taxonomy[item] = taxonomy.get(item, 0) + 1
         rows.append(

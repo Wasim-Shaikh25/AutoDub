@@ -19,6 +19,13 @@ from autodub.layering.invariants import PITCH_SHIFT_SEMITONES, STRETCH_FACTOR
 from autodub.layering.lines import extract_lines
 from autodub.layering.mix import write_mix_stems
 from autodub.layering.synthesize import synthesize_lines
+from autodub.layering.show_dataset import (
+    ShowDataset,
+    apply_registry_ids_to_lines,
+    match_characters_to_registry,
+    register_new_characters,
+    upsert_glossary_terms,
+)
 from autodub.layering.voice import cluster_characters, load_voice_bank, merge_bank_into_characters, save_voice_bank
 from autodub.models import DialogueSegment
 from autodub.retry import retry_call, retry_settings
@@ -212,10 +219,31 @@ class LayeringPipeline:
         else:
             self.progress(3, 2 / 6, "Stage 3/6 lock character voices")
             lines, characters = cluster_characters(lines, vocals_path)
+            show = ShowDataset(self.settings.show_dir, self.settings.show_id)
+            show.ensure(source_lang=self.settings.source_lang, target_lang=self.settings.target_lang)
+            old_ids = [c.character_id for c in characters]
+            characters = match_characters_to_registry(
+                characters, show.load_characters(), show, episode_id=video.stem
+            )
+            apply_registry_ids_to_lines(lines, dict(zip(old_ids, [c.character_id for c in characters])))
             merge_bank_into_characters(characters, load_voice_bank(bank_path))
+            # Keep voices already assigned to other registry characters.
+            for row in show.load_characters():
+                for ch in characters:
+                    if ch.character_id == row.get("id") and (row.get("locked") or row.get("anchor_voice")):
+                        ch.anchor_voice = row.get("anchor_voice") or ch.anchor_voice
+                        ch.anchor_path = row.get("anchor_path") or ch.anchor_path
+                        ch.locked = bool(row.get("locked") or ch.locked)
             anchors = build_anchors(work_dir / "layering" / "anchors", self.settings, characters)
-            assign_character_anchors(characters, anchors)
-            save_voice_bank(bank_path, characters, show=video.stem)
+            reserved = {str(row.get("anchor_voice") or "") for row in show.load_characters() if row.get("anchor_voice")}
+            assign_character_anchors(characters, anchors, reserved_voices=reserved)
+            pre_register_ids = [c.character_id for c in characters]
+            registry = register_new_characters(characters, show.load_characters(), show, episode_id=video.stem)
+            apply_registry_ids_to_lines(lines, dict(zip(pre_register_ids, [c.character_id for c in characters])))
+            show.save_characters(registry)
+            save_voice_bank(bank_path, characters, show=show.show_id)
+            # Compatibility copy of the registry for the existing voice-bank UI.
+            save_voice_bank(show.root / "voice_bank.json", characters, show=show.show_id)
             (work_dir / "layering").mkdir(parents=True, exist_ok=True)
             (work_dir / "layering" / "characters.json").write_text(
                 json.dumps([c.to_dict() for c in characters], indent=2), encoding="utf-8"
@@ -404,6 +432,9 @@ class LayeringPipeline:
 
         compare_dir = output_dir / "compare"
         try:
+            show = ShowDataset(self.settings.show_dir, self.settings.show_id)
+            show.ensure(source_lang=self.settings.source_lang, target_lang=self.settings.target_lang)
+            self._archive_episode(show, video.stem, reports)
             scorecard = compare_episode(
                 orig_wav=work_dir / "stage1" / "audio.wav",
                 no_vocals_wav=work_dir / "stage1" / "bgm.wav",
@@ -413,6 +444,7 @@ class LayeringPipeline:
                 source_lang=self.settings.source_lang,
                 target_lang=self.settings.target_lang,
                 out_dir=compare_dir,
+                show_dataset=show,
             )
         except Exception as exc:  # noqa: BLE001
             logger.warning("Metadata comparison failed: %s", exc)
@@ -427,6 +459,7 @@ class LayeringPipeline:
             "mixed_wav": str(mixed_out),
             "dubbed_fg_vocals": str(fg_out),
             "voice_bank": str(bank_path),
+            "show_dataset": str(ShowDataset(self.settings.show_dir, self.settings.show_id).root),
             "metadata_comparison": str(compare_dir / "metadata_comparison.txt"),
             "scorecard": str(compare_dir / "scorecard.json"),
             "elapsed_s": str(round(elapsed, 2)),
@@ -448,6 +481,64 @@ class LayeringPipeline:
             outputs["video"] = str(dubbed_video)
         ckpt.mark_complete(6, {"outputs": outputs})
         return outputs
+
+    def _archive_episode(self, show: ShowDataset, episode_id: str, reports: list[dict]) -> None:
+        glossary_terms = []
+        translations = []
+        rewrites = []
+        archive = []
+        for row in reports:
+            lid = str(row.get("dialogue_id") or "")
+            source = str(row.get("original_text") or "")
+            target = str(row.get("rewritten_text") or row.get("translated") or "")
+            translations.append(
+                {
+                    "episode_id": episode_id,
+                    "line_id": lid,
+                    "source_text": source,
+                    "transcript": str(row.get("subtitle_text") or source),
+                    "translated": str(row.get("translated") or ""),
+                    "final": target,
+                    "character_id": row.get("character_id") or row.get("speaker"),
+                }
+            )
+            for note in row.get("rewrite_notes") or []:
+                rewrites.append({"episode_id": episode_id, "line_id": lid, **note})
+            archive.append(
+                {
+                    "episode_id": episode_id,
+                    "line_id": lid,
+                    "start": row.get("cue_start"),
+                    "end": row.get("cue_end"),
+                    "placed_start": row.get("placed_start"),
+                    "placed_end": row.get("placed_end"),
+                    "source_text": source,
+                    "target_text": target,
+                    "syllables": None,
+                    "orig_f0_hz": row.get("orig_f0_hz"),
+                    "orig_gender": row.get("orig_gender"),
+                    "orig_age": row.get("orig_age"),
+                    "orig_rms_db": row.get("original_db"),
+                    "emotion": row.get("emotion"),
+                    "meaning_verdict": row.get("meaning_verdict"),
+                    "meaning_gate_pass": row.get("meaning_gate_pass"),
+                    "back_asr": row.get("asr_text"),
+                    "character_id": row.get("character_id") or row.get("speaker"),
+                    "anchor_voice": row.get("anchor_voice"),
+                }
+            )
+            from autodub.layering.meaning import extract_proper_nouns
+
+            for noun in extract_proper_nouns(target):
+                glossary_terms.append({"source": noun, "target": noun, "tts_respelling": noun.replace("-", " "), "kind": "name"})
+        if translations:
+            show.append_jsonl("translations.jsonl", translations)
+        if rewrites:
+            show.append_jsonl("rewrites.jsonl", rewrites)
+        if archive:
+            show.append_jsonl("lines.jsonl", archive)
+        if glossary_terms:
+            upsert_glossary_terms(show, glossary_terms)
 
     def _write_translated_stub(self, work_dir: Path, lines, reports: list[dict] | None = None) -> None:
         stage4 = Path(work_dir) / "stage4"

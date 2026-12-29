@@ -282,6 +282,12 @@
         <label>Words per second
           <input name="words_per_second" type="number" value="2.5" min="1" max="5" step="0.1" />
         </label>
+        <label>Show id
+          <input name="show_id" type="text" value="default" placeholder="show id" />
+        </label>
+        <label>Show dataset folder
+          <input name="show_dir" type="text" value="./shows" />
+        </label>
         <label>Show / season voice bank folder (optional)
           <input name="voice_bank" type="text" placeholder="Leave blank to use the job output folder" />
         </label>
@@ -299,9 +305,9 @@
 
     <section class="panel wide" id="voice-panel">
       <h2>Character voices</h2>
-      <p class="muted">Each character keeps one locked synthetic voice across a season. Swap a voice, then lock it.</p>
-      <label>Voice bank JSON path
-        <input id="voice-bank-path" type="text" placeholder="outputs/voice_bank/voice_bank.json" />
+      <p class="muted">Each character keeps one locked synthetic voice across every episode of a show. Swap a voice, then lock it.</p>
+      <label>Show registry or voice bank JSON path
+        <input id="voice-bank-path" type="text" placeholder="shows/default/characters.json" />
       </label>
       <button type="button" id="voice-bank-load">Load voices</button>
       <div id="voice-bank-list" class="muted">No voice bank loaded.</div>

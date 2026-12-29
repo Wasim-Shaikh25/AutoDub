@@ -10,7 +10,7 @@ This is a local / RunPod GPU tool. Production quality needs FFmpeg and one NVIDI
 
 1. **Separate** — Demucs keeps the background intact and isolates vocals.
 2. **Extract lines** — Subtitles own their windows. Cues with no speech underneath are skipped. Unsubtitled speech is transcribed and dubbed. Quiet real speech is kept.
-3. **Voice lock** — Characters are clustered from voiceprints. Each character gets one synthetic anchor, stored in `voice_bank.json` for the season.
+3. **Voice lock** — Characters are matched against the show registry in `shows/<show_id>/`. Each character keeps one synthetic anchor across every episode.
 4. **Translate** — Target-language subtitles are reused when they already match. Otherwise lines are translated. LLM verification is on by default.
 5. **Synthesize** — Chatterbox clones the locked anchor. Back-ASR, gender, timing, and acoustic gates retry or rewrite. The end-timing loop aims for ±150 ms.
 6. **Mix and compare** — `no_vocals + dubbed_fg`. A residual check looks for source-language leak. The metadata comparator writes a per-line scorecard.
@@ -38,7 +38,7 @@ autodub dub episode.mp4 \
   --source-lang ko --target-lang en \
   --tts chatterbox-turbo --translator nllb \
   --subtitle episode.en.srt \
-  --output ./outputs/ep01
+  --show-id my-show --output ./outputs/ep01
 
 autodub dub episode.mp4 --source-lang ja --target-lang fr --output ./outputs/ep01_fr
 autodub dub episode.mp4 --audio-only --output ./outputs/ep01_audio
@@ -71,7 +71,7 @@ Defaults that matter:
 
 `autodub serve` listens on 127.0.0.1. A network interface needs `AUTODUB_API_TOKEN`.
 
-The UI exposes source/target language, audio-only, one-shot LLM, LLM verify, and a **Character voices** panel to load `voice_bank.json`, swap a voice, and lock it.
+The UI exposes source/target language, show id, audio-only, one-shot LLM, LLM verify, and a **Character voices** panel to load `shows/<show_id>/characters.json`, swap a voice, and lock it.
 
 ## Docker / RunPod
 
@@ -92,4 +92,4 @@ Layering tests cover gates, rewrite notes, silent-cue skip, voice lock, language
 
 ## Outputs
 
-Per episode: dubbed video or audio, original and dubbed SRT, `sync_report.json`, `dubbed_fg_vocals.wav`, `voice_bank.json`, and `compare/metadata_comparison.txt` plus `scorecard.json`.
+Per episode: dubbed video or audio, original and dubbed SRT, `sync_report.json`, `dubbed_fg_vocals.wav`, `voice_bank.json`, and `compare/metadata_comparison.txt` plus `scorecard.json`. The show dataset under `shows/<show_id>/` keeps the character registry, glossary, translations, rewrite notes, and per-line archive.

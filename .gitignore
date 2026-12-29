@@ -18,6 +18,7 @@ htmlcov/
 /models/
 /outputs/
 /work/
+/shows/
 *.log
 
 # Media artifacts (keep test fixtures generated at runtime)
