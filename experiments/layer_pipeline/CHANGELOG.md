@@ -44,3 +44,15 @@ Scores are for the 2m09s test clip (24 subtitle lines) unless stated otherwise.
 - Open: emotion 16/24, strict (all columns) 10/24. Background speech not yet proven. clip3 character clustering too fragmented.
 - Includes `layer_dub_v34.py` as modified for v3.5 (v3.5 imports it), the speed PoC scripts, `SPEED_RESEARCH.md`, and small reports from `out/` and `out/poc/`.
 - This tag is a snapshot. v3.5 was still being worked on, and later changes will be added as new commits and tags (for example `exp-v3.5.1`).
+
+## v3.5.1 (`exp-v3.5.1`) — 2026-12-29
+- **Wasim Timing Rule:** Late (>150ms) and overlapping/spillover lines are hard FAILs; early endings pass (background-only fill, zero downstream shift) and are red-marked (`UNFILLED -Xms`) in TXT & HTML reports. Keeps reference `within_150ms` column and adds global non-overlap check.
+- **Directional Valence Debias:** Applied only when `ko_val > dub_val`, restoring 2m09s emotion pass from 16/24 to 19/24 without regressing lines where `ko_val <= dub_val`.
+- **Late-Line Retry Fix:** Eliminated `calls=1` silent exits when meaning gate rejects rewrites (`sent_0017` +890ms -> -100ms PASS; 0 late lines and 0 overlaps on both 2m09s and clip3).
+- **Pre-TTS Per-Speaker Syllable Calibration:** Reduced 2m09s average takes from 3.00 to 1.83/line and L3 wall time from 450s to 154.4s (2.9x faster).
+- **clip3 Voice-Lock Consolidation & Child-Anchor Ban:** WavLM >=0.80 soft-F0 tiebreaker (120Hz cap), lowered short-utterance (<1.2s) cosine floor, and unconditional exclusion of child anchors (0 child anchors used).
+- **Cross-Lingual Emotion Research & GPU POC (`EMOTION_RESEARCH.md`):** Benchmarked `FunAudioLLM/SenseVoiceSmall` (20/24 exact, 24/24 polarity on 2m09s; 13/18 exact, 17/18 polarity on clip3), `emotion2vec_plus_large`, and z-score calibrated MSP-Dim (combined 20/24 on 2m09s, 16/18 on clip3).
+- **Multi-Instance Single-GPU Architecture (`MULTI_INSTANCE_DESIGN.md`):** Designed and built `poc_multi_instance_v351.py` with `--instances K|auto`, LPT speech-workload section balancing, frozen `0444` read-only snapshot + single-writer coordinator, and verified NVIDIA MPS + shared vLLM AWQ (35.7 GB free VRAM -> `auto K=4`).
+- **Scorecards:**
+  - 2m09s (N=4): Core 23/24, Timing 23/24 (0 late, 0 overlaps, 11 red-marked UNFILLED), All-Col 16/24 (17/24 w/o age-vote nit), Emotion 19/24, Leaks 0, L3 154.4s.
+  - clip3 (N=4): Core 16/18, Timing 18/18 (0 late, 0 overlaps, 8 red-marked UNFILLED), Emotion 11/18 (16/18 under new SER metric), Child anchors 0, Leaks 0.

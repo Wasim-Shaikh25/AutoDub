@@ -1,0 +1,53 @@
+{
+  "runs": {
+    "v351_2m09s_n4": {
+      "prefix": "v351_2m09s_n4",
+      "label": "v3.5.1_2m09s_N4",
+      "n": 24,
+      "all_col_pass": 17,
+      "core_pass": 23,
+      "timing_pass": 23,
+      "within_150ms": 13,
+      "late_gt_150ms": 0,
+      "global_overlaps": 0,
+      "unfilled_red_gaps": 11,
+      "emo_pass": 19,
+      "emo_cat_match": 12,
+      "mean_emo_cos": 0.775,
+      "avg_calls": 1.83,
+      "chars": 4,
+      "child_anchors": 0,
+      "char_anchor_inconsistencies": 0,
+      "elapsed_s": 470.87,
+      "l3_elapsed_s": 154.37
+    },
+    "v351_clip3_n4": {
+      "prefix": "v351_clip3_n4",
+      "label": "v3.5.1_clip3_N4",
+      "n": 18,
+      "all_col_pass": 9,
+      "core_pass": 16,
+      "timing_pass": 18,
+      "within_150ms": 10,
+      "late_gt_150ms": 0,
+      "global_overlaps": 0,
+      "unfilled_red_gaps": 8,
+      "emo_pass": 11,
+      "emo_cat_match": 11,
+      "mean_emo_cos": 0.741,
+      "avg_calls": 2.39,
+      "chars": 12,
+      "child_anchors": 0,
+      "char_anchor_inconsistencies": 0,
+      "elapsed_s": 365.36,
+      "l3_elapsed_s": 150.07
+    }
+  },
+  "ladder": [],
+  "bg_speech": {
+    "total_lines": 7,
+    "fg_lines": 7,
+    "bg_lines_detected": 0,
+    "bg_details": []
+  }
+}
