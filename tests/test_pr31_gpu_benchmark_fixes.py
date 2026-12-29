@@ -221,9 +221,81 @@ def test_short_slice_logs_a_line_clipped_at_the_slice_end(tmp_path: Path, monkey
     with caplog.at_level("WARNING", logger="autodub.chunks"):
         assert seed(tmp_path / "work", _Ckpt()) is True
     kept = json.loads((tmp_path / "work" / "stage2" / "segments.json").read_text(encoding="utf-8"))
+    assert kept == []
+    assert "handing it on instead of keeping a sliver" in caplog.text
+
+
+def test_short_slice_clip_with_nonzero_keyframe_keeps_a_usable_share(tmp_path: Path, monkeypatch, caplog):
+    prep = tmp_path / "_prepare"
+    for name in ("stage1", "stage2", "stage3"):
+        (prep / name).mkdir(parents=True)
+    (prep / "stage1" / "vocals.wav").write_bytes(b"wav")
+    rows = [{"id": "clip", "start": 18.6, "end": 19.4, "text": "across", "layer": "foreground"}]
+    (prep / "stage2" / "segments.json").write_text(json.dumps(rows), encoding="utf-8")
+    (prep / "stage3" / "refs.json").write_text("{}", encoding="utf-8")
+    (prep / "voice_bank.json").write_text(json.dumps({"video_start": 0.0, "format_start": 0.0}), encoding="utf-8")
+    sliced = tmp_path / "chunk.mp4"
+    sliced.write_bytes(b"mp4")
+    monkeypatch.setattr("autodub.chunks.keyframe_at_or_before", lambda *_a, **_k: 9.2)
+    monkeypatch.setattr("autodub.chunks.probe_duration", lambda _path: 10.05)
+    monkeypatch.setattr("autodub.chunks.load_wav_slice", lambda *_a, **_k: (__import__("numpy").zeros(8), 16000))
+    monkeypatch.setattr("autodub.chunks.save_wav", lambda *_a, **_k: None)
+
+    class _Ckpt:
+        def mark_complete(self, *_args, **_kwargs) -> None:
+            return None
+
+    seed = make_prepare_seeder(prep, source_video=tmp_path / "src.mp4", sliced_video=sliced, start=10.0, end=20.0)
+    with caplog.at_level("WARNING", logger="autodub.chunks"):
+        assert seed(tmp_path / "work", _Ckpt()) is True
+    kept = json.loads((tmp_path / "work" / "stage2" / "segments.json").read_text(encoding="utf-8"))
     assert kept[0]["id"] == "clip"
-    assert kept[0]["end"] == 58.05
-    assert "runs past slice end" in caplog.text
+    assert kept[0]["start"] == pytest.approx(9.4)
+    assert kept[0]["end"] == pytest.approx(10.05)
+    assert kept[0]["end"] + 9.2 == pytest.approx(19.25)
+    assert "clipped to 19.250" in caplog.text
+
+
+def test_next_chunk_takes_a_line_the_short_slice_kept_only_as_a_sliver(tmp_path: Path, monkeypatch):
+    prep = tmp_path / "_prepare"
+    for name in ("stage1", "stage2", "stage3"):
+        (prep / name).mkdir(parents=True)
+    (prep / "stage1" / "vocals.wav").write_bytes(b"wav")
+    rows = [{"id": "clip", "start": 57.9, "end": 58.3, "text": "across", "layer": "foreground"}]
+    (prep / "stage2" / "segments.json").write_text(json.dumps(rows), encoding="utf-8")
+    (prep / "stage3" / "refs.json").write_text("{}", encoding="utf-8")
+    (prep / "voice_bank.json").write_text(json.dumps({"video_start": 0.0, "format_start": 0.0}), encoding="utf-8")
+    prev_slice = tmp_path / "chunk_000.mp4"
+    sliced = tmp_path / "chunk_001.mp4"
+    prev_slice.write_bytes(b"mp4")
+    sliced.write_bytes(b"mp4")
+    monkeypatch.setattr("autodub.chunks.keyframe_at_or_before", lambda _video, t, **_k: 0.0 if t < 1 else 58.0)
+    monkeypatch.setattr(
+        "autodub.chunks.probe_duration",
+        lambda path: 58.05 if Path(path).name == "chunk_000.mp4" else 62.0,
+    )
+    monkeypatch.setattr("autodub.chunks.load_wav_slice", lambda *_a, **_k: (__import__("numpy").zeros(8), 16000))
+    monkeypatch.setattr("autodub.chunks.save_wav", lambda *_a, **_k: None)
+
+    class _Ckpt:
+        def mark_complete(self, *_args, **_kwargs) -> None:
+            return None
+
+    seed = make_prepare_seeder(
+        prep,
+        source_video=tmp_path / "src.mp4",
+        sliced_video=sliced,
+        start=58.8,
+        end=120.0,
+        prev_start=0.0,
+        prev_sliced_video=prev_slice,
+    )
+    work = tmp_path / "chunk1"
+    assert seed(work, _Ckpt()) is True
+    kept = json.loads((work / "stage2" / "segments.json").read_text(encoding="utf-8"))
+    assert [row["id"] for row in kept] == ["clip"]
+    assert kept[0]["start"] == 0.0
+    assert kept[0]["end"] - kept[0]["start"] == pytest.approx(0.3)
 
 
 def test_next_chunk_adopts_a_line_the_short_previous_slice_could_not_hold(tmp_path: Path, monkeypatch):

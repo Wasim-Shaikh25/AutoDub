@@ -329,15 +329,15 @@ def _seed_translation(prep_dir: Path, work_dir: Path, kept_ids: set[str], k: flo
     return True
 
 
-def _slice_window_end(
+def _slice_bounds(
     source_video: Path,
     sliced_video: Path,
     start: float,
     *,
     video_start: float,
     format_start: float,
-) -> float | None:
-    """End of a copy-sliced chunk on the prepared timeline, or None if it cannot be read."""
+) -> tuple[float, float] | None:
+    """Slice start and end on the prepared timeline, or None if the slice cannot be read."""
     key = keyframe_at_or_before(source_video, start + format_start)
     if key is None and float(start) <= 0.1:
         key = float(video_start or format_start or 0.0)
@@ -352,7 +352,15 @@ def _slice_window_end(
         return None
     if duration <= 0.05:
         return None
-    return k + duration
+    return k, k + duration
+
+
+def _slice_keep_floor(start: float, end: float) -> float:
+    return max(0.3, 0.5 * max(0.0, float(end) - float(start)))
+
+
+def _slice_overlap(start: float, end: float, slice_start: float, slice_end: float) -> float:
+    return max(0.0, min(float(end), float(slice_end)) - max(float(start), float(slice_start)))
 
 
 def make_prepare_seeder(
@@ -437,9 +445,9 @@ def make_prepare_seeder(
 
         kept_ids: set[str] = set()
         rows = []
-        prev_window_end = None
+        prev_bounds = None
         if prev_sliced_video is not None and prev_start is not None and Path(prev_sliced_video).exists():
-            prev_window_end = _slice_window_end(
+            prev_bounds = _slice_bounds(
                 source_video,
                 Path(prev_sliced_video),
                 float(prev_start),
@@ -449,17 +457,33 @@ def make_prepare_seeder(
         for item in json.loads((stage2 / "segments.json").read_text(encoding="utf-8")):
             a, b = float(item.get("start", 0.0)), float(item.get("end", 0.0))
             mid = (a + b) / 2.0
+            floor = _slice_keep_floor(a, b)
+            kept_here = _slice_overlap(a, b, k, window_end)
             # One owner per line: the planned half-open cut, not the keyframe overlap.
             owned = float(start) <= mid < float(end)
-            # A short previous slice can end before the planned cut. The next chunk
-            # takes a line the previous slice could not hold, and only that line.
+            prev_kept = 0.0
+            if prev_bounds is not None:
+                prev_kept = _slice_overlap(a, b, prev_bounds[0], prev_bounds[1])
+            # A short previous slice can keep too little of a line. The next chunk
+            # takes that line only when the previous slice stayed under the floor.
             adopted = (
                 not owned
-                and prev_window_end is not None
+                and prev_bounds is not None
                 and mid < float(start)
-                and a >= float(prev_window_end) - 1e-3
+                and prev_kept + 1e-9 < floor
             )
             if not owned and not adopted:
+                continue
+            if kept_here + 1e-9 < floor:
+                logger.warning(
+                    "Chunk line %s (%.3f-%.3f) keeps only %.3fs inside slice %.3f-%.3f; handing it on instead of keeping a sliver",
+                    item.get("id"),
+                    a,
+                    b,
+                    kept_here,
+                    k,
+                    window_end,
+                )
                 continue
             moved = _shift_row(item, k, chunk_duration)
             if moved is None:
@@ -474,22 +498,15 @@ def make_prepare_seeder(
                     float(start),
                     float(end),
                 )
-                if adopted and b <= k + 1e-3:
-                    logger.warning(
-                        "Adopted line %s ends at %.3f, before this slice starts at %.3f; the gap audio is in neither chunk",
-                        item.get("id"),
-                        b,
-                        k,
-                    )
                 continue
             if adopted:
                 logger.info(
-                    "Chunk adopted line %s at %.3f-%.3f; previous slice ended at %.3f before the planned cut %.3f",
+                    "Chunk adopted line %s at %.3f-%.3f; previous slice kept %.3fs, under the %.3fs floor",
                     item.get("id"),
                     a,
                     b,
-                    float(prev_window_end),
-                    float(start),
+                    prev_kept,
+                    floor,
                 )
             if b > window_end + 1e-3:
                 logger.warning(
