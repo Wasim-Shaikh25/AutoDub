@@ -1,0 +1,50 @@
+=== SIDE-BY-SIDE SOURCE vs TARGET METADATA REPORT (v3.5.2_clip3) ===
+Total lines: 20 | All-Column PASS (Wasim Timing Rule): 11/20 | Core PASS: 18/20 | Timing PASS (No Late/Overlap): 19/20
++/-150ms (Wasim rule: early end = PASS): 19/20 | Reference strict +/-150ms: 10/20 | Late (>150ms): 0 | Global Overlaps: 0 | [RED] UNFILLED Gaps (>150ms early): 10/20 | Median End Delta: -182 ms
+Emotion PASS: 15/20 | Emotion Cat Match: 13/20 | Intensity Match: 15/20 | Mean EmoCos: 0.759 | Mean dArousal: 0.120
+1s-Sweep Source Leaks: 0 | 1s-Sweep Silence Windows: 23 | Characters: 12 | Elapsed: 257.07s (L3=162.54s)
+
+--- ISSUE TAXONOMY ---
+  AGE          ( 1): 50.7s(sent_0011)
+  BACK_ASR     ( 1): 20.8s(sent_0006)
+  EMOTION      ( 5): 24.1s(sent_0007), 30.6s(sent_0008), 52.4s(sent_0012), 70.5s(sent_0017), 72.7s(sent_0018)
+  ROBOTIC      ( 2): 20.8s(sent_0006), 34.1s(sent_0009)
+  TRUNC        ( 1): 92.4s(sent_0020)
+
+--- REMAINING FAILING CELLS PER COLUMN ---
+  MEANING       fail  0/20: -
+  BACK_ASR      fail  1/20: sent_0006
+  GENDER        fail  0/20: -
+  TRUNC         fail  1/20: sent_0020
+  OVERLAP       fail  0/20: -
+  TIMING_LATE   fail  0/20: -
+  PM150_WASIM   fail  1/20: sent_0006
+  PM150_STRICT  fail 10/20: sent_0005, sent_0006, sent_0007, sent_0010, sent_0012, sent_0015, sent_0016, sent_0017, sent_0018, sent_0019
+  EMOTION       fail  5/20: sent_0007, sent_0008, sent_0012, sent_0017, sent_0018
+  ROBOTIC       fail  2/20: sent_0006, sent_0009
+  AGE           fail  1/20: sent_0011
+  EARLY_ONSET   fail  0/20: -
+  INTERNAL_SILENCE fail  0/20: -
+
+--- PER-LINE TABLE ---
+ID         Char          EndMs GapFlag                     Ko->EnF0   G TargetEmo  SER      dAro   Cos UTMOS Calls Fails
+sent_0001  char_01_M       +60 OK                         0->  138Hz M>M happy      neu>hap  0.08  0.82 3.848     2 PASS
+sent_0002  char_03_M       -70 OK                        90->  104Hz M>M happy      neu>neu  0.02  0.82 4.356     1 PASS
+sent_0003  char_03_M       -10 OK                       112->  113Hz M>M angry      ang>ang  0.12  0.84 4.187     5 PASS
+sent_0004  char_05_M       -65 OK                       106->   75Hz M>M sad        hap>neu  0.02  0.64  4.05     3 PASS
+sent_0005  char_01_M     -1600 [RED:UNFILLED -1600ms]   208->  156Hz M>M happy      ang>ang  0.11  0.86 4.481     1 PASS
+sent_0006  char_06_M      -385 [RED:UNFILLED -385ms]    420->  143Hz M>M neutral    neu>neu  0.09  0.64 2.376     5 BACK_ASR,ROBOTIC
+sent_0007  char_02_F      -755 [RED:UNFILLED -755ms]    289->  238Hz F>F happy      ang>ang  0.22  0.85  4.32     2 EMOTION
+sent_0008  char_02_F       -20 OK                       279->  265Hz F>F sad        sad>neu  0.19  0.75 4.185     2 EMOTION
+sent_0009  char_02_F      -145 OK                       261->    0Hz F>F happy      ang>neu  0.03  0.76 2.368     3 ROBOTIC
+sent_0010  char_01_M      -865 [RED:UNFILLED -865ms]    260->  163Hz M>M surprised  ang>neu  0.20  0.82 4.447     1 PASS
+sent_0011  char_07_F      -125 OK                       339->  194Hz F>F happy      hap>neu  0.05  0.77 4.126     1 AGE
+sent_0012  char_08_F      -235 [RED:UNFILLED -235ms]    410->  196Hz F>F angry      neu>ang  0.32  0.56  3.86     3 EMOTION
+sent_0013  char_01_M       +25 OK                       198->  128Hz M>M angry      ang>ang  0.07  0.71 4.363     1 PASS
+sent_0014  char_04_F      -125 OK                       276->  207Hz F>F sad        hap>ang  0.00  0.69  4.19     2 PASS
+sent_0015  char_09_M      -565 [RED:UNFILLED -565ms]    217->  122Hz M>M angry      ang>ang  0.13  0.72 4.064     3 PASS
+sent_0016  char_02_F      -360 [RED:UNFILLED -360ms]    265->  305Hz F>F angry      ang>ang  0.13  0.88 3.893     1 PASS
+sent_0017  char_10_F      -220 [RED:UNFILLED -220ms]    408->  199Hz F>F happy      hap>ang  0.15  0.73 4.356     5 EMOTION
+sent_0018  char_11_F     -2385 [RED:UNFILLED -2385ms]   260->  206Hz F>F angry      ang>ang  0.30  0.87 4.432     3 EMOTION
+sent_0019  char_04_F     -1610 [RED:UNFILLED -1610ms]   276->  230Hz F>F neutral    neu>neu  0.10  0.76 4.441     2 PASS
+sent_0020  char_12_M      +150 OK                       165->  127Hz M>M neutral    neu>neu  0.07  0.69 4.481     5 TRUNC

@@ -1,0 +1,58 @@
+{
+  "label": "v3.5.2_clip3",
+  "n": 20,
+  "all_col_pass": 11,
+  "core_pass": 18,
+  "timing_pass_no_late_overlap": 19,
+  "within_150ms_wasim": 19,
+  "within_150ms_strict": 10,
+  "late_gt_150ms": 0,
+  "global_overlaps": 0,
+  "unfilled_red_gaps": 10,
+  "emo_pass": 15,
+  "leaks": 0,
+  "characters": 12,
+  "failing_cells": {
+    "MEANING": [],
+    "BACK_ASR": [
+      "sent_0006"
+    ],
+    "GENDER": [],
+    "TRUNC": [
+      "sent_0020"
+    ],
+    "OVERLAP": [],
+    "TIMING_LATE": [],
+    "PM150_WASIM": [
+      "sent_0006"
+    ],
+    "PM150_STRICT": [
+      "sent_0005",
+      "sent_0006",
+      "sent_0007",
+      "sent_0010",
+      "sent_0012",
+      "sent_0015",
+      "sent_0016",
+      "sent_0017",
+      "sent_0018",
+      "sent_0019"
+    ],
+    "EMOTION": [
+      "sent_0007",
+      "sent_0008",
+      "sent_0012",
+      "sent_0017",
+      "sent_0018"
+    ],
+    "ROBOTIC": [
+      "sent_0006",
+      "sent_0009"
+    ],
+    "AGE": [
+      "sent_0011"
+    ],
+    "EARLY_ONSET": [],
+    "INTERNAL_SILENCE": []
+  }
+}

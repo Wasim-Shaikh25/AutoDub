@@ -6,6 +6,18 @@ Each version has its own folder (`v3.0/` ... `v3.5/`) and its own commit and tag
 Scores are for the 2m09s test clip (24 subtitle lines) unless stated otherwise.
 "Core" is the core-quality pass. "Strict" is the all-columns pass.
 
+## v3.5.2 (tag: `exp-v3.5.2`, 2026-12-30)
+- **Root-cause fixes:** Disabled artificial silence-hole splitting (`natural_pause=False`, 0 injected silence holes on both clips; clip3 max internal silence 15.4 ms, 2m09s 24/25 <= 0.1 ms, 1 natural 85.2 ms pause on `sent_0003`); wired `w2v_gender_conf` into gender decisions (`sent_0015` now assigned female character `char_04_F`, though post-hoc pitch-only check still flags its 168.6 Hz dub F0); split mixed-speaker cues (`sent_0014` split into `sent_0014_c1` and `sent_0014_c2`); anchored placement at `ko_active_start` (0 early EN-KO onsets on both 2m09s and clip3, fixing clip3's 6/8 early starts); added pre-stack gates and `en_minus_ko_onset_ms` / `en_minus_sub_onset_ms` scorecard columns.
+- **Configurable detectors & multi-model fusion:** Added `--emotion-model`, `--speaker-model`, and `--emotion-fusion` (`v352_emotion_fusion.py`, `v352_detectors.py`) with `auto` default (SenseVoice category for native languages + WavLM-Large MSP-Dim intensity/valence + emotion2vec tiebreaker).
+- **Multi-character / overlap scenes (WavLM-base-plus-sv primary):**
+  - Party (84–116 s): 4 lines (2 foreground + 2 unsubtitled background), 2 female characters (`female_sonia`, `female_libby`), 12 preserved nonverbal bursts.
+  - Dash (128–150 s): 5 overlapping lines (4 foreground + 1 background), 3 characters (2F + 1M: `female_sonia`, `male_steffan`, `female_libby`), 5 preserved nonverbal bursts.
+- **Scorecards (Wasim timing rule: early end = PASS, 0 late lines, 0 overlaps, 0 leaks):**
+  - `2m09s` (n=25): Core 22/25, All-Column 17/25, Wasim ±150 ms 25/25, Emotion 20/25, Age 25/25, Early Onset 0/25. `sent_0016` now PASSES all columns.
+  - `clip3` (n=20): Core 18/20, All-Column 11/20, Wasim ±150 ms 19/20, Emotion 15/20, Gender 20/20, Early Onset 0/20, Internal Silence 0/20.
+- **Ablation ladder (R2–R5 completed; R0–R1 blocked by ChatterboxTurboTTS Double/Float s3tokenizer bug):** R2–R4 had 0 `sent_0016` truncation; R5 (v3.5 + syllable calibration) hit `emo_pass=27/29` and isolated `sent_0016` truncation to R5.
+- **Detector benchmark:** `wavlm-base-plus-sv` beat raw `wavlm-large` L1–L6 by ~4.5x on speaker separation (0.156 vs 0.034 on 2m09s; 0.216 vs 0.048 on clip3); SenseVoice led emotion category (21/24 exact, 24/24 polarity on 2m09s; 13/18 exact, 17/18 polarity on clip3) and WavLM-Large-Dim achieved 19/24 & 14/18 intensity pass language-agnostically.
+
 ## v3.0 (`exp-v3.0`), 28 Dec 2026
 - Layering baseline: 4-layer audio + subtitles dub.
 - Clause-level internal-pause alignment, 5 gender/age English voice anchors, gentle vocal compression.
