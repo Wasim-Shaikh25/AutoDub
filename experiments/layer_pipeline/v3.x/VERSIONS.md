@@ -1,0 +1,29 @@
+# AutoDub v3.5.3 Feature-by-Feature Version Log
+
+All scorecards below are **CPU-only with REAL ChatterboxTTS synthesis** (8 CPU threads, same model & settings as GPU; `Qwen2.5-0.5B-Instruct` as CPU LLM substitute for 7B which OOMs on 15 GiB RAM). Scored with `compare_metadata_v35.py` (all columns including `PITCH_DISTANCE <= 4 st` and `nonverbal_preserved`).
+
+## Baselines
+
+### `exp-v3.5.2` (`af3c990`) — CPU Baseline
+| Scene | Lines | All-Col | Core | Timing | Emo | Late | Overlaps | Leaks | PitchFail | NV Kept | Mean \|LvlDiff\| | Wall (s) | TTS (s) | Calls |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| party | 3 | 0/3 | 2/3 | 3/3 | 2/3 | 0 | 0 | 0 | 1 | 10 | 4.52 dB | 230.2 | 45.45 | 9 |
+| dash | 4 | 0/4 | 1/4 | 4/4 | 0/4 | 0 | 0 | 0 | 4 | 4 | 4.87 dB | 228.5 | 149.90 | 24 |
+- **v3.2 golden reproduction (`--baseline v3.2`, party)**: Core 2/2, Timing 2/2, Late 0, Overlaps 0, Leaks 0, UTMOS 4.49 / 4.43 (50.3s wall, 20.1s TTS).
+
+### `v3.5.3-dev` (`57126d3`) — Monolithic Dev Reference (Before Feature-by-Feature Merge)
+| Scene | Lines | All-Col | Core | Timing | Emo | Late | Overlaps | Leaks | PitchFail | NV Kept | Mean \|LvlDiff\| | Wall (s) | TTS (s) | Calls |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| party | 1 | 0/1 | 0/1 | 0/1 | 1/1 | 0 | 0 | 0 | 0 | 11 | 0.11 dB | 242.0 | 132.83 | 5 |
+| dash | 4 | 0/4 | 1/4 | 3/4 | 1/4 | 1 | 0 | 0 | 3 | 5 | 3.27 dB | 348.8 | 209.12 | 24 |
+- **Regressions found on real CPU synthesis**: `party_0002` dropped (`character=None`), UTMOS collapsed to 1.35–2.03 (4/4 ROBOTIC on dash, 3/4 BACK_ASR fail, 1/4 TIMING_LATE) when cloning from short/noisy Korean clips, and `dash_0001_s2` still said "relationship" / "Ume Hye-rin".
+
+---
+
+## Feature-by-Feature Versions
+
+### `exp-v3.5.3.1` — Tooling, Full-Column Scorecard & Preflight
+- **Feature**: Initialize `v3.x/v3.5.3/` from `exp-v3.5.2`; add updated `compare_metadata_v35.py` (`PITCH_DISTANCE` 4 st gate + `nonverbal_preserved` PASS counting), `preflight_v353.py`, `runtime_v353.json`, `v353_fixes.py` (library only), and reusable CPU scorecard runner (`v3.x/tools/run_cpu_scorecard.py` + `cpu_scorecard.sh`).
+- **Before -> After**: Identical to `exp-v3.5.2` CPU baseline (no pipeline behavior change): party Core 2/3, Timing 3/3, Emo 2/3, LvlDiff 4.52 dB; dash Core 1/4, Timing 4/4, Emo 0/4, LvlDiff 4.87 dB.
+- **v3.2 golden reproduction**: PASS (party Core 2/2, Timing 2/2, 0 late, 0 overlaps, 0 leaks, 50.3s).
+- **Decision**: **MERGED & TAGGED `exp-v3.5.3.1`**.
