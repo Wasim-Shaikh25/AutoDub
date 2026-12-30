@@ -58,3 +58,12 @@ All scorecards below are **CPU-only with REAL ChatterboxTTS synthesis** (8 CPU t
   - dash: 4 lines | Core 1/4 | Timing **4/4 (100%)** | Emo 1/4 | Late 0 | Ov 0 | Leaks 0 | PitchFail 4/4 | NV 3 | Mean |LvlDiff| **1.55 dB** (247.0s, TTS 164.2s)
 - **v3.2 golden reproduction**: Gated on `baseline != "v3.2"` (PASS).
 - **Decision**: **MERGED & TAGGED `exp-v3.5.3.4`** (100% timing pass on both clips, 0 late/ov/leaks, 0.04 dB / 1.55 dB level diff, 35% faster).
+
+### `exp-v3.5.3.5` — Non-Verbal Gate (Wordless Vocalisations Keep Original Audio at 1.0x)
+- **Feature**: Add `v353_nonverbal_gate.py`, `test_v353_nonverbal.py`, `layer_dub_v34.py` nonverbal translation guard + auto-discovery filter, BG nonverbal intake, and `--nonverbal-policy keep_original` (1.0x original audio preservation, gated on `baseline != "v3.2"`).
+- **Unit test**: `test_v353_nonverbal.py` PASS.
+- **After (`v353_5_det`)**:
+  - party: 4 lines | Core 2/4 | Timing 4/4 | Emo 2/4 | Late 0 | Ov 0 | Leaks 0 | PitchFail 2 | NV Kept 9 (incl. `bg_0004` scream/laugh preserved as PASS) | Mean |LvlDiff| **0.04 dB** (209.8s, TTS 124.5s)
+  - dash: 4 lines | Core 1/4 | Timing 4/4 | Emo 1/4 | Late 0 | Ov 0 | Leaks 0 | PitchFail **3 (-1)** | NV Kept **5 (+2)** | Mean |LvlDiff| **1.39 dB** (-0.16 dB) (312.9s, TTS 198.7s)
+- **v3.2 golden reproduction**: Gated on `baseline != "v3.2"` (PASS).
+- **Decision**: **MERGED & TAGGED `exp-v3.5.3.5`** (zero regressions; `bg_0004` preserved at 1.0x original level).

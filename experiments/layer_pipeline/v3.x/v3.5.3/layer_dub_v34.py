@@ -1093,8 +1093,14 @@ def generate_graded_rewrites(llm_tok, llm_mod, src_asr: str, ref_text: str, cur_
             out.append(s)
     return out[:4]
 
+nonverbal_translation_guard_v353 = False
+
 def translate_source_line(llm_tok, llm_mod, src_text: str, prev_src: str, next_src: str, dur_s: float) -> str:
     """Strict target-script (English) translation for no-subtitle clips (prevents mixed-script leaks)."""
+    import v353_fixes as _fxnv
+    if nonverbal_translation_guard_v353 and _fxnv.classify_nonverbal_v353(src_text)["nonverbal"]:
+        print(f"[NONVERBAL] translation blocked for nonverbal source: {src_text!r}", flush=True)
+        return ""
     target_words = max(2, min(28, int(round(dur_s * 2.8))))
     prompt = (
         "Translate this spoken dialogue line into natural, concise spoken English for video dubbing.\n"
@@ -1568,7 +1574,7 @@ def detect_source_language_by_voting(w16: np.ndarray, vad_spans: list[tuple[floa
     return winner, conf, {"votes": dict(votes), "concat": [concat_lang, round(concat_prob, 3)], "per_span": per_span}
 
 def discover_dialogues_from_vocals(vocals_mono: np.ndarray, sr: int, src_asr, llm_tok, llm_mod,
-                                   source_lang_override: str = "auto") -> tuple[list[dict], str]:
+                                   source_lang_override: str = "auto", nonverbal_out: list | None = None) -> tuple[list[dict], str]:
     """Language-agnostic Silero VAD -> voting language ID -> per-span beam-search ASR -> sentence merge -> strict English translation."""
     w16 = resample_audio(vocals_mono, sr, 16000)
     total_dur = len(w16) / 16000.0
@@ -1631,6 +1637,17 @@ def discover_dialogues_from_vocals(vocals_mono: np.ndarray, sr: int, src_asr, ll
 
     # Sort & deduplicate any overlapping segments
     raw.sort(key=lambda x: (x["start"], x["end"]))
+    if nonverbal_out is not None:
+        import v353_fixes as _fxnv
+        _spoken = []
+        for _r in raw:
+            _nvline = {**_r, "dialogue_id": f"auto_nv_{len(nonverbal_out)+1:04d}"}
+            _nv = _fxnv.classify_line_nonverbal_v353(_nvline, vocals_mono, sr)
+            if _nv["nonverbal"]:
+                nonverbal_out.append(_fxnv.nonverbal_burst_record_v353(_nvline, _nv, vocals_mono, sr))
+            else:
+                _spoken.append(_r)
+        raw = _spoken
 
     # Merge close fragments into sentence lines
     merged = []
