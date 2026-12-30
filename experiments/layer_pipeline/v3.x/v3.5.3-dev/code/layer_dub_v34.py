@@ -1002,13 +1002,26 @@ def check_hard_invariants(ref_text: str, cand_text: str) -> tuple[bool, str]:
 
 # ---------------- LLM (Qwen2.5-7B-Instruct) + BGE Embedder ----------------
 def load_llm_once(model_name: str = "Qwen/Qwen2.5-7B-Instruct"):
+    import os
     from transformers import AutoModelForCausalLM, AutoTokenizer
     t0 = time.time()
-    print(f"[LLM] Loading {model_name} once...", flush=True)
+    load_4bit = os.environ.get("AUTODUB_LLM_4BIT", "0") == "1"
     tok = AutoTokenizer.from_pretrained(model_name)
-    mod = AutoModelForCausalLM.from_pretrained(model_name, torch_dtype=torch.float16, device_map="auto")
+    if load_4bit:
+        from transformers import BitsAndBytesConfig
+        print(f"[LLM] Loading {model_name} once (4-bit NF4)...", flush=True)
+        quant_cfg = BitsAndBytesConfig(
+            load_in_4bit=True,
+            bnb_4bit_quant_type="nf4",
+            bnb_4bit_compute_dtype=torch.float16,
+            bnb_4bit_use_double_quant=True,
+        )
+        mod = AutoModelForCausalLM.from_pretrained(model_name, quantization_config=quant_cfg, device_map="auto")
+    else:
+        print(f"[LLM] Loading {model_name} once...", flush=True)
+        mod = AutoModelForCausalLM.from_pretrained(model_name, torch_dtype=torch.float16, device_map="auto")
     mod.eval()
-    print(f"[LLM] Loaded {model_name} in {time.time()-t0:.1f}s", flush=True)
+    print(f"[LLM] Loaded {model_name} in {time.time()-t0:.1f}s ({'4-bit' if load_4bit else 'fp16'})", flush=True)
     return tok, mod
 
 def load_embedder_once(model_name: str = "BAAI/bge-small-en-v1.5"):
