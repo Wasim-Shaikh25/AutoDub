@@ -12,7 +12,7 @@ import numpy as np
 import soundfile as sf
 from scipy import signal
 
-import v353_fixes as fx
+import multi_character_fixes as fx
 
 VOICE_SOURCES = ("dataset_or_clone", "synthetic")
 DEFAULT_VOICE_SOURCE = "dataset_or_clone"
@@ -166,7 +166,7 @@ def select_reference(ch: str, res: dict, analysis: dict, sr: int, background=Non
         elif (char_gender in ("M", "F") and s.get("gender") in ("M", "F") and s.get("gender") != char_gender
               and float(s.get("w2v_gender_conf") or 0) >= 0.85 and b - a >= 0.5):
             # A speaker-fingerprint match takes precedence over a disagreeing gender estimate.
-            from v353_voice_fallback import strong_match
+            from voice_reference_fallback import strong_match
             strong, _ = strong_match(fx.slice_t(stem, sr, a, b), sr, ch, res, embed_fn, fp0)
             if not strong:
                 reason = "conflicting_speaker_gender"
@@ -319,7 +319,7 @@ def resolve_voice_references(res: dict, analysis: dict, sr: int, dataset_dir: Pa
                              nonverbal=None, embed_fn=None, scene: str = "", characters=None,
                              episode=None, shared_lookup=False) -> dict:
     """Reuse stored references for matching characters; otherwise create and register cloned references."""
-    from v353_voice_fallback import (FALLBACK_MIN_S, excluded, fallback_reference,
+    from voice_reference_fallback import (FALLBACK_MIN_S, excluded, fallback_reference,
                                      find_misassigned, load_episode, majority_gender)
     if episode is not None:
         episode = load_episode(episode)
@@ -345,7 +345,7 @@ def resolve_voice_references(res: dict, analysis: dict, sr: int, dataset_dir: Pa
         gs = {row.get("gender") for row in kept if row.get("gender") in ("M", "F")}
         if len(gs) > 1 and ch in res["stems"]:
             majority = majority_gender(kept, info.get("gender", "U"))
-            from v353_voice_fallback import strong_match
+            from voice_reference_fallback import strong_match
             # Resolve disagreement by majority when the dissenting segment matches the speaker.
             reference_parts = [fx.slice_t(mono(res["stems"][ch]), sr, row["start"], row["end"]) for row in kept]
             reference_audio = np.concatenate(reference_parts) if reference_parts else np.zeros(0, np.float32)
@@ -416,7 +416,7 @@ def resolve_voice_references(res: dict, analysis: dict, sr: int, dataset_dir: Pa
     shared_fps = {}
     if shared_lookup and embed_fn is not None:
         # The audio actually used for dubbing must follow the same fingerprint decision as the ledger.
-        import v353_voice_fingerprint as vfp
+        import voice_fingerprint_gate as vfp
         pairs = []
         reg_fps = vfp.registry_voiceprints(reg)
         for ch in chars:
@@ -632,7 +632,7 @@ def build_character_dub_stems(dub_lines: list[dict], sr: int, n_samples: int, so
     default placed_start..placed_start+len(wav)) minus LUFS of the dubbed line. No minimum-loudness floor.
     Returns {character: dub stem}.
     """
-    import v353_char_stems as cs
+    import char_stems as cs
     prepared = []
     for ln in dub_lines:
         ln = dict(ln)

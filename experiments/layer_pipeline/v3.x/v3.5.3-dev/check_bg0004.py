@@ -8,10 +8,10 @@ ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE / "code"))
 os.environ["CUDA_VISIBLE_DEVICES"] = ""
 os.environ.setdefault("HF_HOME", "/workspace/hf_cache_v353")
-import layer_dub_v34 as v34
-import v353_fixes as fx
+import layer_dub_base as v34
+import multi_character_fixes as fx
 from faster_whisper import WhisperModel
-from v352_detectors import load_sensevoice, predict_sensevoice
+from emotion_speaker_detectors import load_sensevoice, predict_sensevoice
 
 def load(p):
     y, sr = sf.read(str(p), dtype="float32")

@@ -10,7 +10,7 @@ Rules
 from __future__ import annotations
 import re
 import numpy as np
-import v353_fixes as fx
+import multi_character_fixes as fx
 
 PAIR_MIN_ST = 3.0
 ACTIVE_REL_DB = 15.0

@@ -10,13 +10,13 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE / "code"))
 os.environ["CUDA_VISIBLE_DEVICES"] = ""
-import layer_dub_v34 as v34
-import v35_emotion_and_chunking as ec
-import v353_fixes as fx
-import v353_nonverbal_gate as nvg
-import v353_voice_fingerprint as vfp
-import v353_emotion as em
-from v352_detectors import load_sensevoice, predict_sensevoice
+import layer_dub_base as v34
+import emotion_and_chunking as ec
+import multi_character_fixes as fx
+import nonverbal_gate as nvg
+import voice_fingerprint_gate as vfp
+import emotion_text_override as em
+from emotion_speaker_detectors import load_sensevoice, predict_sensevoice
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--nonverbal-policy", choices=nvg.POLICIES, default=nvg.DEFAULT_POLICY)

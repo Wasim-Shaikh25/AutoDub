@@ -119,37 +119,37 @@ input audio/video
 
 | File | Role |
 |---|---|
-| `M/layer_dub_v35.py` | Main v3.5.x entry point: `run_pipeline`, CLI, orchestration. Imports `layer_dub_v34.py`. |
-| `M/layer_dub_v34.py` | Shared helpers: transcription, name pronunciation map, TTS synthesis, rewriting. |
-| `M/v35_emotion_and_chunking.py` | Emotion targets, calibration, syllable calibration, meaning verification (`verify_meaning_batch_v35`), silence chunking. |
-| `M/v35_ledger.py` | Frozen per-line decision ledger. |
-| `M/v35_baseline_compat.py` | `--baseline v3.2` compatibility and independent feature toggles. |
-| `M/v352_detectors.py`, `M/v352_emotion_fusion.py` | Configurable emotion and speaker detectors. Default fusion: SenseVoice for emotion category, WavLM-Large MSP-Dim for intensity/valence, emotion2vec as tiebreaker; each detector has one job and one fused decision is made per line. |
-| `M/v353_fixes.py` | v3.5.3 helpers: level matching, fact gate, background filtering, and other dev helpers. |
-| `M/v353_nonverbal_gate.py` | Keeps wordless vocalizations as original audio. |
-| `M/compare_metadata_v35.py` | Per-line scorecard (CSV, TXT, HTML, JSON). Older scorer: `LP/scorers/compare_layers_v4.py`. |
-| `M/poc_multi_instance_v352.py` | Multi-instance runner. Design: `LP/v3.5.1/docs/MULTI_INSTANCE_DESIGN.md`. |
-| `M/preflight_v353.py`, `M/runtime_v353.json` | CPU preflight and runtime settings. |
+| `M/layer_dub_pipeline.py` | Main v3.5.x entry point: `run_pipeline`, CLI, orchestration. Imports `layer_dub_base.py`. |
+| `M/layer_dub_base.py` | Shared helpers: transcription, name pronunciation map, TTS synthesis, rewriting. |
+| `M/emotion_and_chunking.py` | Emotion targets, calibration, syllable calibration, meaning verification (`verify_meaning_batch_v35`), silence chunking. |
+| `M/pipeline_ledger.py` | Frozen per-line decision ledger. |
+| `M/baseline_compat.py` | `--baseline v3.2` compatibility and independent feature toggles. |
+| `M/emotion_speaker_detectors.py`, `M/emotion_fusion.py` | Configurable emotion and speaker detectors. Default fusion: SenseVoice for emotion category, WavLM-Large MSP-Dim for intensity/valence, emotion2vec as tiebreaker; each detector has one job and one fused decision is made per line. |
+| `M/multi_character_fixes.py` | v3.5.3 helpers: level matching, fact gate, background filtering, and other dev helpers. |
+| `M/nonverbal_gate.py` | Keeps wordless vocalizations as original audio. |
+| `M/compare_timing_report.py` | Per-line scorecard (CSV, TXT, HTML, JSON). Older scorer: `LP/scorers/compare_layers_v4.py`. |
+| `M/poc_multi_instance_gpu_sweep.py` | Multi-instance runner. Design: `LP/v3.5.1/docs/MULTI_INSTANCE_DESIGN.md`. |
+| `M/preflight_check.py`, `M/runtime_v353.json` | CPU preflight and runtime settings. |
 | `LP/v3.x/tools/cpu_scorecard.sh`, `run_cpu_scorecard.py` | CPU full-scorecard runner with real Chatterbox synthesis. |
-| `D/code/v353_char_stems.py`, `v353_line_assign.py` | Per-character stem extraction and line-to-character assignment. Design: `D/MULTI_CHAR_STEMS_DESIGN.md`. |
-| `D/code/v353_voice_fingerprint.py`, `v353_voice_refs.py`, `v353_voice_fallback.py` | Voice order, fingerprint lookup, clone references and identity retries. |
-| `D/code/v353_emotion.py` | Emotion analysis on each character's own stem; prevents negative/death lines from becoming happy. |
+| `D/code/char_stems.py`, `line_assignment.py` | Per-character stem extraction and line-to-character assignment. Design: `D/MULTI_CHAR_STEMS_DESIGN.md`. |
+| `D/code/voice_fingerprint_gate.py`, `voice_reference_resolver.py`, `voice_reference_fallback.py` | Voice order, fingerprint lookup, clone references and identity retries. |
+| `D/code/emotion_text_override.py` | Emotion analysis on each character's own stem; prevents negative/death lines from becoming happy. |
 | `B/out/emotion_research/expression_metric.py` | Continuous expression-match score (0–100). Not yet part of the tagged pipeline. |
 
 ### 3.4 Ledger and show dataset
 
-- **Ledger** (`M/v35_ledger.py`): each step freezes its per-`line_id` decisions. A later step cannot silently overwrite a frozen field; disagreements go to a conflict log. Steps: `step_1_speech_detect`, `step_2_source_asr`, `step_3_voice_lock`, `step_4_emotion_target`, `step_5_translate_meaning`, `step_6_timing_fit`, `step_7_tts_select`, `step_8_metadata_check`, `step_9_stack`, `step_10_global_crosscheck`. Outputs: `ledger_<prefix>.json`, `conflicts_<prefix>.json`.
+- **Ledger** (`M/pipeline_ledger.py`): each step freezes its per-`line_id` decisions. A later step cannot silently overwrite a frozen field; disagreements go to a conflict log. Steps: `step_1_speech_detect`, `step_2_source_asr`, `step_3_voice_lock`, `step_4_emotion_target`, `step_5_translate_meaning`, `step_6_timing_fit`, `step_7_tts_select`, `step_8_metadata_check`, `step_9_stack`, `step_10_global_crosscheck`. Outputs: `ledger_<prefix>.json`, `conflicts_<prefix>.json`.
 - **Show dataset** (`--show-dataset`): persistent per-show character voice-lock registry with auto-registration, translation references and per-line metadata. Example: `D/show_dataset_v353/character_registry.json`; audio references live on the box in `B/out/v353_offline/show_dataset_v353/`. In v3.5.3-dev, a character matches a stored voice at WavLM-SV cosine ≥ 0.82 (`D/MULTI_CHAR_STEMS_DESIGN.md`). v3.5.x earlier used reusable synthetic anchors (`B/anchors_v35_cache/`), now only for v3.2 reproduction.
 
 ### 3.5 Scorecard columns
 
-From `B/out/v353_gpu/j1/scorecard_v353_*.txt`: `MEANING`, `BACK_ASR` (dub transcribed back to text), `GENDER`, `TRUNC`, `OVERLAP`, `TIMING_LATE`, `PM150_WASIM`, `PM150_STRICT`, `EMOTION`, `ROBOTIC` (UTMOS), `AGE`, `EARLY_ONSET`, `INTERNAL_SILENCE`, `PITCH_DISTANCE` (≤ 4 semitones). It also reports source leaks, loudness difference and preserved non-verbal lines (counted as pass). Summaries distinguish **Core** and **All-Column** passes. The current timing rule fails a line more than 150 ms late (`M/compare_metadata_v35.py`). Different scorers give different counts; compare versions only with the same scorer (`LP/v3.5/out/same_ruler/`).
+From `B/out/v353_gpu/j1/scorecard_v353_*.txt`: `MEANING`, `BACK_ASR` (dub transcribed back to text), `GENDER`, `TRUNC`, `OVERLAP`, `TIMING_LATE`, `PM150_WASIM`, `PM150_STRICT`, `EMOTION`, `ROBOTIC` (UTMOS), `AGE`, `EARLY_ONSET`, `INTERNAL_SILENCE`, `PITCH_DISTANCE` (≤ 4 semitones). It also reports source leaks, loudness difference and preserved non-verbal lines (counted as pass). Summaries distinguish **Core** and **All-Column** passes. The current timing rule fails a line more than 150 ms late (`M/compare_timing_report.py`). Different scorers give different counts; compare versions only with the same scorer (`LP/v3.5/out/same_ruler/`).
 
 ### 3.6 Multi-instance runner
 
-`poc_multi_instance_v352.py` / `--instances`: separate model processes on **one** GPU. Character IDs, locked voices and final English text are frozen into one read-only (0444) snapshot shared by all instances; sections are balanced by speech workload; one coordinator writes results. Uses NVIDIA MPS and a shared vLLM AWQ model. `M/runtime_v353.json` sets 3 instances, 20 s stagger, wait for the previous instance to be ready, 480 s ready timeout, abort on timeout, shared `HF_HOME`, outputs in `/tmp/autodub_v353`.
+`poc_multi_instance_gpu_sweep.py` / `--instances`: separate model processes on **one** GPU. Character IDs, locked voices and final English text are frozen into one read-only (0444) snapshot shared by all instances; sections are balanced by speech workload; one coordinator writes results. Uses NVIDIA MPS and a shared vLLM AWQ model. `M/runtime_v353.json` sets 3 instances, 20 s stagger, wait for the previous instance to be ready, 480 s ready timeout, abort on timeout, shared `HF_HOME`, outputs in `/tmp/autodub_v353`.
 
-### 3.7 Flags (`layer_dub_v35.py`)
+### 3.7 Flags (`layer_dub_pipeline.py`)
 
 | Flag | Values / default | Available in |
 |---|---|---|
@@ -203,7 +203,7 @@ Source: `LP/v3.x/VERSIONS.md`. From `.2` onward: seed 42, `--recorded-bg`, `--ma
 | Tag | Commit | Change | Party | Dash |
 |---|---|---|---|---|
 | `exp-v3.5.2` deterministic baseline | `af3c990` | — | core 3/7, timing 5/7, emotion 4/7, level diff 3.19 dB | core 1/5, timing 4/5, emotion 2/5, level diff 5.53 dB |
-| `exp-v3.5.3.1` | `483dda1` | v3.5.2 + full-column scorecard, preflight, CPU scorecard runner; `v353_fixes.py` as a library. | core 2/3, timing 3/3, emotion 2/3 (earlier unseeded settings) | core 1/4, timing 4/4, emotion 0/4 |
+| `exp-v3.5.3.1` | `483dda1` | v3.5.2 + full-column scorecard, preflight, CPU scorecard runner; `multi_character_fixes.py` as a library. | core 2/3, timing 3/3, emotion 2/3 (earlier unseeded settings) | core 1/4, timing 4/4, emotion 0/4 |
 | `exp-v3.5.3.2` | `07b9d15` | Per-line level matching to the original, removing the −19.5 dB floor; pitch-distance telemetry. | core 3/7, timing 5/7, emotion 4/7, level diff 0.17 dB | core 1/5, timing 4/5, emotion 3/5, level diff 2.11 dB |
 | `exp-v3.5.3.3` | `431ac93` | Meaning/fact gate wired into `verify_meaning_batch_v35`. | core 1/5, timing 3/5, emotion 4/5, level diff 0.23 dB | core 1/5, timing 4/5, emotion 2/5, level diff 2.05 dB |
 | `exp-v3.5.3.4` | `f557ff0` | Drop duplicate, garbage and scream background candidates, with `[BG-FILTER]` logging. | core 2/4, timing 4/4, emotion 2/4, level diff 0.04 dB | core 1/4, timing 4/4, emotion 1/4, level diff 1.55 dB |
@@ -265,7 +265,7 @@ The same files' summary row shows "Timing PASS" 24/25 and 19/20, while `TIMING_L
 
 ### 5.2 Multi-instance on one GPU
 
-Source: multi-instance results reported to the user before this handoff (v3.5.2 period); runner `LP/v3.5.2/poc_multi_instance_v352.py`, `LP/v3.5.2/run_v352_all.py`, log `B/out/v352/v352_all_remote.log`. A separate raw summary file for these numbers was not located while writing this handoff.
+Source: multi-instance results reported to the user before this handoff (v3.5.2 period); runner `LP/v3.5.2/poc_multi_instance_gpu_sweep.py`, `LP/v3.5.2/run_all_gpu_stages.py`, log `B/out/v352/v352_all_remote.log`. A separate raw summary file for these numbers was not located while writing this handoff.
 
 | Clip | K=1 | K=2 | K=3 | K=4 |
 |---|---|---|---|---|
@@ -347,7 +347,7 @@ Status as of 2026-12-30 22:30 IST. "Dev only" means implemented in `D/code/` but
 | 20 | 2m09s cut-off line fixed | done | v3.5.2, `sent_0016`. |
 | 21 | Model selection flags | done | v3.5.2. |
 | 22 | Model comparison | done | v3.5.2 detector benchmark. |
-| 23 | Preflight rule | done | `M/preflight_v353.py`. |
+| 23 | Preflight rule | done | `M/preflight_check.py`. |
 | 24 | Per-character tracks | open | Done on CPU in dev (`--char-stems`); incremental merge blocked by the VAD regression. |
 | 25 | Machine-like sound | open | All 7 GPU v3.5.3-dev lines on party and dash were ROBOTIC. |
 | 26 | Flat emotion | open | IndexTTS-2.5 is the best so far; not integrated. |
@@ -372,7 +372,7 @@ Status as of 2026-12-30 22:30 IST. "Dev only" means implemented in `D/code/` but
 | 45 | Expressive emotion research | open | Research and GPU POC done; integration remains. |
 | 46 | Full CPU scorecard | done on CPU, needs a listen | Runner supports all four clips; recorded CPU baselines cover party and dash. |
 | 47 | Feature-by-feature versioned merges | partly done | v3.5.3.1–.5 tagged; every version merged into `main` as its own PR and tag. Remaining features (voice order, fingerprint retries, emotion fusion, overlap split, per-character stems) are for Claude. |
-| 48 | Dash late lines root cause | fix wired in, real-run verified, INCLUDING the overlapping-speaker branch live | `LP/v3.x/v3.6/NOTES.md`: overlapping lines got +450 ms `hard_max_end` instead of +150 ms (`layer_dub_v35.py:1560`); two more holes in the hybrid promotion and identity re-render. Claude wired the fix directly into `M/layer_dub_v35.py` and `D/code/layer_dub_v35.py` (section 3 of `NOTES.md`); `test_late_line_fix.py` passes (4/4, pure Python). Claude (2026-12-30) first ran it end-to-end on a RunPod L4 against freshly re-cut `dash`/`party` clips: both reported `global_overlap_count=0`, `global_late_count=0`, `ledger_conflict_count=0`, but neither clip's natural dialogue actually overlapped in time, so that run didn't exercise the `is_overlapping` branch directly. Claude (2026-12-31) then engineered a synthetic `--dialogues` JSON with a dash-prefixed two-speaker cue over real speech, forcing `is_overlapping=True` for real lines (`d0001`, `d0002_s1`) in the item-43 A/B run on a RunPod A40 -- `global_overlap_count`/`global_late_count` stayed `0` in both the pre-fix and post-fix run with these overlapping lines present, so the overlap branch is now exercised by a real GPU run, not only by the unit test. See `v3.6/NOTES.md` sections 4 and 5 for full run detail, including an unrelated RunPod host GPU-passthrough failure, a Blackwell/PyTorch architecture incompatibility, a slow-network host, and a Whisper OOM, all triaged and worked around. |
+| 48 | Dash late lines root cause | fix wired in, real-run verified, INCLUDING the overlapping-speaker branch live | `LP/v3.x/v3.6/NOTES.md`: overlapping lines got +450 ms `hard_max_end` instead of +150 ms (`layer_dub_pipeline.py:1560`); two more holes in the hybrid promotion and identity re-render. Claude wired the fix directly into `M/layer_dub_pipeline.py` and `D/code/layer_dub_pipeline.py` (section 3 of `NOTES.md`); `test_late_line_fix.py` passes (4/4, pure Python). Claude (2026-12-30) first ran it end-to-end on a RunPod L4 against freshly re-cut `dash`/`party` clips: both reported `global_overlap_count=0`, `global_late_count=0`, `ledger_conflict_count=0`, but neither clip's natural dialogue actually overlapped in time, so that run didn't exercise the `is_overlapping` branch directly. Claude (2026-12-31) then engineered a synthetic `--dialogues` JSON with a dash-prefixed two-speaker cue over real speech, forcing `is_overlapping=True` for real lines (`d0001`, `d0002_s1`) in the item-43 A/B run on a RunPod A40 -- `global_overlap_count`/`global_late_count` stayed `0` in both the pre-fix and post-fix run with these overlapping lines present, so the overlap branch is now exercised by a real GPU run, not only by the unit test. See `v3.6/NOTES.md` sections 4 and 5 for full run detail, including an unrelated RunPod host GPU-passthrough failure, a Blackwell/PyTorch architecture incompatibility, a slow-network host, and a Whisper OOM, all triaged and worked around. |
 | 49 | IndexTTS-2.5 backend (v3.6) | planned, for Claude | Plan in `LP/v3.x/v3.6/NOTES.md`; the user agreed this goes to Claude. |
 
 ## 7. Known bugs and open issues
@@ -382,7 +382,7 @@ Status as of 2026-12-30 22:30 IST. "Dev only" means implemented in `D/code/` but
 | # | Issue | Leads |
 |---|---|---|
 | 1 | **Dash late lines** | `dash_0001_s2` +330 ms and `dash_0002_s1` +321 ms on GPU; 5 TTS calls each. Also `dash_0001_s1` starts early. Only 3 dash lines were scored on GPU, versus 4 foreground lines in v3.5.2; check where "Step aside!" went. Inspect `B/out/v353_gpu/j1/ledger_v353_dash.json` and `layered_sync_report_v353_dash.json`. Fix by rewriting text, never by changing speed. |
-| 2 | **ROBOTIC / UTMOS** | Party UTMOS 1.453–2.311, dash 1.449–2.696 (`B/out/v353_gpu/j1/scorecard_v353_*.txt`). v3.5.2 had far fewer robotic lines. CPU v3.2 golden scored UTMOS 4.49/4.43. Compare v3.5.2 and v3.5.3 references one change at a time; short or noisy clone references and Demucs/SepFormer artifacts are suspects. Check the threshold in `compare_metadata_v35.py`. |
+| 2 | **ROBOTIC / UTMOS** | Party UTMOS 1.453–2.311, dash 1.449–2.696 (`B/out/v353_gpu/j1/scorecard_v353_*.txt`). v3.5.2 had far fewer robotic lines. CPU v3.2 golden scored UTMOS 4.49/4.43. Compare v3.5.2 and v3.5.3 references one change at a time; short or noisy clone references and Demucs/SepFormer artifacts are suspects. Check the threshold in `compare_timing_report.py`. |
 | 3 | **BACK_ASR on short clone refs** | Same two late dash lines fail back-ASR. Some references are only 1.3 s (party second woman) and 1.6 s (dash second woman). Search the full episode for longer clean lines (`D/search_dash_char02.py`); IndexTTS or Seed-VC are candidates. See `B/out/v353_gpu/j1/voice_refs_v353_*.json`. |
 | 4 | **GPU translation and naming regressions** | In `B/out/v353_gpu/j1/j1_summary_party_dash.json`, party `bg_0004` was dubbed as "I'm so crispy, it's like I've been grilled until I crackle.", although the CPU check kept the party laugh as original audio (IDs may differ between runs; verify). Dash uses "Ume Hye-rin" instead of "Um Hye-rin", and "Did Um Hye-rin kill herself?" became "Did Ume Hye-rin pass away?". Meaning still passed on these lines, so the meaning gate needs review. All rendered voices are labelled `clone::`; fingerprint and retry fields are null. |
 | 5 | **Per-character stems VAD regression** | Building character tracks made one party background line get marked "no speech" and dropped, and switched another line to a different voice. Building tracks should only add files. WIP diffs in `/workspace/v353_merge_backup/stems_wip.diff`; probes in `/workspace/v353_merge_work/probe_vad*.py`; run `B/out/v353_offline/cpu_scorecard_runs/v353_6_stems_det/`. |
@@ -426,7 +426,7 @@ All flags: `--code-dir`, `--out-dir` (required); `--scenes` (default `party,dash
 ```bash
 cd /workspace/gitver/AutoDub
 CUDA_VISIBLE_DEVICES="" HF_HOME=/workspace/hf_cache_v353 \
-  /workspace/autodub-test/.venv/bin/python experiments/layer_pipeline/v3.x/v3.5.3/preflight_v353.py \
+  /workspace/autodub-test/.venv/bin/python experiments/layer_pipeline/v3.x/v3.5.3/preflight_check.py \
   --out-dir /tmp/autodub_preflight --report /tmp/autodub_preflight/report.json \
   --log /tmp/autodub_preflight/preflight.log
 ```
@@ -499,13 +499,13 @@ Grok Bot could not literally hear audio. Every "I checked the audio" meant measu
 
 | Check | Method | Where |
 |---|---|---|
-| Words / names (BACK_ASR) | Whisper transcribes the dub; word overlap ≥ 0.85 plus proper-noun check | `M/compare_metadata_v35.py`, `M/layer_dub_v34.py` (`check_proper_nouns_heard`) |
-| Robotic sound (ROBOTIC) | UTMOS naturalness MOS predictor (1–5) | `M/compare_metadata_v35.py` |
-| Same voice / identity | WavLM speaker embeddings, cosine vs the character fingerprint | `M/layer_dub_v35.py` (identity gate), show dataset |
-| Gender / age / pitch | F0 tracking (Hz, semitone distance to the original actor, gate ≤ 4 st) plus gender model (`w2v_gender_conf`) | `M/compare_metadata_v35.py`, `M/poc_detectors_v352.py` |
+| Words / names (BACK_ASR) | Whisper transcribes the dub; word overlap ≥ 0.85 plus proper-noun check | `M/compare_timing_report.py`, `M/layer_dub_base.py` (`check_proper_nouns_heard`) |
+| Robotic sound (ROBOTIC) | UTMOS naturalness MOS predictor (1–5) | `M/compare_timing_report.py` |
+| Same voice / identity | WavLM speaker embeddings, cosine vs the character fingerprint | `M/layer_dub_pipeline.py` (identity gate), show dataset |
+| Gender / age / pitch | F0 tracking (Hz, semitone distance to the original actor, gate ≤ 4 st) plus gender model (`w2v_gender_conf`) | `M/compare_timing_report.py`, `M/poc_emotion_speaker_detectors.py` |
 | Timing | VAD on the source gives the active start/end; dub placed start/end must not be late (> +150 ms), overlap or start early | ledger + `layered_sync_report_*.json` |
-| Loudness | Per-stem level vs the original speaker | `M/layer_dub_v35.py` (v3.5.3.2) |
-| Emotion | SenseVoice / emotion2vec on source and dub, plus expression score (pitch range, energy dynamics) | `M/v35_emotion_and_chunking.py`, `LP/v3.x/tools/expression_metric.py` |
-| Non-verbal | Laughs/screams detected and verified to keep the original audio | `M/layer_dub_v35.py` (v3.5.3.5) |
+| Loudness | Per-stem level vs the original speaker | `M/layer_dub_pipeline.py` (v3.5.3.2) |
+| Emotion | SenseVoice / emotion2vec on source and dub, plus expression score (pitch range, energy dynamics) | `M/emotion_and_chunking.py`, `LP/v3.x/tools/expression_metric.py` |
+| Non-verbal | Laughs/screams detected and verified to keep the original audio | `M/layer_dub_pipeline.py` (v3.5.3.5) |
 
 Run all of it per scene with `LP/v3.x/tools/cpu_scorecard.sh`; outputs are the per-line scorecard and ledger. When the user reports a problem, rerun the scorecard on that scene and read that line's row before changing anything.

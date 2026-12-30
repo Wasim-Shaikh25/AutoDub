@@ -20,8 +20,8 @@ OUT = WORK / "out"
 OUT.mkdir(parents=True, exist_ok=True)
 sys.path.insert(0, str(W))
 
-import layer_dub_v35 as v35
-import layer_dub_v34 as v34
+import layer_dub_pipeline as v35
+import layer_dub_base as v34
 
 def ts():
     return time.strftime("%H:%M:%S")
@@ -132,7 +132,7 @@ for cname, wav_p, dlg_p, dem_p in [
             natural_pause=False, discover_bg_speech=False, preserve_nonverbals=True,
         ), shared_models=shared_models)
         subprocess.run([
-            sys.executable, str(W / "compare_metadata_v35.py"),
+            sys.executable, str(W / "compare_timing_report.py"),
             "--report-json", str(OUT / f"layered_sync_report_{prefix}.json"),
             "--orig-wav", str(wav_p),
             "--no-vocals", str(OUT / f"no_vocals_{prefix}.wav"),
@@ -171,7 +171,7 @@ for rname, base, ov in rungs:
         v35.run_pipeline(make_args(W / "new_clip_2m09s.wav", W / "dialogues_merged.json", prefix,
                                    threads=4, baseline=base, reuse_demucs=W / "demucs_reuse", **ov), shared_models=shared_models)
         subprocess.run([
-            sys.executable, str(W / "compare_metadata_v35.py"),
+            sys.executable, str(W / "compare_timing_report.py"),
             "--report-json", str(OUT / f"layered_sync_report_{prefix}.json"),
             "--orig-wav", str(W / "new_clip_2m09s.wav"),
             "--no-vocals", str(OUT / f"no_vocals_{prefix}.wav"),
@@ -204,19 +204,19 @@ if torch.cuda.is_available():
     torch.cuda.empty_cache()
 
 # ==================== STAGE D: DETECTOR COMPARISON ====================
-print(f"\n=== [{ts()}] STAGE D: Detector comparison (poc_detectors_v352.py) ===", flush=True)
-r_det = subprocess.run([sys.executable, "-u", str(W / "poc_detectors_v352.py")], capture_output=False)
+print(f"\n=== [{ts()}] STAGE D: Detector comparison (poc_emotion_speaker_detectors.py) ===", flush=True)
+r_det = subprocess.run([sys.executable, "-u", str(W / "poc_emotion_speaker_detectors.py")], capture_output=False)
 print(f"[STAGE D] exit={r_det.returncode}", flush=True)
 (OUT / "STAGE_D_DONE").write_text(ts())
 
 # ==================== STAGE E: ep10m K=4 + BOTTLENECK PROFILE ====================
 print(f"\n=== [{ts()}] STAGE E: ep10m K=4 + GPU utilisation bottleneck profile ===", flush=True)
-# Run only ep10m K=4 via a small inline runner using poc_multi_instance_v352
+# Run only ep10m K=4 via a small inline runner using poc_multi_instance_gpu_sweep
 k4_code = """
 import json, time, sys
 from pathlib import Path
 sys.path.insert(0, '/workspace/layer_test_v35')
-import poc_multi_instance_v352 as mi
+import poc_multi_instance_gpu_sweep as mi
 mi.OUT = Path('/tmp/v352_work/out/mi_k4'); mi.OUT.mkdir(parents=True, exist_ok=True)
 summary = {}
 mi.run_clip('ep10m', '/workspace/layer_test_v35/out/layered_sync_report_v35_ep10m_t4.json', 8, [4], 600.0, summary)

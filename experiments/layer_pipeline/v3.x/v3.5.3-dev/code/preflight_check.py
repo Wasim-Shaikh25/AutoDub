@@ -34,7 +34,7 @@ def check_modules() -> dict:
     res = {}
     code_files = sorted(HERE.glob("*.py"))
     offline = [p for p in sorted(HERE.parent.glob("*.py"))
-               if p.name in ("dry_run_v353.py", "proto_char_stems.py", "build_voice_refs_v353.py", "make_report_v353.py")]
+               if p.name in ("dry_run.py", "proto_char_stems.py", "build_voice_refs.py", "make_report.py")]
     for f in code_files + offline:
         name = f.stem if f.parent == HERE else "offline/" + f.stem
         try:
@@ -255,17 +255,17 @@ def cpu_dry_run(party_vocals: Path, party_bg: Path, out_root: Path) -> dict:
     import numpy as np
     import soundfile as sf
     import torch
-    import layer_dub_v34 as v34
-    import v35_emotion_and_chunking as ec
-    import v353_fixes as fx
-    import v353_char_stems as cs
-    import v353_voice_refs as vr
-    import test_v353_nonverbal
+    import layer_dub_base as v34
+    import emotion_and_chunking as ec
+    import multi_character_fixes as fx
+    import char_stems as cs
+    import voice_reference_resolver as vr
+    import test_nonverbal_classifier
 
-    test_v353_nonverbal.main()
+    test_nonverbal_classifier.main()
     from faster_whisper import WhisperModel
-    from v352_detectors import load_sensevoice, predict_sensevoice
-    from v352_emotion_fusion import fuse_emotion
+    from emotion_speaker_detectors import load_sensevoice, predict_sensevoice
+    from emotion_fusion import fuse_emotion
 
     t0 = time.time()
     a, b = 2.5, 7.0
@@ -368,10 +368,10 @@ def check_voice_fingerprints() -> dict:
     (>= 0.82 and not closer to another character of the same scene); report collisions."""
     import numpy as np
     sys.path.insert(0, str(HERE))
-    import layer_dub_v34 as v34
-    import v35_emotion_and_chunking as ec
-    import v353_fixes as fx
-    import v353_voice_fingerprint as vfp
+    import layer_dub_base as v34
+    import emotion_and_chunking as ec
+    import multi_character_fixes as fx
+    import voice_fingerprint_gate as vfp
     import soundfile as sf
     base = HERE.parent
     refs = json.loads((base / "voice_refs_v353.json").read_text())
@@ -421,7 +421,7 @@ def check_voice_fingerprints() -> dict:
             "pass": not fails and order_ok}
 
 def check_nonverbal_gate() -> dict:
-    import v353_nonverbal_gate as nvg
+    import nonverbal_gate as nvg
     cases = [
         ({"dialogue_id": "scream", "start": 0, "end": 3, "src_asr": "으아아아아아", "subtitle": "It's really crispy."}, True),
         ({"dialogue_id": "laugh", "start": 0, "end": 1.5, "src_asr": "하하하하", "subtitle": ""}, True),

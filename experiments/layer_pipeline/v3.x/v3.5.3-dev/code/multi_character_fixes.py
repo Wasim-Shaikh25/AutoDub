@@ -332,7 +332,7 @@ def nonverbal_detector_v353(vocals, sr: int, start: float, end: float, source: s
     level = active_rms_db(seg, sr)
     if level < -45.0:
         return False
-    from v35_emotion_and_chunking import detect_nonverbal_bursts
+    from emotion_and_chunking import detect_nonverbal_bursts
 
     lexical = nonverbal_text_v353(source)["lexical"]
     def transcribe(_asr, _seg, _sr, **_kw):

@@ -19,7 +19,7 @@ if __name__ == '__main__':  # safe import
             print(f"[{fname}] {tag}: patched")
         p.write_text(s, encoding="utf-8")
 
-    # ---------------- layer_dub_v35.py ----------------
+    # ---------------- layer_dub_pipeline.py ----------------
     L = []
     L.append((
     """    strict_meaning_gate_batch,
@@ -27,7 +27,7 @@ if __name__ == '__main__':  # safe import
 """,
     """    strict_meaning_gate_batch,
 )
-import v353_fixes as fx353
+import multi_character_fixes as fx353
 """, "import"))
 
     L.append((
@@ -157,7 +157,7 @@ import v353_fixes as fx353
         if model_sel.get("emotion_fusion") == "auto" and cfg.baseline != "v3.2" and model_sel.get("sensevoice_native_language"):
             # v3.5.3: SenseVoice was never loaded in the pipeline (wiring bug) -> votes were null on every line.
             try:
-                from v352_detectors import load_sensevoice, predict_sensevoice
+                from emotion_speaker_detectors import load_sensevoice, predict_sensevoice
                 import tempfile as _tf
                 _sv = sm.get("sensevoice") if isinstance(sm, dict) else None
                 if _sv is None:
@@ -280,14 +280,14 @@ import v353_fixes as fx353
                 "gate_pitch": (item.get("v353_pitch_gate") or {}).get("gate_pitch"),
                 "v353_analysis_mode": item.get("v353_analysis_mode"),
 """, "pitch-report"))
-    patch("layer_dub_v35.py", L)
+    patch("layer_dub_pipeline.py", L)
 
-    # ---------------- v35_emotion_and_chunking.py: meaning gate ----------------
-    patch("v35_emotion_and_chunking.py", [(
+    # ---------------- emotion_and_chunking.py: meaning gate ----------------
+    patch("emotion_and_chunking.py", [(
     """        sim = embed_cosine_sim_fn(emb_tok, emb_mod, ref_text, c)
 """,
     """        try:
-            import v353_fixes as _fx
+            import multi_character_fixes as _fx
             _ok353, _why353 = _fx.meaning_gate_v353(ref_text, c, src_asr)
             if not _ok353:
                 results[i] = (False, 0.0, f"fail:{_why353}", f"Rejected by v3.5.3 fact gate: {_why353}")
@@ -297,7 +297,7 @@ import v353_fixes as fx353
         sim = embed_cosine_sim_fn(emb_tok, emb_mod, ref_text, c)
 """, "meaning")])
 
-    # ---------------- v352_emotion_fusion.py ----------------
+    # ---------------- emotion_fusion.py ----------------
     F = []
     F.append((
     """    if sv_native and sv.get("cat") is not None:
@@ -331,7 +331,7 @@ import v353_fixes as fx353
                 reasons.append(f"dims_polarity_override:{cat}({cp})->{new_cat}({dp})")
                 cat = new_cat
 """, "polarity-limit"))
-    patch("v352_emotion_fusion.py", F)
+    patch("emotion_fusion.py", F)
 
-    # ---------------- compare_metadata_v35.py: pitch column ----------------
-    print("compare columns:", [l.strip() for l in (HERE / "compare_metadata_v35.py").read_text().splitlines() if "pitch" in l.lower()][:12])
+    # ---------------- compare_timing_report.py: pitch column ----------------
+    print("compare columns:", [l.strip() for l in (HERE / "compare_timing_report.py").read_text().splitlines() if "pitch" in l.lower()][:12])

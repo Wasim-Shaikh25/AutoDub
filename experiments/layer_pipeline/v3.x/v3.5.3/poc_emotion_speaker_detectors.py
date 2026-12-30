@@ -12,9 +12,9 @@ W = Path("/workspace/layer_test_v35")
 OUT = W / "out" / "detectors_v352"
 OUT.mkdir(parents=True, exist_ok=True)
 sys.path.insert(0, str(W))
-from v352_detectors import (load_wavlm_large_dim, predict_wavlm_large_dim, load_sensevoice, predict_sensevoice,
+from emotion_speaker_detectors import (load_wavlm_large_dim, predict_wavlm_large_dim, load_sensevoice, predict_sensevoice,
                             load_emotion2vec, predict_emotion2vec, load_speaker, embed_speaker)
-from v352_emotion_fusion import fuse_emotion, canon, polarity_of, dims_polarity
+from emotion_fusion import fuse_emotion, canon, polarity_of, dims_polarity
 
 def load_mono_16k(p):
     x, sr = sf.read(str(p), dtype="float32")

@@ -69,9 +69,45 @@ break the `v3.2` reproducibility baseline (`HANDOFF.md` item 18).
 
 <!-- Newest first. Add new entries directly below this line, above 1.0.0. -->
 
-### 1.8.1 — 2026-12-30
+### 1.8.2 — 2026-12-31
 
 **Status: current stable**
+
+**What this is**: naming-cleanup refactor of the actively-maintained experimental
+pipeline code under `experiments/layer_pipeline/v3.x/v3.5.3/` (`M`) and
+`experiments/layer_pipeline/v3.x/v3.5.3-dev/code/` (`D`), plus the handful of
+dev-session analysis scripts directly under `v3.5.3-dev/`. Every file whose name baked
+in a version number or a meaningless numeric prefix (`layer_dub_v34.py`,
+`layer_dub_v35.py`, the ~dozen `v353_*.py` / `v352_*.py` / `v35_*.py` modules, and
+`analyse_lines_v353.py` / `analyse_v353b.py` / `build_voice_refs_v353.py` /
+`dry_run_v353.py` / `make_report_v353.py` / `v353_report_extra.py`) was renamed to a
+name that describes what the file actually does, via `git mv` to preserve history. The
+v3.6 late-line-fix patcher (`late_line_fix.py:patch_layer_dub_v35_source`) was renamed
+to `patch_layer_dub_pipeline_source` to match. `HANDOFF.md`, both `VERSIONS.md` files
+and `v3.6/NOTES.md` were updated to the new names. Full old -> new mapping table and
+what was verified are in the `refactor/naming-cleanup` PR description.
+
+**Why PATCH**: pure identifier rename with no behavior change — confirmed by running
+`experiments/layer_pipeline/v3.x/v3.6/test_late_line_fix.py` and both
+`test_nonverbal_classifier.py` copies (M and D) before and after, all passing
+identically, and by `ast.parse`-checking every touched `.py` file. On-disk data-artifact
+filenames the renamed scripts read or write (`dry_run_v353.json`, `preflight_v353.log`,
+`preflight_v353_report.json`, etc.) were deliberately left unchanged, since those are
+behavior, not naming, and changing them would have broken existing box-side caches and
+cross-script path assumptions.
+
+**Scope explicitly excluded** (see the PR description for the full reasoning): the
+frozen, already-tagged historical snapshots under `v3.1/` ... `v3.5.2/` and `v3.5/`
+(each matches its own old `vX.Y` tag; renaming inside a tagged historical release would
+misrepresent what that release actually shipped); the one-off, already-applied
+`patch_*.py` scripts and `inspect_tmp.py` under `v3.5.3-dev/` (historical records of
+patches already applied once, not maintained modules); `FINDINGS.md` (a dated audit
+record describing the pre-rename state, left as history); and function/variable-level
+identifiers that are dict/JSON-ledger keys or cache-path literals rather than naming
+problems (renaming those would risk silently breaking frozen ledger/report JSON for a
+debatable clarity gain).
+
+### 1.8.1 — 2026-12-30
 
 **What this is**: corresponds to old tag `v3.6-rca` (commit `233babf`, "Merge v3.6-rca
 (PR #46)"): the `HANDOFF.md` document written for Claude's takeover of this project —
@@ -187,8 +223,9 @@ to anything earlier, `v3.2` reproducibility preserved.
 
 **Audit note**: this version's `layer_dub_v34.py` is an early ancestor of the file that,
 much later, ends up duplicated byte-for-byte between the `v3.5.3` and `v3.5.3-dev` trees
-— see `FINDINGS.md` §2 for why that duplication is flagged as a drift risk, not fixed in
-this backfill.
+(renamed to `layer_dub_base.py` in both places by the `refactor/naming-cleanup` naming
+cleanup — see its `VERSIONS.md` entry) — see `FINDINGS.md` §2 for why that duplication
+was flagged as a drift risk, not fixed in this backfill.
 
 ### 1.1.0 — 2026-12-30
 

@@ -9,7 +9,7 @@ import numpy as np
 import soundfile as sf
 from scipy import signal
 
-import v353_fixes as fx
+import multi_character_fixes as fx
 
 FALLBACK_MIN_S = 3.0
 EPISODE_MATCH_COS = 0.82
@@ -17,8 +17,8 @@ STRONG_SEGMENT_COS = 0.82
 
 
 def _vr():
-    import v353_voice_refs
-    return v353_voice_refs
+    import voice_reference_resolver
+    return voice_reference_resolver
 
 
 def resample(x, src, dst):

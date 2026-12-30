@@ -9,11 +9,11 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE / "code"))
 os.environ["CUDA_VISIBLE_DEVICES"] = ""
-import layer_dub_v34 as v34
-import v353_fixes as fx
-import v353_line_assign as la
-import v353_emotion as em
-from v352_detectors import load_sensevoice, predict_sensevoice
+import layer_dub_base as v34
+import multi_character_fixes as fx
+import line_assignment as la
+import emotion_text_override as em
+from emotion_speaker_detectors import load_sensevoice, predict_sensevoice
 
 CORRECTED_TEXT = {"dash_0001_s2": "What is the cause of Um Hye-rin's death?",
                   "dash_0001_s1": "Is she the daughter of Um Hye-rin?"}
@@ -25,7 +25,7 @@ def load(p):
 sv = load_sensevoice("cpu")
 dims_model = None
 try:
-    import v35_emotion_and_chunking as ec
+    import emotion_and_chunking as ec
     dims_model = ec.load_emo_dim_model("cpu")
 except Exception as e:
     print("dims unavailable", e)

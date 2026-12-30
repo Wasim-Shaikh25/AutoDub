@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """CPU regression tests for the v3.5.3 nonverbal intake rule."""
 import numpy as np
-import v353_fixes as fx
+import multi_character_fixes as fx
 
 def main():
     drop = ["으아아아아아", "아아아아아", "하하하하", "ㅋㅋㅋㅋ", "흐흑흑", "으아악", "Ahhhh!", "[screams]", "하 하 하"]

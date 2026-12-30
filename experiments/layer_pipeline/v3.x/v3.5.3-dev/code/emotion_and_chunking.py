@@ -374,7 +374,7 @@ def strict_meaning_gate_batch(
             results[i] = (False, 0.0, "fail:filler_or_truncated", "Rejected filler repetition or incomplete sentence.")
             continue
         try:
-            import v353_fixes as _fx
+            import multi_character_fixes as _fx
             _ok353, _why353 = _fx.meaning_gate_v353(ref_text, c, src_asr)
             if not _ok353:
                 results[i] = (False, 0.0, f"fail:{_why353}", f"Rejected by v3.5.3 fact gate: {_why353}")
@@ -599,7 +599,7 @@ def discover_unsubtitled_bg_speech(
         except Exception:
             continue
         if nonverbal_out is not None and txt:
-            import v353_fixes as _fxnv
+            import multi_character_fixes as _fxnv
             _nvline = {"dialogue_id": f"bg_nv_{len(nonverbal_out)+1:04d}", "start": float(st), "end": float(en), "src_asr": txt}
             _nv = _fxnv.classify_line_nonverbal_v353(_nvline, vocals_mono, sr)
             # Only collect clear vocalisations here; empty/ambiguous audio keeps the existing gap detector.
