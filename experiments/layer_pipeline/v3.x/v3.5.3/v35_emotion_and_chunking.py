@@ -373,6 +373,14 @@ def strict_meaning_gate_batch(
         if re.search(r"\b(\w+)\s+\1\b", c, re.I) or re.search(r"\b(the|a|an|to|of|my|his|her|their|our|in|on|with|for|at|by)\s*$", c.strip(), re.I):
             results[i] = (False, 0.0, "fail:filler_or_truncated", "Rejected filler repetition or incomplete sentence.")
             continue
+        try:
+            import v353_fixes as _fx
+            _ok353, _why353 = _fx.meaning_gate_v353(ref_text, c, src_asr)
+            if not _ok353:
+                results[i] = (False, 0.0, f"fail:{_why353}", f"Rejected by v3.5.3 fact gate: {_why353}")
+                continue
+        except ImportError:
+            pass
         sim = embed_cosine_sim_fn(emb_tok, emb_mod, ref_text, c)
         if sim < 0.52:
             results[i] = (False, sim, f"fail:low_sim_{sim:.2f}", f"Semantic similarity too low ({sim:.2f}).")
