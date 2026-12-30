@@ -1,0 +1,225 @@
+# AutoDub — Clean Version History
+
+This file is the single source of truth for this repo's clean semantic-version scheme
+(MAJOR.MINOR.PATCH, starting at `1.0.0`). It replaces, going forward, the older ad-hoc
+tag scheme (`v3.0`, `v3.1`, ..., `v3.5.3.5`, `exp-v3.6-rca`, etc.) which mixed formats and
+grew hard to follow across `HANDOFF.md`, `experiments/layer_pipeline/v3.x/VERSIONS.md`
+and `NOTES.md`.
+
+**The old tags and files are not touched or deleted.** They stay as the historical record
+of experimental, feature-by-feature work. This file starts a fresh, append-only ledger for
+every version released from here on, each with one clear explanation.
+
+### 1.9.0 — 2026-12-31
+
+**What this is**: syncs in 7 commits (via a merge of `main`) that were real-GPU-verified
+earlier in this session but had been sitting unmerged on the side branch
+`feat/v3.6-late-line-fix` while this clean-versioning backfill chain (`1.0.0`-`1.8.1`) was
+built off the pre-merge `main`. Those commits landed on `main` as PR #49 and are now
+brought into this line too, so it isn't missing already-proven work:
+
+- **Item 48 (late-line fix)**: lines whose candidate render overlaps another speaker were
+  allowed to run 450ms past their end instead of 150ms; two other checks let long takes slip
+  through too. Fixed and wired into `layer_dub_v35.py`; GPU-verified with 0 overlap/late
+  violations on real clips, including one that exercises the overlapping-speaker branch.
+- **Item 30 (name pronunciation)**: known names (e.g. "Ume Hye-rin") were getting slurred by
+  TTS and then failing back-ASR; fixed the respelling used for speech and loosened the name
+  check for known names.
+- **Item 43 (emotion fusion)**: sad/death-themed lines could still render as a generic
+  "fearful"/happy-adjacent emotion from an older polarity-override mechanism that doesn't
+  consider topic. Added explicit death/violence-topic detection that forces the correct
+  `sad` category; GPU-verified on a real A/B test, including confirming no false positive on
+  an unrelated ordinary line.
+- **4-bit (NF4) quantized Qwen2.5-7B load**: optional `AUTODUB_LLM_4BIT=1` env-gated path to
+  cut LLM VRAM use; off by default, behavior unchanged when unset.
+
+**Why MINOR**: all four are additive/corrective — they fix clearly-wrong prior behavior
+without changing any public flag's default meaning (the 4-bit path is opt-in) and don't
+break the `v3.2` reproducibility baseline (`HANDOFF.md` item 18).
+
+## How this works
+
+- The `VERSION` file at the repo root holds the version about to be (or just) released,
+  e.g. `1.0.0`.
+- A PR that is meant to cut a new release bumps `VERSION` and adds a new `### <version>`
+  section to the top of the **Versions** list below, following semver: **PATCH** for a
+  fix with no behavior change for users, **MINOR** for a backward-compatible feature
+  addition, **MAJOR** for a breaking change. The new version must be strictly greater
+  than the one it replaces — no skipping back, no re-using a number.
+- That PR is checked immediately by `.github/workflows/validate-version.yml`: it fails
+  the PR (not just the eventual merge) if `VERSION` isn't plain semver, if no matching
+  `### <version>` section exists in this file, or if the version isn't strictly newer
+  than the last release — so a bad bump never reaches a release branch in the first
+  place.
+- On merge to **either `main` or `feature/clean-versioning`**,
+  `.github/workflows/release-version.yml` re-runs that same check (in case a PR check
+  was bypassed) using the shared `scripts/version_lib.sh`, then creates the git tag
+  `app-v<version>` (the `app-v` prefix keeps it unambiguous against the old `v3.x`/
+  `exp-*` tags) and publishes a GitHub Release whose notes are that section's text. If
+  `VERSION` wasn't bumped (the tag already exists), it does nothing — ordinary commits
+  never create spurious tags. Both branches trigger this for different reasons: `main`
+  is where ordinary fix/feature PRs land going forward; `feature/clean-versioning` is
+  where the historical `v3.2`→`v3.6-rca` backfill (one PR per old tag) lands — see the
+  entries below for `1.1.0` onward.
+- Exactly one version in this file is marked **Status: current stable** — always the most
+  recently released one, unless it was since reverted (then move the marker back to the
+  last good version and add a note on the reverted one explaining why).
+
+## Versions
+
+<!-- Newest first. Add new entries directly below this line, above 1.0.0. -->
+
+### 1.8.1 — 2026-12-30
+
+**Status: current stable**
+
+**What this is**: corresponds to old tag `v3.6-rca` (commit `233babf`, "Merge v3.6-rca
+(PR #46)"): the `HANDOFF.md` document written for Claude's takeover of this project —
+docs only, no pipeline code change.
+
+**Why PATCH**: no behavior change at all (documentation-only), so PATCH is the most
+honest classification available under semver, even though a docs-only change arguably
+wouldn't need a version bump in a stricter scheme. It gets one here because this
+backfill's purpose is to give every historical checkpoint its own clean version, with a
+one-to-one mapping back to the old tag it replaces.
+
+**This completes the `v3.2`→`v3.6-rca` backfill.** `1.8.1` is the last historical step;
+it is marked current stable here. (Real, new work from here — items 24, 25, 28, 31, 41,
+42, 43, 49, and so on — targets `main` directly, per the separate "fixes go to main"
+decision; it is not part of this backfill chain and does not continue this `1.x`
+sequence on `feature/clean-versioning`.)
+
+### 1.8.0 — 2026-12-30
+
+**What this is**: corresponds to old tag `v3.5.3.5` (commit `b388091`, "Merge v3.5.3.5
+(PR #45)"): the non-verbal gate — wordless vocalizations (laughs, etc.) now keep the
+original audio instead of being dubbed — handoff item 40.
+
+**Why MINOR**: a feature item per the handoff (new gate/behavior), not a fix. This is
+the last of the `v3.5.3.x` sub-series before `v3.6-rca`.
+
+### 1.7.0 — 2026-12-30
+
+**What this is**: corresponds to old tag `v3.5.3.4` (commit `8910594`, "Merge v3.5.3.4
+(PR #44)"): background-line filtering — drops and logs duplicate/garbage/scream lines —
+handoff item 44 ("junk background lines are dropped and logged").
+
+**Why MINOR**: a feature item per the handoff (new filtering/logging behavior), not a
+fix.
+
+### 1.6.0 — 2026-12-30
+
+**What this is**: corresponds to old tag `v3.5.3.3` (commit `44af7d6`, "Merge v3.5.3.3
+(PR #43)"): wires the name-map and meaning/fact gate into `verify_meaning_batch_v35` —
+handoff item 30 ("name map and fact gate").
+
+**Why MINOR**: a feature item per the handoff (new gating behavior, catching
+mistranslated names/facts), not a fix.
+
+### 1.5.0 — 2026-12-30
+
+**What this is**: corresponds to old tag `v3.5.3.2` (commit `096e556`, "Merge v3.5.3.2
+(PR #42)"): per-stem level matching (removes the old -19.5 dB floor) plus pitch-distance
+telemetry — handoff item 27 ("loudness matched per character's own track").
+
+**Why MINOR**: listed as a feature item in the handoff, not a fix — it changes *how*
+loudness matching works per-character, a real behavioral capability addition, even
+though the diff itself is small (3 files, ~40 lines). Diff size isn't used as the
+MAJOR/MINOR/PATCH signal in this backfill (see `1.3.0`'s note); what the project's own
+handoff calls a feature vs. a fix is.
+
+### 1.4.0 — 2026-12-30
+
+**What this is**: corresponds to old tag `v3.5.3.1` (commit `248090a`, "Merge v3.5.3.1
+(PR #41)"): initializes the `v3.5.3` line from `v3.5.2`, adding the full-column
+scorecard and the preflight rule (handoff items 29 and 46: "scorecard gate" / "full CPU
+scorecard"). This is also where `experiments/layer_pipeline/v3.x/v3.5.3/` and the
+parallel `v3.x/v3.5.3-dev/code/` dev line both begin.
+
+**Why MINOR**: a genuine new capability (the full-column scorecard and a new preflight
+check), explicitly listed as a feature item in the project's own handoff, not a fix.
+
+### 1.3.2 — 2026-12-30
+
+**What this is**: corresponds to old tag `v3.5.2` (commit `4cb3af5`, "Merge v3.5.2
+(PR #40)"): a silence-hole fix plus gender/split/onset corrections, on top of `1.3.1`.
+
+**Why PATCH**: same reasoning as `1.3.1` — these are defect corrections to existing
+`v3.5`-line behavior (silence handling, gender detection, segment splitting, onset
+detection), not new capability.
+
+### 1.3.1 — 2026-12-30
+
+**What this is**: corresponds to old tag `v3.5.1` (commit `415e299`, "Merge v3.5.1
+(PR #39)"): the Wasim timing rule (the red-mark/early-end detection), directional
+debias, and a late-line correction, applied on top of `1.3.0`'s `v3.5` architecture.
+
+**Why PATCH**: these are corrections to `v3.5`'s own behavior (fixing how timing/debias
+is enforced), not a new capability surface — no new flag, mode, or pipeline stage is
+introduced, so this is a bugfix-class change under this scheme's convention (see
+`1.0.0`'s "How this works" note on PATCH vs. MINOR).
+
+### 1.3.0 — 2026-12-30
+
+**What this is**: corresponds to old tag `v3.5` (commit `55886a4`, "Merge v3.5 (PR #38)",
+labeled "snapshot"). This is the largest single step in the whole `v3.2`→`v3.6-rca`
+history by far (139 files, ~144k lines changed) — it's the real architectural
+successor to the `v3.2`-era pipeline: emotion matching, a frozen ledger, threaded
+silence-chunking, WavLM-based voice lock, and the per-show character dataset all land
+here (`experiments/layer_pipeline/v3.5/`).
+
+**Why MINOR, despite the size**: semver's MAJOR is reserved for *breaking* changes, not
+large ones, and `v3.5` deliberately keeps `--baseline v3.2` working (see `HANDOFF.md`
+item 18 and line 156) — the same non-negotiable backward-compatibility rule every other
+step in this chain follows. Since nothing is allowed to break under that rule, this
+backfill treats raw diff size as not meaningful for the MAJOR/MINOR/PATCH call; only
+"does it add a new capability without breaking anything earlier" (MINOR) vs. "is it a
+correction with no new capability" (PATCH) matters here.
+
+### 1.2.0 — 2026-12-30
+
+**What this is**: corresponds to old tag `v3.4` (commit `773ef3d`, "Merge v3.4 (PR #37)").
+Adds the `v3.4` experimental pipeline snapshot (`experiments/layer_pipeline/v3.4/`,
+`layer_dub_v34.py` and support files) on top of `1.1.0`.
+
+**Why MINOR**: another additive snapshot, same reasoning as `1.1.0` — no behavior change
+to anything earlier, `v3.2` reproducibility preserved.
+
+**Audit note**: this version's `layer_dub_v34.py` is an early ancestor of the file that,
+much later, ends up duplicated byte-for-byte between the `v3.5.3` and `v3.5.3-dev` trees
+— see `FINDINGS.md` §2 for why that duplication is flagged as a drift risk, not fixed in
+this backfill.
+
+### 1.1.0 — 2026-12-30
+
+**What this is**: corresponds to old tag `v3.3` (commit `7fdba01`, "Merge v3.3 (PR #36)",
+content identical to feature-branch tip `exp-v3.3`). Adds the `v3.3` experimental pipeline
+snapshot (`experiments/layer_pipeline/v3.3/`, `layer_dub_v33.py` and its support files) on
+top of the `v3.2`/`1.0.0` baseline.
+
+**Why MINOR**: a new, additive pipeline snapshot — nothing from `1.0.0` was removed or
+changed behaviorally, and `1.0.0`'s own `v3.2` reproducibility is untouched (this repo's
+own standing rule, `HANDOFF.md` item 18, requires every later version to keep reproducing
+`v3.2` — which is why no step in this entire backfill chain is a MAJOR bump: none of them
+are allowed to break that baseline by design).
+
+### 1.0.0 — 2026-12-31
+
+**What this is**: the re-baseline point for the new clean versioning scheme. This version's
+actual code and behavior are identical to what the old scheme called `v3.2` (tag `v3.2`,
+commit `243b51a`, merged to `main` in PR #35) — the repo owner's reference/"golden" version:
+a 3-layer meaning gate and gender voting, the version their own ear judged as "good," and the
+version every later experimental change had to keep reproducing under `--baseline v3.2`
+(`exp-v3.5.3` series) to count as a non-regression.
+
+**Why 1.0.0 and not something tied to "3.2"**: the old numbers (`v3.0`...`v3.6-rca`,
+`exp-*`) tracked individual experiments and feature branches, not a single maintained
+release line, so the numbering doesn't mean "3.2 is newer/better than 2.x" the way normal
+semver would. This file starts over at `1.0.0` specifically so that from here on, a higher
+version number always means a later, intentionally-released state of the main pipeline —
+nothing more has to be inferred from tag names or cross-referenced across three documents.
+
+**Contains**: everything on `main` as of the `v3.2` merge — see
+`experiments/layer_pipeline/v3.2/` for the code, and `HANDOFF.md` line 179 /
+`experiments/layer_pipeline/v3.x/VERSIONS.md` for the original write-up of what `v3.2` is
+and why it was the reference point.

@@ -1,0 +1,85 @@
+# Tags and publishes a release when VERSION is bumped on main OR feature/clean-versioning.
+#
+# Two branches trigger this, for two different reasons -- not a reversal of the earlier
+# "fixes go to main" decision, which is about where ordinary fix/feature PRs land:
+#   - main: where real fix/feature PRs (items 24, 25, 31, 41, 42, 49, ...) land going
+#     forward, per the user's explicit "fixes go to main as before" decision.
+#   - feature/clean-versioning: the historical v3.2->v3.6-rca backfill chain (one PR per
+#     old tag, see VERSIONS.md) merges here, and each merge needs to cut its own clean
+#     version release the same way a main merge would -- that's the whole point of the
+#     backfill. The code for every backfill step is already present (feature/clean-
+#     versioning branched from main's tip, which already had v3.2 through v3.6-rca
+#     merged); each of those PRs only bumps VERSION/VERSIONS.md, it doesn't add new code.
+#
+# How the scheme works end to end (full convention in VERSIONS.md at the repo root):
+#   1. A PR that wants to cut a release bumps VERSION and adds a matching "### <version>"
+#      section to VERSIONS.md. validate-version.yml checks that PR and blocks merge if
+#      it's wrong (bad semver, undocumented, or not newer than the last release).
+#   2. On merge to either branch above, THIS workflow re-runs the identical checks
+#      (defense in depth -- a required PR check can be bypassed by an admin merge) via
+#      the same scripts/version_lib.sh, then tags and releases.
+#   3. If VERSION wasn't bumped in a given push (an ordinary commit), the tag already
+#      exists and this is a no-op.
+name: Release version
+
+on:
+  push:
+    branches: [main, feature/clean-versioning]
+    paths:
+      - VERSION
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Validate and compute release tag
+        id: ver
+        run: |
+          source scripts/version_lib.sh
+          VERSION="$(read_version)"
+          TAG="$(tag_for "$VERSION")"
+
+          if git rev-parse "$TAG" >/dev/null 2>&1; then
+            echo "already_tagged=true" >> "$GITHUB_OUTPUT"
+            echo "$TAG already exists -- nothing to do."
+            exit 0
+          fi
+
+          # Scope to tags reachable from HEAD (the branch just pushed to), matching
+          # validate-version.yml's base-ref scoping -- see version_lib.sh's
+          # latest_tagged_version() header. On a push, HEAD already *is* the branch in
+          # question, so this is "every tag this branch's own history has produced",
+          # which for main/feature/clean-versioning today is the same set the old
+          # unscoped call produced; it only diverges once a third long-lived release
+          # branch exists, so this keeps today's behavior and future-proofs it at once.
+          LATEST="$(latest_tagged_version HEAD)"
+          if ! version_is_greater "$VERSION" "$LATEST"; then
+            echo "::error::VERSION ($VERSION) must be strictly greater than the latest released version (${LATEST:-none})."
+            exit 1
+          fi
+
+          extract_versions_md_section "$VERSION" > /tmp/release_notes.md
+
+          echo "already_tagged=false" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Create tag and GitHub Release
+        if: steps.ver.outputs.already_tagged == 'false'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "${{ steps.ver.outputs.tag }}" -m "Release ${{ steps.ver.outputs.version }}"
+          git push origin "${{ steps.ver.outputs.tag }}"
+          gh release create "${{ steps.ver.outputs.tag }}" \
+            --title "${{ steps.ver.outputs.tag }}" \
+            --notes-file /tmp/release_notes.md

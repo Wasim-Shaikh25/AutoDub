@@ -1,0 +1,49 @@
+# Fast feedback on a PR that bumps VERSION: catches problems before merge, not after.
+# Shares its checking logic with release-version.yml via scripts/version_lib.sh so the
+# two workflows can't drift apart on what counts as valid (see that file's header).
+name: Validate version bump
+
+on:
+  pull_request:
+    paths:
+      - VERSION
+      - VERSIONS.md
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check VERSION is valid semver, documented in VERSIONS.md, and newer than the latest release
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+        run: |
+          source scripts/version_lib.sh
+          VERSION="$(read_version)"
+          echo "VERSION file: $VERSION"
+
+          extract_versions_md_section "$VERSION" > /tmp/section.txt
+          echo "Found matching VERSIONS.md section:"
+          cat /tmp/section.txt
+
+          # Compare only against releases already reachable from this PR's base branch,
+          # not the single global-latest tag across all branches -- a release already
+          # cut on the PR's own head branch (e.g. a long-lived branch with its own
+          # backfill/release history) must not collide with itself just because the
+          # base branch hasn't merged those commits yet. See version_lib.sh's
+          # latest_tagged_version() header for the full rationale.
+          git fetch origin "$BASE_REF" --quiet
+          LATEST="$(latest_tagged_version "origin/$BASE_REF")"
+          echo "Latest released version reachable from base branch '$BASE_REF': ${LATEST:-<none yet>}"
+          if ! version_is_greater "$VERSION" "$LATEST"; then
+            echo "::error::VERSION ($VERSION) must be strictly greater than the latest released version (${LATEST:-none}). Semver cannot go backward or repeat."
+            exit 1
+          fi
+
+          echo "VERSION bump to $VERSION is valid."
