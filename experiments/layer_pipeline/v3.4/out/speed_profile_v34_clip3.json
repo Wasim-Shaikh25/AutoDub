@@ -1,0 +1,203 @@
+{
+  "total_wall_s": 487.72,
+  "gpu_util_summary": {
+    "samples": 462,
+    "mean_pct": 57.7,
+    "p50_pct": 45.0,
+    "p90_pct": 97.0,
+    "max_pct": 100.0,
+    "peak_vram_mb": 42156.0
+  },
+  "stages": {
+    "l3_tts_synth": {
+      "wall_s": 191.97,
+      "pct": 39.4,
+      "calls": 111,
+      "avg_ms": 1729.5
+    },
+    "l3_llm_judge": {
+      "wall_s": 138.69,
+      "pct": 28.4,
+      "calls": 138,
+      "avg_ms": 1005.0
+    },
+    "l3_llm_rewrite": {
+      "wall_s": 42.03,
+      "pct": 8.6,
+      "calls": 40,
+      "avg_ms": 1050.7
+    },
+    "load_llm": {
+      "wall_s": 31.94,
+      "pct": 6.5,
+      "calls": 1,
+      "avg_ms": 31937.6
+    },
+    "l3_ser_emotion": {
+      "wall_s": 28.1,
+      "pct": 5.8,
+      "calls": 18,
+      "avg_ms": 1560.9
+    },
+    "source_asr_and_vad": {
+      "wall_s": 24.72,
+      "pct": 5.1,
+      "calls": 1,
+      "avg_ms": 24716.4
+    },
+    "load_tts": {
+      "wall_s": 14.93,
+      "pct": 3.1,
+      "calls": 1,
+      "avg_ms": 14933.1
+    },
+    "l3_back_asr": {
+      "wall_s": 10.06,
+      "pct": 2.1,
+      "calls": 111,
+      "avg_ms": 90.6
+    },
+    "load_aux_models": {
+      "wall_s": 7.4,
+      "pct": 1.5,
+      "calls": 1,
+      "avg_ms": 7401.7
+    },
+    "voice_analysis_source": {
+      "wall_s": 7.09,
+      "pct": 1.5,
+      "calls": 1,
+      "avg_ms": 7086.8
+    },
+    "load_whisper": {
+      "wall_s": 2.68,
+      "pct": 0.5,
+      "calls": 1,
+      "avg_ms": 2675.8
+    },
+    "mixing_and_export": {
+      "wall_s": 2.09,
+      "pct": 0.4,
+      "calls": 1,
+      "avg_ms": 2087.0
+    },
+    "l3_voice_feat": {
+      "wall_s": 1.78,
+      "pct": 0.4,
+      "calls": 111,
+      "avg_ms": 16.1
+    },
+    "l3_utmos": {
+      "wall_s": 1.73,
+      "pct": 0.4,
+      "calls": 100,
+      "avg_ms": 17.3
+    },
+    "l3_audio_dsp": {
+      "wall_s": 1.71,
+      "pct": 0.4,
+      "calls": 111,
+      "avg_ms": 15.4
+    },
+    "load_embedder": {
+      "wall_s": 1.65,
+      "pct": 0.3,
+      "calls": 1,
+      "avg_ms": 1648.2
+    },
+    "anchor_build_and_analysis": {
+      "wall_s": 0.01,
+      "pct": 0.0,
+      "calls": 1,
+      "avg_ms": 12.4
+    },
+    "speaker_clustering": {
+      "wall_s": 0.01,
+      "pct": 0.0,
+      "calls": 1,
+      "avg_ms": 6.7
+    },
+    "demucs": {
+      "wall_s": 0.0,
+      "pct": 0.0,
+      "calls": 1,
+      "avg_ms": 2.8
+    },
+    "name_pronunciation_map": {
+      "wall_s": 0.0,
+      "pct": 0.0,
+      "calls": 1,
+      "avg_ms": 0.5
+    }
+  },
+  "per_stage_gpu": {
+    "init": {
+      "mean_gpu_pct": 0.0,
+      "samples": 1
+    },
+    "load_whisper": {
+      "mean_gpu_pct": 0.0,
+      "samples": 3
+    },
+    "load_llm": {
+      "mean_gpu_pct": 1.2,
+      "samples": 26
+    },
+    "load_embedder": {
+      "mean_gpu_pct": 5.0,
+      "samples": 1
+    },
+    "load_aux_models": {
+      "mean_gpu_pct": 5.1,
+      "samples": 7
+    },
+    "source_asr_and_vad": {
+      "mean_gpu_pct": 58.5,
+      "samples": 24
+    },
+    "voice_analysis_source": {
+      "mean_gpu_pct": 5.4,
+      "samples": 7
+    },
+    "load_tts": {
+      "mean_gpu_pct": 53.4,
+      "samples": 14
+    },
+    "l3_tts_synth": {
+      "mean_gpu_pct": 42.4,
+      "samples": 178
+    },
+    "l3_llm_judge": {
+      "mean_gpu_pct": 94.7,
+      "samples": 131
+    },
+    "l3_back_asr": {
+      "mean_gpu_pct": 48.6,
+      "samples": 8
+    },
+    "l3_llm_rewrite": {
+      "mean_gpu_pct": 82.5,
+      "samples": 45
+    },
+    "l3_audio_dsp": {
+      "mean_gpu_pct": 37.2,
+      "samples": 4
+    },
+    "l3_ser_emotion": {
+      "mean_gpu_pct": 7.0,
+      "samples": 7
+    },
+    "l3_utmos": {
+      "mean_gpu_pct": 40.7,
+      "samples": 3
+    },
+    "l3_voice_feat": {
+      "mean_gpu_pct": 25.0,
+      "samples": 1
+    },
+    "mixing_and_export": {
+      "mean_gpu_pct": 0.0,
+      "samples": 2
+    }
+  }
+}
