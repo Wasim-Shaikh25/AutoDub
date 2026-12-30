@@ -1467,6 +1467,25 @@ def run_pipeline(args, shared_models: dict | None = None):
         use_draft_turbo: bool = False, compute_full_emo: bool = True,
         next_boundary_s: float | None = None,
     ) -> dict:
+        # Item 25 (robotic sound): enforce the exaggeration/cfg_weight safety band at this single
+        # choke point -- every TTS call in this function (round-0, seed-2, rewrite rounds, the
+        # late-line retry/safety-net passes, and the pre-stacking emotion boost) funnels through
+        # here, so clamping here protects all of them instead of relying on each call site to
+        # remember to apply MAX_EXAG_ROBUST/MIN_CFG_W_ROBUST itself.
+        _req_exag, _req_cfg_w = exag, cfg_w
+        exag = min(exag, MAX_EXAG_ROBUST)
+        cfg_w = max(cfg_w, MIN_CFG_W_ROBUST)
+        if exag != _req_exag or cfg_w != _req_cfg_w:
+            print(
+                f"[ROBUST-CLAMP] dialogue_id={item.get('dialogue_id')} seed={seed} "
+                f"requested(exag={_req_exag:.3f}, cfg_w={_req_cfg_w:.3f}) -> "
+                f"clamped(exag={exag:.3f}, cfg_w={cfg_w:.3f}); "
+                f"a lower cfg_weight/higher exaggeration was requested to chase timing/emotion "
+                f"but was overridden to avoid robotic-sounding output (item 25). If this call "
+                f"came from the late-line retry/safety-net path, timing may suffer as a result.",
+                flush=True,
+            )
+
         anch_rec = anchors[anchor_key]
         style_paths = anch_rec.get("style_paths", {})
         prompt_path = style_paths.get(anchor_style, anch_rec["path"])
