@@ -52,6 +52,54 @@ Scope: CPU root-cause of v3.5.3 GPU regressions on `dash` and `party`, surgical 
   - Lightly denoise/de-reverb (e.g., spectral gate / DeepFilterNet or VoiceFixer pre-clean on voice_refs only, never on the original mix) when registering cloned character references.
   - Cap Chatterbox `exag <= 0.75` (or replace Chatterbox with IndexTTS-2.5 dual-prompt, which decouples speaker identity from emotion intensity).
 
+#### 1.3.1 Implemented CPU fix (item 25, branch `fix/robotic-voice-item25`)
+
+No GPU session was run for this change (no GPU access for this task; CPU-only investigation per the
+handoff). Everything below is reasoned from the root-cause evidence above and verified with
+unit tests on synthetic audio, not with a real listen -- **flagging this explicitly: GPU UTMOS
+re-scoring of `party`/`dash` is still needed to confirm the actual improvement.**
+
+1. **Exaggeration/cfg_weight cap (amplifying cause, fix #2 above)** -- `emotion_to_tts_controls_v35`
+   in both `M/v35_emotion_and_chunking.py` and `D/code/v35_emotion_and_chunking.py` now clamps every
+   emotion/gender branch to `MAX_EXAG_ROBUST = 0.75` / `MIN_CFG_W_ROBUST = 0.30` (previously up to
+   1.22 / down to 0.20). The two call sites in `layer_dub_v35.py` that built their own, higher caps
+   (`ex2 = min(0.88/1.15, ...)` and the post-gate `m_cap = 0.90/1.20` boost) were updated to reuse the
+   same constants.
+   - **Also fixed a real bug, not just a cap**: the "mandatory pre-stacking verification gate"
+     (`layer_dub_v35.py`, around the `gate_nat`/`gate_emo` check) treated "naturalness failed" and
+     "emotion failed" the same way -- both triggered a retry that *raised* exaggeration and *lowered*
+     cfg_weight. For a line that already failed the UTMOS gate (robotic), pushing exaggeration higher
+     can only make it more robotic; there was no path that tried a calmer retry. The gate now branches:
+     `gate_nat` failing alone pulls exaggeration down and cfg_weight up (calmer, closer to the
+     reference) instead of boosting them.
+2. **Reference noise floor, independent of duration (primary cause, fix #1 above)** -- the 7.10 s and
+   7.42 s party references that still scored 0/4 ROBOTIC prove duration (`REF_MIN_S = 6.0`) alone
+   does not catch Demucs separation noise riding along in an otherwise long-enough stem. Added to
+   `D/code/v353_voice_refs.py` (the dev line is where per-character clone references live; `M/` does
+   not have `v353_voice_refs.py` yet):
+   - `estimate_snr_db(x, sr)`: a frame-RMS estimate of active-speech level minus the noise floor from
+     the quietest non-silent frames (`MIN_REF_SNR_DB = 18.0`).
+   - `select_reference()` now penalizes low-SNR candidates in its scoring (on top of the existing
+     music-bleed and duration checks), so a shorter-but-cleaner segment is preferred over a
+     longer-but-noisier one when both exist.
+   - `build_reference_audio()` re-runs `denoise()` with a higher `strength` when the first pass still
+     leaves the segment below `MIN_REF_SNR_DB`.
+   - The registry entry written by `resolve_voice_references()` now records `reference_snr_db` and
+     sets `reference_status` to `noisy_reference` / `short_and_noisy_reference` (new, in addition to
+     the existing `short_reference`) when the final built reference is still below the SNR bar, and a
+     stored reference flagged this way is now retried against a fresh `select_reference()` call the
+     same way a `short_reference` already was (previously only duration triggered a retry).
+3. **Tests**: `D/code/test_v353_robotic_fix.py` (exaggeration/cfg_weight bounds across every
+   emotion/gender/intensity/arousal combination, `estimate_snr_db` on a synthetic clean-vs-noisy
+   speech-like signal, `denoise` strength comparison, and a `build_reference_audio` end-to-end SNR
+   check) and `M/test_v353_robotic_fix.py` (the exaggeration/cfg_weight bound check only, since `M/`
+   does not have the voice-ref module). Both pass on CPU with no model downloads.
+4. **What this does not fix / still open**: IndexTTS-2.5 integration (item 26/45/49, still the
+   stronger long-term fix per the comparison below) is unchanged. The SNR gate is a cheap broadband
+   proxy -- it will not catch every kind of separation artifact (e.g. musical noise/reverb smear that
+   doesn't show up as a simple noise floor), so **a GPU re-render of `party` and `dash` with UTMOS
+   scoring is the next required step** to confirm this actually moves UTMOS up, before relying on it.
+
 ---
 
 ## 2. v3.6 Expressive Backend Plan (`--tts-backend {chatterbox,indextts25}`)

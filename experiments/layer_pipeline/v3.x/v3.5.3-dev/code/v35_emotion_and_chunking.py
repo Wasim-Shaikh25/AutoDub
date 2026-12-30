@@ -68,51 +68,67 @@ CHATTERBOX_SUPPORTED_LANGS = {
 }
 
 
+# v3.6 item 25 ("robotic sound") root cause #2: exaggeration values up to 1.03-1.22 and cfg_weight
+# floors down to 0.20-0.29 (see v3.x/v3.6/NOTES.md section 1.3) push Chatterbox far outside the
+# regime it was tuned in, which audibly worsens UTMOS naturalness -- especially stacked on top of
+# short/noisy Demucs-separated clone references (root cause #1, handled in v353_voice_refs.py).
+# Cap exaggeration and floor cfg_weight for every emotion/gender combination so a single line can
+# never land in the "robotic" zone regardless of how high intensity/arousal pushes the raw formula.
+MAX_EXAG_ROBUST = 0.75
+MIN_CFG_W_ROBUST = 0.30
+
+
 def emotion_to_tts_controls_v35(
     target_emo: str, intensity: float, arousal: float, valence: float, gender: str = "M"
 ) -> tuple[float, float, float, str]:
     """Map 15-emotion target + continuous intensity/arousal to (temperature, exaggeration, cfg_weight, anchor_style).
     Male voices use slightly moderated exaggeration caps to stay expressive without cracking into female F0 (>172Hz).
+    Exaggeration is further capped at MAX_EXAG_ROBUST and cfg_weight floored at MIN_CFG_W_ROBUST for every
+    branch (item 25, robotic sound): earlier per-emotion caps (up to 1.22) and cfg_weight floors (down to
+    0.20) were well outside Chatterbox's naturalness-preserving range.
     """
     emo = target_emo if target_emo in EMO_TO_STYLE else "neutral"
     inten = max(0.0, min(1.0, float(intensity)))
     aro = max(0.0, min(1.0, float(arousal)))
     boost = 0.5 * inten + 0.5 * aro
     style = EMO_TO_STYLE[emo]
-    m_cap = 0.88 if gender == "M" else 1.15
+    m_cap = min(MAX_EXAG_ROBUST, 0.88 if gender == "M" else 1.15)
+
+    def _clamp(temp, ex, cfg_w):
+        return (round(temp, 2), round(min(MAX_EXAG_ROBUST, ex), 2), round(max(MIN_CFG_W_ROBUST, cfg_w), 2), style)
 
     if emo == "shouting":
         ex = min(1.02 if gender == "M" else 1.22, 0.90 + 0.22 * boost)
-        return (round(0.64 + 0.12 * boost, 2), round(ex, 2), round(0.34 - 0.08 * boost, 2), style)
+        return _clamp(0.64 + 0.12 * boost, ex, 0.34 - 0.08 * boost)
     if emo == "angry":
         ex = min(m_cap, 0.74 + 0.22 * boost)
-        return (round(0.56 + 0.12 * boost, 2), round(ex, 2), round(0.38 - 0.09 * boost, 2), style)
+        return _clamp(0.56 + 0.12 * boost, ex, 0.38 - 0.09 * boost)
     if emo == "disgusted":
         ex = min(m_cap, 0.70 + 0.18 * boost)
-        return (round(0.54 + 0.10 * boost, 2), round(ex, 2), round(0.42 - 0.08 * boost, 2), style)
+        return _clamp(0.54 + 0.10 * boost, ex, 0.42 - 0.08 * boost)
     if emo in ("happy", "laughing"):
         ex = min(m_cap, 0.72 + 0.20 * boost)
-        return (round(0.56 + 0.12 * boost, 2), round(ex, 2), round(0.40 - 0.08 * boost, 2), style)
+        return _clamp(0.56 + 0.12 * boost, ex, 0.40 - 0.08 * boost)
     if emo == "surprised":
         ex = min(m_cap, 0.76 + 0.20 * boost)
-        return (round(0.58 + 0.12 * boost, 2), round(ex, 2), round(0.38 - 0.08 * boost, 2), style)
+        return _clamp(0.58 + 0.12 * boost, ex, 0.38 - 0.08 * boost)
     if emo in ("fearful", "nervous"):
         ex = min(m_cap, 0.72 + 0.18 * boost)
-        return (round(0.54 + 0.12 * boost, 2), round(ex, 2), round(0.40 - 0.08 * boost, 2), style)
+        return _clamp(0.54 + 0.12 * boost, ex, 0.40 - 0.08 * boost)
     if emo == "sarcastic":
         ex = min(m_cap, 0.66 + 0.18 * boost)
-        return (round(0.52 + 0.10 * boost, 2), round(ex, 2), round(0.44 - 0.08 * boost, 2), style)
+        return _clamp(0.52 + 0.10 * boost, ex, 0.44 - 0.08 * boost)
     if emo in ("crying", "pleading"):
         ex = min(m_cap, 0.72 + 0.20 * boost)
-        return (round(0.52 + 0.12 * boost, 2), round(ex, 2), round(0.48 - 0.08 * boost, 2), style)
+        return _clamp(0.52 + 0.12 * boost, ex, 0.48 - 0.08 * boost)
     if emo == "sad":
         ex = min(0.80, 0.62 + 0.16 * boost)
-        return (round(0.46 + 0.08 * boost, 2), round(ex, 2), round(0.54 - 0.06 * boost, 2), style)
+        return _clamp(0.46 + 0.08 * boost, ex, 0.54 - 0.06 * boost)
     if emo == "tender":
-        return (round(0.45 + 0.08 * boost, 2), round(0.56 + 0.16 * boost, 2), round(0.54 - 0.06 * boost, 2), style)
+        return _clamp(0.45 + 0.08 * boost, 0.56 + 0.16 * boost, 0.54 - 0.06 * boost)
     if emo in ("whispering", "sighing"):
-        return (round(0.43 + 0.08 * boost, 2), round(0.52 + 0.14 * boost, 2), round(0.56 - 0.06 * boost, 2), style)
-    return (round(0.44 + 0.08 * aro, 2), round(0.48 + 0.12 * aro, 2), round(0.50 - 0.06 * aro, 2), "neutral")
+        return _clamp(0.43 + 0.08 * boost, 0.52 + 0.14 * boost, 0.56 - 0.06 * boost)
+    return _clamp(0.44 + 0.08 * aro, 0.48 + 0.12 * aro, 0.50 - 0.06 * aro)
 
 
 class _EmoDimHead(nn.Module):
