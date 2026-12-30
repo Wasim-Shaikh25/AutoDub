@@ -23,6 +23,7 @@ import torch
 # Import battle-tested v3.4 DSP / ASR / LLM / Demucs / placement helpers
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import layer_dub_v34 as v34
+import v353_fixes as fx353
 from v35_ledger import PipelineLedger
 from v35_baseline_compat import (
     UnifiedRngGuard,
@@ -927,15 +928,21 @@ def run_pipeline(args, shared_models: dict | None = None):
             locked_anch = item["locked_anchor"]
             orig_v_db = item["orig_vocals_rms_db"]
             orig_m_db = item["orig_mix_rms_db"]
-            if item.get("is_bg_speech", False):
-                # Background speech keeps its own original quieter RMS level!
-                target_db = max(-28.0, min(-15.0, orig_v_db))
+            if cfg.baseline == "v3.2":
+                if item.get("is_bg_speech", False):
+                    target_db = max(-28.0, min(-15.0, orig_v_db))
+                else:
+                    if orig_v_db < -40.0:
+                        orig_v_db = orig_m_db - 1.5
+                    target_db = orig_v_db + 1.5 if orig_v_db < -18.0 else orig_v_db
+                    target_db = max(-19.5, min(-12.5, target_db))
+                    target_db = min(target_db, orig_m_db + 2.8)
             else:
+                # v3.5.3.2: no -19.5 dB floor; each line targets its own source level
                 if orig_v_db < -40.0:
                     orig_v_db = orig_m_db - 1.5
-                target_db = orig_v_db + 1.5 if orig_v_db < -18.0 else orig_v_db
-                target_db = max(-19.5, min(-12.5, target_db))
-                target_db = min(target_db, orig_m_db + 2.8)
+                target_db = fx353.target_level_v353(orig_v_db, bool(item.get("is_bg_speech", False)))
+                target_db = max(-40.0, min(-12.5, target_db))
 
             if cfg.emotion_controls:
                 base_temp, base_exag, base_cfg, anch_style = emotion_to_tts_controls_v35(
@@ -1174,6 +1181,8 @@ def run_pipeline(args, shared_models: dict | None = None):
             en_minus_sub_onset_ms = round((best["placed_start"] - item["start"]) * 1000.0)
             gate_no_early_onset = (en_minus_ko_onset_ms >= -50)
             gate_gender_match = bool(best["gate_c"] and (best["dub_g"] == item["orig_gender"]))
+            _pg = fx353.pitch_distance_gate(item.get("orig_f0_hz"), win_feat.get("f0_med") if isinstance(win_feat, dict) else None)
+            item["v353_pitch_gate"] = _pg
             pre_stack_verified = bool(
                 best["meaning_ok"] and best["gate_b"] and gate_gender_match and best["gate_end"]
                 and best["gate_cut"] and gate_no_silence and gate_no_early_onset
@@ -1184,6 +1193,8 @@ def run_pipeline(args, shared_models: dict | None = None):
                 "internal_silence_ms": internal_silence_ms, "gate_no_silence": gate_no_silence,
                 "en_minus_ko_onset_ms": en_minus_ko_onset_ms, "en_minus_sub_onset_ms": en_minus_sub_onset_ms,
                 "gate_no_early_onset": gate_no_early_onset, "gate_gender_match": gate_gender_match,
+                "pitch_semitones_dub_vs_src": (item.get("v353_pitch_gate") or {}).get("semitones"),
+                "gate_pitch": (item.get("v353_pitch_gate") or {}).get("gate_pitch"),
                 "emo_emb_cos": emo_m["emo_emb_cos"], "arousal_delta": emo_m["arousal_delta"], "emo_pass": emo_m["emo_pass"],
             })
             sec_placements.append({
