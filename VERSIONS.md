@@ -42,6 +42,18 @@ every version released from here on, each with one clear explanation.
 
 <!-- Newest first. Add new entries directly below this line, above 1.0.0. -->
 
+### 1.5.0 — 2026-12-30
+
+**What this is**: corresponds to old tag `v3.5.3.2` (commit `096e556`, "Merge v3.5.3.2
+(PR #42)"): per-stem level matching (removes the old -19.5 dB floor) plus pitch-distance
+telemetry — handoff item 27 ("loudness matched per character's own track").
+
+**Why MINOR**: listed as a feature item in the handoff, not a fix — it changes *how*
+loudness matching works per-character, a real behavioral capability addition, even
+though the diff itself is small (3 files, ~40 lines). Diff size isn't used as the
+MAJOR/MINOR/PATCH signal in this backfill (see `1.3.0`'s note); what the project's own
+handoff calls a feature vs. a fix is.
+
 ### 1.4.0 — 2026-12-30
 
 **What this is**: corresponds to old tag `v3.5.3.1` (commit `248090a`, "Merge v3.5.3.1
