@@ -29,9 +29,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "v3.6"))
 import late_line_fix
 import layer_dub_v34 as v34
 import v353_fixes as fx353
+
+# v3.6 item 49: optional alternative TTS backend (IndexTTS-2.5) behind
+# --tts-backend. Default pipeline behaviour is untouched; see tts_backends.py
+# docstring for what is real vs. stubbed in this environment.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "v3.6"))
+import tts_backends as v36tts
 # v3.6 item 31: real SepFormer-based overlapping-speaker audio separation (analysis-only; does not
 # touch timing/placement/mixing, which were already correct -- see overlap_speaker_split.py docstring).
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "v3.6"))
 try:
     import overlap_speaker_split as ovsplit
 except Exception:
@@ -255,6 +260,19 @@ def main():
     ap.add_argument("--preserve-nonverbals", dest="preserve_nonverbals", action="store_true", default=None)
     ap.add_argument("--no-nonverbals", dest="preserve_nonverbals", action="store_false")
     ap.add_argument("--probe-indextts2", action="store_true", default=False)
+    ap.add_argument("--tts-backend", default="chatterbox", choices=["chatterbox", "indextts25"],
+                     help="v3.6 item 49: TTS engine. 'chatterbox' (default) is the unchanged v3.5.3 path. "
+                          "'indextts25' requires scripts/install_indextts2.sh on a GPU box; falls back to "
+                          "chatterbox with a logged reason if the real package is not importable.")
+    ap.add_argument("--indextts-emo-alpha", type=float, default=0.65,
+                     help="IndexTTS-2.5 only: weight of the emotion-reference prompt vs. the speaker prompt.")
+    ap.add_argument("--rerank-n", type=int, default=3,
+                     help="IndexTTS-2.5 only: generate N candidate takes per line and pick the best "
+                          "(v36tts.select_best_of_n), before the usual back-ASR/timing gates run.")
+    ap.add_argument("--energy-transfer", action="store_true", default=False,
+                     help="IndexTTS-2.5 only: duration-preserving RMS envelope transfer from the source "
+                          "Korean line onto the winning English take (v36tts.energy_envelope_transfer).")
+    ap.add_argument("--energy-transfer-strength", type=float, default=0.65)
     ap.add_argument("--overlap-speaker-split", dest="overlap_speaker_split", action="store_true", default=None,
                     help="v3.6 item 31: separate overlapping-speaker audio (SepFormer) before analysing each line; default on except under --baseline v3.2")
     ap.add_argument("--no-overlap-speaker-split", dest="overlap_speaker_split", action="store_false")
@@ -1093,6 +1111,91 @@ def run_pipeline(args, shared_models: dict | None = None):
     if cfg.debias_valence:
         print(f"[VALENCE-DEBIAS] ko_val_mean={ko_val_mean:.3f}, online_val_bias={online_val_bias:.3f}", flush=True)
 
+    # v3.6 item 49: build the IndexTTS-2.5 backend once if requested. Logged
+    # fallback happens at most once per run, not once per line.
+    _indextts25_backend = None
+    _indextts25_unavailable_reason = None
+    if getattr(args, "tts_backend", "chatterbox") == "indextts25":
+        _indextts25_backend = v36tts.build_backend("indextts25")
+        if not _indextts25_backend.is_available():
+            _indextts25_unavailable_reason = repr(getattr(_indextts25_backend, "_import_error", "unknown"))
+            print(
+                f"[TTS-BACKEND] --tts-backend indextts25 requested but the real IndexTTS-2.5 package "
+                f"is not importable here ({_indextts25_unavailable_reason}). Every line will fall back "
+                f"to {chosen_tts} (Chatterbox). Run scripts/install_indextts2.sh on a GPU box with "
+                f"internet access to use the real backend.",
+                flush=True,
+            )
+
+    def _synth_with_indextts25_or_fallback(tts_in, prompt_path, item, hard_max_end, det_s, temp, exag, cfg_w):
+        """Best-of-N IndexTTS-2.5 synthesis with automatic Chatterbox fallback.
+        Returns (wav, sample_rate, engine_used_str). Falls back on ANY failure
+        -- unavailable package, or every candidate raising -- never leaves a
+        line without audio."""
+        if _indextts25_backend is None or not _indextts25_backend.is_available():
+            with prof.track("l3_tts_synth"):
+                with tts_lock:
+                    wav = rng_guard.run_seeded(det_s, synth_tts_v35, tts_model, chosen_tts, tts_in, prompt_path, target_lang, temp, exag, cfg_w)
+            return wav, tts_sr, f"{chosen_tts}(fallback_from_indextts25)"
+
+        emo_s = max(0.0, float(item["snap_start"]))
+        emo_e = max(emo_s + 0.05, float(item["ko_active_end"]))
+        i0, i1 = int(emo_s * orig_sr), min(len(vocals_mono), int(emo_e * orig_sr))
+        emo_ref_wav = np.asarray(vocals_mono[i0:i1], dtype=np.float32) if i1 > i0 else None
+
+        n = max(1, int(getattr(args, "rerank_n", 3)))
+        candidates: list[v36tts.CandidateMetrics] = []
+        wavs: dict[str, tuple] = {}
+        with prof.track("l3_tts_synth_indextts25_rerank"):
+            for k in range(n):
+                cid = f"k{k}"
+                seed_k = _det_seed(item["dialogue_id"], "tts_indextts25", det_s + k)
+                try:
+                    with tts_lock:
+                        wav_k, sr_k = _indextts25_backend.synthesize(
+                            tts_in, prompt_path, target_lang=target_lang,
+                            temperature=temp, exaggeration=exag, cfg_weight=cfg_w,
+                            emo_ref_wav=emo_ref_wav, emo_ref_sr=orig_sr,
+                            emo_alpha=float(getattr(args, "indextts_emo_alpha", 0.65)),
+                            seed=seed_k,
+                        )
+                except v36tts.BackendUnavailableError as e:
+                    print(f"[TTS-BACKEND] indextts25 candidate {cid} for {item['dialogue_id']} failed: {e}; "
+                          f"falling back to {chosen_tts} for this line.", flush=True)
+                    candidates = []
+                    break
+                wav_k = v34.trim_silence(wav_k, sr_k, thresh_db=-42.0, pad_s=0.020)
+                wavs[cid] = (wav_k, sr_k)
+                with asr_lock:
+                    heard_k, _ = v34.transcribe_16k_full(asr_model, wav_k, sr_k, need_words=False, language=target_lang)
+                word_ov_k = compute_word_overlap_v35(tts_in, heard_k)
+                has_rep_k = v34.detect_repetition(v34.normalize_words(heard_k))
+                noun_ok_k = v34.check_proper_nouns_heard(tts_in, heard_k)
+                dur_k = wav_k.size / sr_k
+                window_s = max(0.05, hard_max_end - item["snap_start"])
+                late_ms_k = max(0.0, round((dur_k - window_s) * 1000.0))
+                candidates.append(v36tts.CandidateMetrics(
+                    candidate_id=cid, late_ms=late_ms_k, crosses_next=False,
+                    trunc_s=0.0, word_overlap=word_ov_k, noun_ok=noun_ok_k,
+                    has_repetition=has_rep_k,
+                ))
+
+        if not candidates:
+            with prof.track("l3_tts_synth"):
+                with tts_lock:
+                    wav = rng_guard.run_seeded(det_s, synth_tts_v35, tts_model, chosen_tts, tts_in, prompt_path, target_lang, temp, exag, cfg_w)
+            return wav, tts_sr, f"{chosen_tts}(fallback_from_indextts25)"
+
+        winner, reason = v36tts.select_best_of_n(candidates)
+        wav, sr = wavs[winner.candidate_id]
+        if getattr(args, "energy_transfer", False) and emo_ref_wav is not None and emo_ref_wav.size > 0:
+            emo_ref_at_sr = v34.resample_audio(emo_ref_wav, orig_sr, sr) if orig_sr != sr else emo_ref_wav
+            wav = v36tts.energy_envelope_transfer(
+                emo_ref_at_sr, wav, strength=float(getattr(args, "energy_transfer_strength", 0.65)),
+            )
+        print(f"[TTS-BACKEND] {item['dialogue_id']}: indextts25 best-of-{n} picked {winner.candidate_id} ({reason})", flush=True)
+        return wav, sr, "IndexTTS-2.5"
+
     def eval_candidate_v35(
         cand_text: str, meaning_ok: bool, meaning_sim: float, meaning_verdict: str,
         anchor_key: str, anchor_style: str, seed: int, temp: float, exag: float, cfg_w: float,
@@ -1107,7 +1210,12 @@ def run_pipeline(args, shared_models: dict | None = None):
 
         engine_used = "ChatterboxTurboTTS" if (use_draft_turbo and turbo_model is not None) else chosen_tts
         det_s = _det_seed(item["dialogue_id"], f"tts_{engine_used}", seed)
-        if engine_used == "ChatterboxTurboTTS":
+        use_indextts25 = (getattr(args, "tts_backend", "chatterbox") == "indextts25") and not (use_draft_turbo and turbo_model is not None)
+        if use_indextts25:
+            wav, cur_sr, engine_used = _synth_with_indextts25_or_fallback(
+                tts_in, prompt_path, item, hard_max_end, det_s, temp, exag, cfg_w,
+            )
+        elif engine_used == "ChatterboxTurboTTS":
             with prof.track("l3_tts_turbo_draft"):
                 with turbo_lock:
                     wav = rng_guard.run_seeded(det_s, synth_tts_v35, turbo_model, "ChatterboxTurboTTS", tts_in, prompt_path, target_lang, temp, exag, cfg_w)
