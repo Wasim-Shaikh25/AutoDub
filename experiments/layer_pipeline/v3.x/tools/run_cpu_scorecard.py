@@ -6,7 +6,7 @@ Uses the exact same ChatterboxTTS model & settings as GPU, with Qwen2.5-0.5B-Ins
 as the CPU LLM substitute (Qwen2.5-7B-Instruct OOMs on 15 GiB RAM).
 """
 from __future__ import annotations
-import argparse, copy, json, os, shutil, subprocess, sys, time, traceback
+import argparse, copy, random, json, os, shutil, subprocess, sys, time, traceback
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -245,6 +245,9 @@ def main():
             episode_background=None,
         )
 
+        random.seed(42)
+        np.random.seed(42)
+        torch.manual_seed(42)
         cb.reset_stats()
         t0 = time.perf_counter()
         print(f"\n[CPU-SCORECARD] === Running {sc} ({prefix}, baseline={args.baseline}) ===", flush=True)

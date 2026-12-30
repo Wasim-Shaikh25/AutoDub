@@ -27,3 +27,14 @@ All scorecards below are **CPU-only with REAL ChatterboxTTS synthesis** (8 CPU t
 - **Before -> After**: Identical to `exp-v3.5.2` CPU baseline (no pipeline behavior change): party Core 2/3, Timing 3/3, Emo 2/3, LvlDiff 4.52 dB; dash Core 1/4, Timing 4/4, Emo 0/4, LvlDiff 4.87 dB.
 - **v3.2 golden reproduction**: PASS (party Core 2/2, Timing 2/2, 0 late, 0 overlaps, 0 leaks, 50.3s).
 - **Decision**: **MERGED & TAGGED `exp-v3.5.3.1`**.
+
+### `exp-v3.5.3.2` — Per-Stem Level Matching (No -19.5 dB Floor) + Pitch-Distance Telemetry
+- **Feature**: Replace `-19.5 dB` loudness floor with `fx353.target_level_v353(orig_v_db, is_bg_speech)` (gated on `baseline != "v3.2"`), plus `pitch_semitones_dub_vs_src` / `gate_pitch` telemetry.
+- **Deterministic CPU Baseline (`v352_det`, `--recorded-bg`, `--max-tts-calls 6`, seed 42)**:
+  - party: 7 lines | All-Col 2/7 | Core 3/7 | Timing 5/7 | Emo 4/7 | Late 0 | Ov 0 | Leaks 0 | PitchFail 4 | NV 11 | Mean |LvlDiff| **3.19 dB** (343.0s, TTS 202.7s)
+  - dash: 5 lines | All-Col 0/5 | Core 1/5 | Timing 4/5 | Emo 2/5 | Late 0 | Ov 0 | Leaks 0 | PitchFail 5 | NV 4 | Mean |LvlDiff| **5.53 dB** (302.8s, TTS 193.5s)
+- **After (`v353_2_det`)**:
+  - party: 7 lines | All-Col 2/7 | Core 3/7 | Timing 5/7 | Emo 4/7 | Late 0 | Ov 0 | Leaks 0 | PitchFail 4 | NV 11 | Mean |LvlDiff| **0.17 dB** (-3.02 dB!) (368.1s, TTS 206.9s)
+  - dash: 5 lines | All-Col 0/5 | Core 1/5 | Timing 4/5 | Emo **3/5 (+1)** | Late 0 | Ov 0 | Leaks 0 | PitchFail 5 | NV 4 | Mean |LvlDiff| **2.11 dB** (-3.42 dB!) (320.4s, TTS 202.9s)
+- **v3.2 golden reproduction**: Gated on `baseline != "v3.2"` (unchanged -> PASS).
+- **Decision**: **MERGED & TAGGED `exp-v3.5.3.2`** (zero regressions; huge level-matching improvement +1 dash emo).
