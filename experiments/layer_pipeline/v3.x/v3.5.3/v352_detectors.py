@@ -33,13 +33,32 @@ def predict_wavlm_large_dim(model, arr16k: np.ndarray, device="cuda") -> dict:
 _SV_TAG = re.compile(r"<\|([^|]+)\|>")
 
 def load_sensevoice(device="cuda"):
+    """v3.5.3: reuse ONE local copy of SenseVoiceSmall when present (HF cache or explicit dir) instead of a
+    second ModelScope download of the same 936 MB checkpoint."""
+    import os
     from funasr import AutoModel
+    local = os.environ.get("SENSEVOICE_DIR")
+    if not local:
+        try:
+            from huggingface_hub import snapshot_download
+            cand = snapshot_download("FunAudioLLM/SenseVoiceSmall", local_files_only=True)
+            if os.path.exists(os.path.join(cand, "model.pt")):
+                local = cand
+        except Exception:
+            local = None
+    if local:
+        return AutoModel(model=local, trust_remote_code=False, device=device, disable_update=True)
     return AutoModel(model="iic/SenseVoiceSmall", trust_remote_code=False, device=device, disable_update=True)
 
 
 def predict_sensevoice(model, wav_path: str, lang: str = "ko") -> dict:
-    res = model.generate(input=wav_path, cache={}, language=(lang if lang in ("zh", "en", "yue", "ja", "ko") else "auto"),
-                         use_itn=False, ban_emo_unk=False)
+    # v3.5.3: ask for the best real emotion as well (ban_emo_unk=True). With ban_emo_unk=False this
+    # checkpoint answered <|EMO_UNKNOWN|> on every party/dash line AND on the angry anchor, which the
+    # fusion then flattened to neutral. The unconstrained tag is kept in "cat_raw" for the record.
+    lang_ = lang if lang in ("zh", "en", "yue", "ja", "ko") else "auto"
+    res0 = model.generate(input=wav_path, cache={}, language=lang_, use_itn=False, ban_emo_unk=False)
+    raw0 = res0[0]["text"] if res0 else ""
+    res = model.generate(input=wav_path, cache={}, language=lang_, use_itn=False, ban_emo_unk=True)
     raw = res[0]["text"] if res else ""
     tags = _SV_TAG.findall(raw)
     emo = "unknown"
@@ -51,7 +70,9 @@ def predict_sensevoice(model, wav_path: str, lang: str = "ko") -> dict:
         elif tl in ("laughter", "cry", "sneeze", "breath", "cough", "applause", "bgm", "speech", "event_unk"):
             events.append(tl)
     conf = 1.0 if emo not in ("unknown", "emo_unknown") else 0.0
-    return {"cat": emo, "conf": conf, "events": events, "raw": raw}
+    raw_tags = [t.lower() for t in _SV_TAG.findall(raw0)]
+    cat_raw = next((t for t in raw_tags if t in ("happy", "sad", "angry", "neutral", "fearful", "disgusted", "surprised", "emo_unknown")), "unknown")
+    return {"cat": emo, "conf": conf, "events": events, "raw": raw, "cat_raw": cat_raw, "raw_unconstrained": raw0}
 
 
 # ---------------- emotion2vec+ large ----------------

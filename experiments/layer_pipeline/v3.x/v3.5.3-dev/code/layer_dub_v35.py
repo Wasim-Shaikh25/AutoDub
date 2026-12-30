@@ -879,6 +879,50 @@ def run_pipeline(args, shared_models: dict | None = None):
                     it["target_emo_cat"] = _fused["final_emotion"]
                 if _fused.get("final_intensity") is not None:
                     it["target_intensity"] = float(_fused["final_intensity"])
+        # v3.6 (item 43): unconditional text-polarity/topic override, independent of char-stems
+        # availability -- a sad or death-topic line must never be synthesized as "happy", regardless of
+        # what the dims/sensevoice fusion above decided from (possibly Demucs-degraded) acoustic features
+        # alone. The char-stem-gated em353.pipeline_emotion block later in this function (step
+        # "v353_character_emotion") still runs afterward and refines this further once per-character
+        # stems are available; this block guarantees the "never happy" rule even when they are not.
+        if cfg.baseline != "v3.2":
+            import v353_emotion as em353
+            for it in snapped:
+                if not it.get("has_speech", True):
+                    continue
+                did = it["dialogue_id"]
+                sv = v353_sv_votes.get(did) or {"cat_raw": "unknown", "cat": "unknown"}
+                dims = {
+                    "arousal": float(it.get("ko_arousal", 0.5)),
+                    "valence": float(it.get("ko_valence", 0.5)),
+                    "dominance": float(it.get("ko_dominance", 0.5)),
+                }
+                neighbors = []
+                for other in snapped:
+                    if other is it or other.get("is_bg_speech"):
+                        continue
+                    gap = max(float(other["start"]) - float(it["end"]), float(it["start"]) - float(other["end"]), 0.0)
+                    if gap <= 5.0:
+                        neighbors.append({"dialogue_id": other["dialogue_id"], "text": other.get("ref_text", ""),
+                                          "source_text": other.get("ko_asr", "")})
+                dec = em353.pipeline_emotion(sv, dims, it.get("ref_text", ""), it.get("ko_asr", ""), neighbors)
+                previous = it.get("target_emo_cat")
+                if dec["emotion"] != previous:
+                    print(f"[EMO-v353] {did} {previous} -> {dec['emotion']} | {dec['ledger_emotion_reason']}", flush=True)
+                it["target_emo_cat"] = dec["emotion"]
+                it["is_emotional"] = dec["emotion"] != "neutral" or float(it.get("target_intensity") or 0) >= 0.48
+                fused = dict(it.get("emotion_fusion") or {})
+                fused.update({
+                    "final_emotion": dec["emotion"],
+                    "category_owner": dec["owner"],
+                    "v353_emotion": {
+                        "previous_pipeline_emotion": previous,
+                        "text_polarity": dec["text_polarity"],
+                        "topic_death_violence_accusation": dec["topic_death_violence_accusation"],
+                        "reason": dec["ledger_emotion_reason"],
+                    },
+                })
+                it["emotion_fusion"] = fused
 
     show_ds = ShowDataset(Path(args.show_dataset)) if args.show_dataset else None
     v353_voice_refs = {}
@@ -1338,23 +1382,39 @@ def run_pipeline(args, shared_models: dict | None = None):
     with prof.track("name_pronunciation_map"):
         saved_glossary = dict(show_ds.translations.get("glossary", {})) if show_ds else {}
         if target_lang == "en":
+            # v3.6: build the canonical spelling map and apply it to ref_text FIRST, so the
+            # pronunciation probe below (and every line's TTS input) sees one consistent
+            # spelling instead of probing/synthesizing whatever drifted onto each line
+            # (HANDOFF.md item 30 & section 10 priority 2 / known bug #4: dash used "Ume Hye-rin" instead of "Um
+            # Hye-rin"). llm_fn covers the case where the translation is *consistently*
+            # mis-romanized with no alternate spelling to prefer, by asking the already-loaded
+            # LLM for one Revised-Romanization spelling from the Korean source -- that fallback
+            # existed in v353_fixes.py but was never wired to an llm_fn, so it never ran.
+            v353_names = fx353.build_name_map_v353(
+                [it["ref_text"] for it in snapped], [it.get("ko_asr", "") for it in snapped],
+                glossary=saved_glossary,
+                llm_fn=lambda p: v34.llm_chat(llm_tok, llm_mod, p, max_new_tokens=40, do_sample=False),
+            )
+            for it in snapped:
+                it["ref_text"] = fx353.apply_name_map_v353(it["ref_text"], v353_names)
+            print(f"[NAME-MAP-v353] {json.dumps(v353_names['clusters'], ensure_ascii=False)}", flush=True)
             name_map = v34.build_name_pronunciation_map(
                 [it["ref_text"] for it in snapped if it["has_speech"]],
                 llm_tok, llm_mod, tts_model, chosen_tts, tts_sr, asr_model, probe_anch,
                 strict_probe=cfg.strict_name_probe,
             )
-            for k, v in saved_glossary.items():
-                name_map[k] = v  # dataset glossary wins for cross-episode consistency!
-            # v3.5.3: one canonical spelling per name + one fixed TTS respelling, applied to every line.
-            v353_names = fx353.build_name_map_v353(
-                [it["ref_text"] for it in snapped], [it.get("ko_asr", "") for it in snapped], glossary=saved_glossary)
-            for it in snapped:
-                it["ref_text"] = fx353.apply_name_map_v353(it["ref_text"], v353_names)
+            for k, v in v353_names["canonical"].items():
+                name_map.setdefault(k, v)
             for _c, _r in v353_names["tts"].items():
                 name_map[_c] = _r
-            print(f"[NAME-MAP-v353] {json.dumps(v353_names['clusters'], ensure_ascii=False)}", flush=True)
+            for k, v in saved_glossary.items():
+                name_map[k] = v  # dataset glossary wins for cross-episode consistency!
         else:
             name_map = saved_glossary
+    # v3.6: names already locked (by the v353 name-map clustering, the pronunciation probe, or a
+    # previous episode's saved dataset glossary) get a looser back-ASR match -- see
+    # check_proper_nouns_heard's docstring and HANDOFF.md item 30 & section 10 priority 2.
+    known_names = set(name_map.keys()) | set(name_map.values())
 
     # ==================== GLOBAL PHASE 9: Silence-Based Sectioning (Wasim's Chunking Formula) ====================
     sections = build_silence_sections(
@@ -1437,7 +1497,7 @@ def run_pipeline(args, shared_models: dict | None = None):
                 heard, w_words = v34.transcribe_16k_full(asr_model, wav, cur_sr, need_words=True, language=target_lang)
         word_ov = compute_word_overlap_v35(cand_text, heard)
         has_rep = v34.detect_repetition(v34.normalize_words(heard))
-        noun_ok = v34.check_proper_nouns_heard(cand_text, heard)
+        noun_ok = v34.check_proper_nouns_heard(cand_text, heard, known_names=known_names)
         gate_b = (word_ov >= 0.85) and (not has_rep) and noun_ok
 
         with prof.track("l3_voice_feat"):
@@ -1557,10 +1617,13 @@ def run_pipeline(args, shared_models: dict | None = None):
             ko_en = item["ko_active_end"]
             # If overlapping with next speaker, allow full natural end; else stop 40ms before next speaker
             next_s0 = snapped[g_idx + 1]["snap_start"] if g_idx + 1 < len(snapped) else total_dur
-            if item.get("is_overlapping", False):
+            if cfg.timing_rule == "v3.5.1":
+                if item.get("is_overlapping", False):
+                    hard_max_end = min(total_dur, ko_en + 0.15)
+                else:
+                    hard_max_end = min(total_dur, max(item["snap_start"] + 0.25, min(ko_en + 0.15, next_s0 - 0.04)))
+            elif item.get("is_overlapping", False):
                 hard_max_end = min(total_dur, ko_en + 0.45)
-            elif cfg.timing_rule == "v3.5.1":
-                hard_max_end = min(total_dur, max(item["snap_start"] + 0.25, min(ko_en + 0.15, next_s0 - 0.04)))
             else:
                 hard_max_end = min(total_dur, max(ko_en + 0.20, next_s0 - 0.04))
 
@@ -1749,7 +1812,9 @@ def run_pipeline(args, shared_models: dict | None = None):
                 full_c["meaning_justification"] = best["meaning_justification"]
                 full_c["rewrite_reason"] = best["rewrite_reason"]
                 # Always prefer full Chatterbox if back-ASR & cut pass (it wins naturalness + emotion!)
-                if full_c["gate_b"] and full_c["gate_cut"]:
+                # v3.6: never promote a full-Chatterbox take that is itself a late-line violation.
+                _hybrid_timing_ok = (full_c["gate_timing"] and full_c["late_ms"] <= 150) if cfg.timing_rule == "v3.5.1" else True
+                if full_c["gate_b"] and full_c["gate_cut"] and _hybrid_timing_ok:
                     best = full_c
 
             # ==================== MANDATORY PRE-STACKING VERIFICATION GATE ====================
@@ -2002,7 +2067,21 @@ def run_pipeline(args, shared_models: dict | None = None):
                     src_cat = np.concatenate([np.asarray(c, dtype=np.float32).reshape(-1) for c in pl["clips"]])
                     if src_cat.size and wav.size:
                         wav = v34.calibrate_loudness(wav, _rms_db_gate(src_cat))
-                    return np.asarray(wav, dtype=np.float32)
+                    wav = np.asarray(wav, dtype=np.float32)
+                    # v3.6: reject an identity-gate rerender that would itself be a late-line violation
+                    # instead of silently swapping it in — hard_max_end truncation further downstream
+                    # would otherwise cut the take off mid-word without updating the scored metadata.
+                    _placed_start = row.get("placed_start")
+                    _ko_active_end = row.get("ko_active_end")
+                    _hard_max_end = pl.get("hard_max_end")
+                    if _placed_start is not None and _hard_max_end is not None and wav.size:
+                        _pl_en = float(_placed_start) + (len(wav.reshape(-1)) / float(orig_sr))
+                        if _pl_en > float(_hard_max_end) + 1e-6:
+                            return None
+                        if (_ko_active_end is not None and cfg.timing_rule == "v3.5.1"
+                                and (_pl_en - float(_ko_active_end)) > 0.150 + 1e-6):
+                            return None
+                    return wav
                 return _rerender
 
             for pl in all_placements:

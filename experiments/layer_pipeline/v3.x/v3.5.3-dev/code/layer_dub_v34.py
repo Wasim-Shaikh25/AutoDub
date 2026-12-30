@@ -926,13 +926,35 @@ def extract_proper_nouns(ref_text: str) -> list[str]:
             found.append(w)
     return list(dict.fromkeys(found))
 
-def check_proper_nouns_heard(cand_text: str, heard: str) -> bool:
-    """Generic proper-noun back-ASR check (replaces hardcoded 'burning sun')."""
+def check_proper_nouns_heard(cand_text: str, heard: str, known_names: set[str] | None = None) -> bool:
+    """Generic proper-noun back-ASR check (replaces hardcoded 'burning sun').
+
+    known_names: proper-noun phrases already locked by the show's name glossary (own spelling
+    probed and/or confirmed earlier, or merged in from a previous episode's saved dataset
+    glossary). HANDOFF.md item 30 & section 10 priority 2: "loosen the name check for known names" -- strict phonetic
+    back-ASR matching of a foreign name against Whisper's English ASR is unreliable even when
+    the spelling and the rest of the line are already correct. Observed on the v3.5.3-dev GPU
+    run (NOTES.md 1.2): 'Who is she to Ume Hye-rin?' heard as 'Who is she to Amély Hyren?' --
+    none of 'ume'/'hye'/'rin' survive even a short fuzzy prefix in 'am ly hyren'; 'Did Ume
+    Hye-rin pass away?' heard as 'Did you hear me? Here, ring, pass away.' -- a correct,
+    word_overlap=1.0 dub, rejected only because the foreign name itself transcribed as noise.
+    A known name's spelling has already been established (and, when needed, independently
+    re-derived from the Korean source -- see v353_fixes.build_name_map_v353's llm_fn), so we
+    trust it and skip the phonetic check for it entirely; an unknown proper noun still needs a
+    token (or its 4-char fuzzy prefix) to show up in what was heard. The line's overall quality
+    is still gated elsewhere by word_ov >= 0.85 and the other eval_candidate_v35 checks."""
     pns = extract_proper_nouns(cand_text)
     if not pns:
         return True
+    known_names = known_names or set()
     h_norm = re.sub(r"[^a-z0-9\s]", " ", heard.lower())
     for pn in pns:
+        # extract_proper_nouns can fragment a multi-word name into separate pieces when a
+        # sentence-initial stop word ("Did", "Who", ...) leads straight into it, e.g. "Did Ume
+        # Hye-rin" -> ["Ume", "Hye-rin"] rather than one "Ume Hye-rin" phrase; match a fragment
+        # against a known name too, not just an exact whole-phrase match.
+        if pn in known_names or any(pn in kn or kn in pn for kn in known_names):
+            continue
         toks = [t for t in re.split(r"[-\s]+", pn.lower()) if len(t) >= 3]
         if not toks:
             continue
@@ -980,13 +1002,26 @@ def check_hard_invariants(ref_text: str, cand_text: str) -> tuple[bool, str]:
 
 # ---------------- LLM (Qwen2.5-7B-Instruct) + BGE Embedder ----------------
 def load_llm_once(model_name: str = "Qwen/Qwen2.5-7B-Instruct"):
+    import os
     from transformers import AutoModelForCausalLM, AutoTokenizer
     t0 = time.time()
-    print(f"[LLM] Loading {model_name} once...", flush=True)
+    load_4bit = os.environ.get("AUTODUB_LLM_4BIT", "0") == "1"
     tok = AutoTokenizer.from_pretrained(model_name)
-    mod = AutoModelForCausalLM.from_pretrained(model_name, torch_dtype=torch.float16, device_map="auto")
+    if load_4bit:
+        from transformers import BitsAndBytesConfig
+        print(f"[LLM] Loading {model_name} once (4-bit NF4)...", flush=True)
+        quant_cfg = BitsAndBytesConfig(
+            load_in_4bit=True,
+            bnb_4bit_quant_type="nf4",
+            bnb_4bit_compute_dtype=torch.float16,
+            bnb_4bit_use_double_quant=True,
+        )
+        mod = AutoModelForCausalLM.from_pretrained(model_name, quantization_config=quant_cfg, device_map="auto")
+    else:
+        print(f"[LLM] Loading {model_name} once...", flush=True)
+        mod = AutoModelForCausalLM.from_pretrained(model_name, torch_dtype=torch.float16, device_map="auto")
     mod.eval()
-    print(f"[LLM] Loaded {model_name} in {time.time()-t0:.1f}s", flush=True)
+    print(f"[LLM] Loaded {model_name} in {time.time()-t0:.1f}s ({'4-bit' if load_4bit else 'fp16'})", flush=True)
     return tok, mod
 
 def load_embedder_once(model_name: str = "BAAI/bge-small-en-v1.5"):

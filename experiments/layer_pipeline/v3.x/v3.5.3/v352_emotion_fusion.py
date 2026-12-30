@@ -156,8 +156,9 @@ def fuse_emotion(votes: dict, lang: str = "ko", low_conf: float = 0.55) -> dict:
     if sv_native and sv.get("cat") is not None:
         cat, conf, owner = canon(sv["cat"]), float(sv.get("conf", 1.0)), "sensevoice"
         if cat in ("unknown", "other"):
-            reasons.append("sensevoice_unknown")
-            conf = 0.0
+            # v3.5.3: SenseVoice 'unknown' is treated as neutral (it heard speech but no clear emotion)
+            reasons.append("sensevoice_unknown_as_neutral")
+            cat, conf = "neutral", 0.0
     if cat is None:
         if e2.get("cat") is not None:
             cat, conf, owner = canon(e2["cat"]), float(e2.get("conf", 0.5)), "emotion2vec(no-sensevoice)"
@@ -186,8 +187,15 @@ def fuse_emotion(votes: dict, lang: str = "ko", low_conf: float = 0.55) -> dict:
         cp = polarity_of(cat)
         if dp != "neu" and cp != "neu" and dp != cp:
             new_cat = closest_category(dp, float(dm.get("val_z", 0.0)), float(dm.get("aro_z", 0.0)))
-            reasons.append(f"dims_polarity_override:{cat}({cp})->{new_cat}({dp})")
-            cat = new_cat
+            _inten_proxy = 0.5 + (0.7 * float(dm.get("aro_z", 0.0)) + 0.3 * float(dm.get("dom_z", 0.0))) / 4.0
+            if dp == "pos" and (cat in ("angry", "fearful", "disgusted") or _inten_proxy >= 0.75):
+                # v3.5.3: the dims override may never turn an angry / shouting / high-arousal negative line into happy
+                reasons.append(f"dims_polarity_override_blocked:{cat}({cp})->{new_cat}({dp})")
+            elif owner == "sensevoice" and conf >= low_conf:
+                reasons.append(f"dims_polarity_disagree_logged:{cat}({cp}) vs dims({dp}); confident sensevoice kept")
+            else:
+                reasons.append(f"dims_polarity_override:{cat}({cp})->{new_cat}({dp})")
+                cat = new_cat
         elif dp != "neu" and cp == "neu" and owner != "sensevoice":
             new_cat = closest_category(dp, float(dm.get("val_z", 0.0)), float(dm.get("aro_z", 0.0)))
             reasons.append(f"dims_polarity_from_neutral:{cat}->{new_cat}")
