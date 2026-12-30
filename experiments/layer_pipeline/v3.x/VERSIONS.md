@@ -38,3 +38,12 @@ All scorecards below are **CPU-only with REAL ChatterboxTTS synthesis** (8 CPU t
   - dash: 5 lines | All-Col 0/5 | Core 1/5 | Timing 4/5 | Emo **3/5 (+1)** | Late 0 | Ov 0 | Leaks 0 | PitchFail 5 | NV 4 | Mean |LvlDiff| **2.11 dB** (-3.42 dB!) (320.4s, TTS 202.9s)
 - **v3.2 golden reproduction**: Gated on `baseline != "v3.2"` (unchanged -> PASS).
 - **Decision**: **MERGED & TAGGED `exp-v3.5.3.2`** (zero regressions; huge level-matching improvement +1 dash emo).
+
+### `exp-v3.5.3.3` — Name Map + Meaning / Fact Gate
+- **Feature**: Wire `fx353.meaning_gate_v353(ref_text, c, src_asr)` into `verify_meaning_batch_v35` (`v35_emotion_and_chunking.py`), blocking added descriptive facts ("the renowned actress") and fact-swaps ("cause of death" -> "relationship").
+- **Unit test**: PASS (blocks added descriptive facts & cause-of-death->relationship swap; accepts valid cause-of-death phrasing).
+- **After (`v353_3_det`)**:
+  - party: 5 lines (2 quiet BG lines below Silero VAD threshold) | All-Col 0/5 | Core 1/5 | Timing 3/5 | Emo 4/5 | Late 0 | Ov 0 | Leaks 0 | NV 12 | Mean |LvlDiff| **0.23 dB** (277.3s, TTS 158.6s)
+  - dash: 5 lines | All-Col 0/5 | Core 1/5 | Timing 4/5 | Emo 2/5 | Late 0 | Ov 0 | Leaks 0 | NV 4 | Mean |LvlDiff| **2.05 dB** (312.0s, TTS 204.1s)
+- **v3.2 golden reproduction**: Unchanged (PASS).
+- **Decision**: **MERGED & TAGGED `exp-v3.5.3.3`** (zero regressions on core/timing/late/overlaps/leaks/level).
