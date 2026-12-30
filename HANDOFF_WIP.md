@@ -1,6 +1,8 @@
 # WIP handoff: per-character tracks (`wip/char-stems`)
 
-**Status:** not merged. Regressed in CPU tests (2026-12-30). Base: `exp-v3.5.3.5` (in `main` as `v3.5.3.5`). Item 24 in `HANDOFF.md` on `main`.
+**Status (2026-12-31 update):** structural fix applied on `fix/char-stems-voice-bug` (PR against `main`), not yet GPU/CPU-scorecard verified. See `v3.6/NOTES.md` section 3 and `HANDOFF.md` item 24 on `main` for the full writeup. Short version: an exhaustive static audit of `v353_char_stems.py` and everything it calls into found no actual mutation/model-state/RNG bug in the code this environment could inspect; the fix applied instead moves the whole per-character-stems step to run strictly AFTER dialogue discovery / bg-speech discovery / non-verbal detection (instead of before), on a defensive `.copy()` of `vocals_mono`, under an RNG snapshot/restore -- making "stems only add files, never change existing decisions" true by construction. Still needs a real CPU/GPU scorecard rerun on party/dash to confirm `bg_0001`/`party_0002` are no longer affected (no GPU or `chatterbox-tts`/`demucs`/`whisperx` available in this environment).
+
+**Original status (2026-12-30):** not merged. Regressed in CPU tests. Base: `exp-v3.5.3.5` (in `main` as `v3.5.3.5`). Item 24 in `HANDOFF.md` on `main`.
 
 ## What it is
 The user's design: extract each character's speech into its own track, analyse and dub each track on its own, then stack all tracks like background layers (`--char-stems 1`).

@@ -452,48 +452,11 @@ def run_pipeline(args, shared_models: dict | None = None):
             if shared_models is not None:
                 sm["spk"] = spk_bundle
 
-    # ==================== v3.5.3 STEP 1: per-character source stems ====================
-    v353_char = None
-    if getattr(args, "char_stems", False) and cfg.baseline != "v3.2":
-        try:
-            import v353_char_stems as cs353
-            with prof.track("v353_character_stems"):
-                _hints = []
-                if args.dialogues:
-                    for _d in json.loads(Path(args.dialogues).read_text(encoding="utf-8")):
-                        _t = (_d.get("text") or "").strip()
-                        if _t.startswith("-") and _t.count("-") >= 2:
-                            # Use only the interval where the split speakers actually overlap, not the whole cue.
-                            _parts = split_and_tag_overlaps([dict(_d)], vocals_mono=vocals_mono, sr=orig_sr)
-                            _local = []
-                            for _i in range(len(_parts)):
-                                for _j in range(_i + 1, len(_parts)):
-                                    _a = max(float(_parts[_i]["start"]), float(_parts[_j]["start"]))
-                                    _b = min(float(_parts[_i]["end"]), float(_parts[_j]["end"]))
-                                    if _b > _a:
-                                        _local.append((round(_a, 3), round(_b, 3)))
-                            _hints.extend(_local or [(float(_d["start"]), float(_d["end"]))])
-                    _spans = [(float(_d["start"]), float(_d["end"])) for _d in json.loads(Path(args.dialogues).read_text(encoding="utf-8"))]
-                else:
-                    _spans = []
-                _ds_fp = None
-                if args.show_dataset and (Path(args.show_dataset) / "character_registry.json").exists():
-                    try:
-                        _reg = json.loads((Path(args.show_dataset) / "character_registry.json").read_text(encoding="utf-8"))
-                        _ds_fp = {k: np.asarray(v["voiceprint"], dtype=np.float32) for k, v in _reg.items() if v.get("voiceprint")}
-                    except Exception:
-                        _ds_fp = None
-                v353_char = cs353.build_character_stems(
-                    vocals_mono, orig_sr, lambda w, s_: v34.extract_speaker_embedding(spk_bundle, w, s_, device),
-                    lambda w, s_: v34.predict_age_gender(ag_proc, ag_mod, w, s_, device),
-                    overlap_hints=_hints, line_spans=_spans, dataset_fingerprints=_ds_fp)
-                v353_char = cs353.prune_fragment_stems(
-                    v353_char, orig_sr, lambda w, s_: v34.extract_speaker_embedding(spk_bundle, w, s_, device))
-                cs353.save_stems(v353_char, orig_sr, out_dir / f"char_stems_{prefix}", prefix)
-                print(f"[CHAR-STEMS] {len(v353_char['stems'])} character stems: {sorted(v353_char['stems'])}", flush=True)
-        except Exception as _e:
-            print(f"[CHAR-STEMS] disabled after error: {_e}", flush=True)
-            v353_char = None
+    # v3.5.3 per-character stems (item 24) used to run here, BEFORE dialogue/bg-speech discovery and
+    # before voice-lock decisions. Moved below GLOBAL PHASE 3 (see "v3.5.3 STEP 1" there): building stems
+    # must never be able to influence speech detection or voice assignment, and the only way to GUARANTEE
+    # that by construction (not just by code review) is to run it strictly after those decisions are
+    # already finalized and frozen in `dialogues`/`bg_lines`/`nonverbal_bursts`. See v3.6/NOTES.md section 3.
 
     # ==================== GLOBAL PHASE 3: Dialogue Discovery / Overlap Split / Unsubtitled BG Speech ====================
     src_lang = args.source_lang
@@ -560,6 +523,70 @@ def run_pipeline(args, shared_models: dict | None = None):
                     v34.rms_db, v34.is_tonal_sfx, v34.transcribe_16k_full
                 )
             (out_dir / f"dialogues_auto_{prefix}.json").write_text(json.dumps(dialogues, indent=2, ensure_ascii=False), encoding="utf-8")
+
+    # ==================== v3.5.3 STEP 1: per-character source stems (item 24) ====================
+    # Runs AFTER dialogue discovery / overlap split / unsubtitled bg-speech discovery / non-verbal
+    # detection above, so `dialogues`, `bg_lines` (already merged into `dialogues`) and
+    # `nonverbal_bursts` are fully finalized and frozen before this step ever touches anything.
+    # That ordering is what makes "building stems only ADDS files, never changes existing speech
+    # detection / voice assignment" true by construction, not just by intent (HANDOFF.md item 24 /
+    # v3.6/NOTES.md section 3). It also runs on a `.copy()` of `vocals_mono` and under an RNG
+    # snapshot/restore, so even a third-party model call this code can't fully audit (SpeechBrain
+    # SepFormer, HF feature extractors) cannot leak a stray mutation or RNG draw into the rest of
+    # the run.
+    v353_char = None
+    if getattr(args, "char_stems", False) and cfg.baseline != "v3.2":
+        _rng_snapshot = (_random.getstate(), np.random.get_state(), torch.get_rng_state(),
+                         torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None)
+        try:
+            import v353_char_stems as cs353
+            with prof.track("v353_character_stems"):
+                # Overlap hints: pairwise overlap windows between dash-split sub-cues that share the
+                # same original cue (already computed by split_and_tag_overlaps/split_mixed_speaker_cues
+                # above -- no need to re-read args.dialogues from disk or re-run the splitter).
+                _groups: dict = {}
+                for _d in dialogues:
+                    _g = _d.get("overlap_scene_group")
+                    if _g and _d.get("split_from_dash"):
+                        _groups.setdefault(_g, []).append(_d)
+                _hints = []
+                for _members in _groups.values():
+                    for _i in range(len(_members)):
+                        for _j in range(_i + 1, len(_members)):
+                            _a = max(float(_members[_i]["start"]), float(_members[_j]["start"]))
+                            _b = min(float(_members[_i]["end"]), float(_members[_j]["end"]))
+                            if _b > _a:
+                                _hints.append((round(_a, 3), round(_b, 3)))
+                # Line spans: every finalized dialogue/bg-speech span (bg lines are already merged into
+                # `dialogues` by this point), used only to detect a speaker change inside one line.
+                _spans = [(float(_d["start"]), float(_d["end"])) for _d in dialogues]
+                _ds_fp = None
+                if args.show_dataset and (Path(args.show_dataset) / "character_registry.json").exists():
+                    try:
+                        _reg = json.loads((Path(args.show_dataset) / "character_registry.json").read_text(encoding="utf-8"))
+                        _ds_fp = {k: np.asarray(v["voiceprint"], dtype=np.float32) for k, v in _reg.items() if v.get("voiceprint")}
+                    except Exception:
+                        _ds_fp = None
+                _voc_for_stems = vocals_mono.copy()
+                v353_char = cs353.build_character_stems(
+                    _voc_for_stems, orig_sr, lambda w, s_: v34.extract_speaker_embedding(spk_bundle, w, s_, device),
+                    lambda w, s_: v34.predict_age_gender(ag_proc, ag_mod, w, s_, device),
+                    overlap_hints=_hints, line_spans=_spans, dataset_fingerprints=_ds_fp)
+                v353_char = cs353.prune_fragment_stems(
+                    v353_char, orig_sr, lambda w, s_: v34.extract_speaker_embedding(spk_bundle, w, s_, device))
+                cs353.save_stems(v353_char, orig_sr, out_dir / f"char_stems_{prefix}", prefix)
+                print(f"[CHAR-STEMS] {len(v353_char['stems'])} character stems: {sorted(v353_char['stems'])}", flush=True)
+        except Exception as _e:
+            print(f"[CHAR-STEMS] disabled after error: {_e}", flush=True)
+            v353_char = None
+        finally:
+            # Restore RNG state exactly as it was before this step, regardless of success/failure, so
+            # every draw downstream (TTS sampling, etc.) is bit-identical to a --char-stems=0 run.
+            _random.setstate(_rng_snapshot[0])
+            np.random.set_state(_rng_snapshot[1])
+            torch.set_rng_state(_rng_snapshot[2])
+            if _rng_snapshot[3] is not None and torch.cuda.is_available():
+                torch.cuda.set_rng_state_all(_rng_snapshot[3])
 
     # ==================== GLOBAL PHASE 4: Pre-cached Base + Emotional Anchors ====================
     anchor_dir = Path(args.anchor_dir) if args.anchor_dir else (work_dir / "anchors_v35_cache")
