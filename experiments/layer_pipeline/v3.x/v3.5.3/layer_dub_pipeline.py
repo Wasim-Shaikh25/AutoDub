@@ -37,6 +37,8 @@ from emotion_and_chunking import (
     EMO_TO_COARSE,
     EMO_TO_STYLE,
     EMOTION_TAXONOMY,
+    MAX_EXAG_ROBUST,
+    MIN_CFG_W_ROBUST,
     ShowDataset,
     build_silence_sections,
     classify_scene_emotions_batch,
@@ -250,6 +252,8 @@ def main():
                     choices=["auto", "wavlm-base-plus-sv", "wavlm-large"])
     ap.add_argument("--emotion-fusion", dest="emotion_fusion", default=None, choices=["auto", "single"])
     ap.add_argument("--instances", default=None, help="K or auto: GPU model instances (multi-instance POC)")
+    ap.add_argument("--char-stems", dest="char_stems", action="store_true", default=False,
+                    help="v3.5.3: per-character source stems (diarize + separate overlaps) and per-character dub stems")
     args = ap.parse_args()
     return run_pipeline(args)
 
@@ -731,6 +735,71 @@ def run_pipeline(args, shared_models: dict | None = None):
             "target_lang": target_lang,
         })
 
+    # ==================== v3.5.3 STEP 1: per-character source stems (item 24) ====================
+    # Runs AFTER dialogue discovery / overlap split / unsubtitled bg-speech discovery / non-verbal
+    # detection (Phase 3) AND after voice-lock / emotion-target decisions (Phase 6, `step_3_voice_lock`
+    # and `step_4_emotion_target` above), so `dialogues`, `bg_lines` (already merged into `dialogues`),
+    # `nonverbal_bursts`, and every `snapped[i]["character_id"]`/`locked_anchor`/`target_emo_cat"` are
+    # fully finalized and frozen before this step ever touches anything. That ordering is what makes
+    # "building stems only ADDS files, never changes existing speech detection OR voice assignment"
+    # true by construction, not just by intent (HANDOFF.md item 24 / v3.6/NOTES.md section 6). It also
+    # runs on a `.copy()` of `vocals_mono` and under an RNG snapshot/restore, so even a third-party
+    # model call this code can't fully audit (SpeechBrain SepFormer, HF feature extractors) cannot leak
+    # a stray mutation or RNG draw into the rest of the run.
+    v353_char = None
+    if getattr(args, "char_stems", False) and cfg.baseline != "v3.2":
+        _rng_snapshot = (_random.getstate(), np.random.get_state(), torch.get_rng_state(),
+                         torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None)
+        try:
+            import char_stems as cs353
+            with prof.track("v353_character_stems"):
+                # Overlap hints: pairwise overlap windows between dash-split sub-cues that share the
+                # same original cue (already computed by split_and_tag_overlaps/split_mixed_speaker_cues
+                # above -- no need to re-read args.dialogues from disk or re-run the splitter).
+                _groups: dict = {}
+                for _d in dialogues:
+                    _g = _d.get("overlap_scene_group")
+                    if _g and _d.get("split_from_dash"):
+                        _groups.setdefault(_g, []).append(_d)
+                _hints = []
+                for _members in _groups.values():
+                    for _i in range(len(_members)):
+                        for _j in range(_i + 1, len(_members)):
+                            _a = max(float(_members[_i]["start"]), float(_members[_j]["start"]))
+                            _b = min(float(_members[_i]["end"]), float(_members[_j]["end"]))
+                            if _b > _a:
+                                _hints.append((round(_a, 3), round(_b, 3)))
+                # Line spans: every finalized dialogue/bg-speech span (bg lines are already merged into
+                # `dialogues` by this point), used only to detect a speaker change inside one line.
+                _spans = [(float(_d["start"]), float(_d["end"])) for _d in dialogues]
+                _ds_fp = None
+                if args.show_dataset and (Path(args.show_dataset) / "character_registry.json").exists():
+                    try:
+                        _reg = json.loads((Path(args.show_dataset) / "character_registry.json").read_text(encoding="utf-8"))
+                        _ds_fp = {k: np.asarray(v["voiceprint"], dtype=np.float32) for k, v in _reg.items() if v.get("voiceprint")}
+                    except Exception:
+                        _ds_fp = None
+                _voc_for_stems = vocals_mono.copy()
+                v353_char = cs353.build_character_stems(
+                    _voc_for_stems, orig_sr, lambda w, s_: v34.extract_speaker_embedding(spk_bundle, w, s_, device),
+                    lambda w, s_: v34.predict_age_gender(ag_proc, ag_mod, w, s_, device),
+                    overlap_hints=_hints, line_spans=_spans, dataset_fingerprints=_ds_fp)
+                v353_char = cs353.prune_fragment_stems(
+                    v353_char, orig_sr, lambda w, s_: v34.extract_speaker_embedding(spk_bundle, w, s_, device))
+                cs353.save_stems(v353_char, orig_sr, out_dir / f"char_stems_{prefix}", prefix)
+                print(f"[CHAR-STEMS] {len(v353_char['stems'])} character stems: {sorted(v353_char['stems'])}", flush=True)
+        except Exception as _e:
+            print(f"[CHAR-STEMS] disabled after error: {_e}", flush=True)
+            v353_char = None
+        finally:
+            # Restore RNG state exactly as it was before this step, regardless of success/failure, so
+            # every draw downstream (TTS sampling, etc.) is bit-identical to a --char-stems=0 run.
+            _random.setstate(_rng_snapshot[0])
+            np.random.set_state(_rng_snapshot[1])
+            torch.set_rng_state(_rng_snapshot[2])
+            if _rng_snapshot[3] is not None and torch.cuda.is_available():
+                torch.cuda.set_rng_state_all(_rng_snapshot[3])
+
     # ==================== GLOBAL PHASE 7: Load TTS Model(s) ONCE ====================
     indextts2_probe = None
     if args.probe_indextts2:
@@ -860,6 +929,25 @@ def run_pipeline(args, shared_models: dict | None = None):
         use_draft_turbo: bool = False, compute_full_emo: bool = True,
         next_boundary_s: float | None = None,
     ) -> dict:
+        # Item 25 (robotic sound): enforce the exaggeration/cfg_weight safety band at this single
+        # choke point -- every TTS call in this function (round-0, seed-2, rewrite rounds, the
+        # late-line retry/safety-net passes, and the pre-stacking emotion boost) funnels through
+        # here, so clamping here protects all of them instead of relying on each call site to
+        # remember to apply MAX_EXAG_ROBUST/MIN_CFG_W_ROBUST itself.
+        _req_exag, _req_cfg_w = exag, cfg_w
+        exag = min(exag, MAX_EXAG_ROBUST)
+        cfg_w = max(cfg_w, MIN_CFG_W_ROBUST)
+        if exag != _req_exag or cfg_w != _req_cfg_w:
+            print(
+                f"[ROBUST-CLAMP] dialogue_id={item.get('dialogue_id')} seed={seed} "
+                f"requested(exag={_req_exag:.3f}, cfg_w={_req_cfg_w:.3f}) -> "
+                f"clamped(exag={exag:.3f}, cfg_w={cfg_w:.3f}); "
+                f"a lower cfg_weight/higher exaggeration was requested to chase timing/emotion "
+                f"but was overridden to avoid robotic-sounding output (item 25). If this call "
+                f"came from the late-line retry/safety-net path, timing may suffer as a result.",
+                flush=True,
+            )
+
         anch_rec = anchors[anchor_key]
         style_paths = anch_rec.get("style_paths", {})
         prompt_path = style_paths.get(anchor_style, anch_rec["path"])
@@ -1071,10 +1159,10 @@ def run_pipeline(args, shared_models: dict | None = None):
             _try_seed2 = _needs_retry and (abs(best["end_delta_ms"]) <= 350) and not (cfg.syllable_calibration and est_dur0 > target_dur0 + 0.35)
             if _try_seed2 and total_tts_calls < args.max_tts_calls:
                 total_tts_calls += 1
-                ex2 = min(0.88 if item["orig_gender"] == "M" else 1.15, base_exag + 0.06)
+                ex2 = min(MAX_EXAG_ROBUST, base_exag + 0.06)
                 cand1 = eval_candidate_v35(
                     ref_text, True, 1.0, "faithful", locked_anch, anch_style, 202,
-                    max(0.34, base_temp - 0.06), ex2, max(0.24, base_cfg - 0.05),
+                    max(0.34, base_temp - 0.06), ex2, max(MIN_CFG_W_ROBUST, base_cfg - 0.05),
                     item, hard_max_end, target_db, 0,
                     use_draft_turbo=use_hybrid, compute_full_emo=(not use_hybrid), next_boundary_s=next_s0
                 )
@@ -1218,10 +1306,18 @@ def run_pipeline(args, shared_models: dict | None = None):
             # ==================== MANDATORY PRE-STACKING VERIFICATION GATE ====================
             # If emotion or naturalness failed, run 1 targeted expressive fix pass BEFORE stacking!
             if (not best["gate_emo"] or not best["gate_nat"]) and chosen_tts != "ChatterboxTurboTTS":
-                m_cap = 0.90 if item["orig_gender"] == "M" else 1.20
-                boost_exag = min(m_cap, base_exag + 0.14) if item["target_arousal"] >= 0.45 else max(0.36, base_exag - 0.12)
-                boost_cfg = max(0.24, base_cfg - 0.06) if item["target_arousal"] >= 0.45 else min(0.62, base_cfg + 0.06)
-                boost_temp = min(0.76, base_temp + 0.06)
+                if not best["gate_nat"]:
+                    # Item 25 (robotic sound): the take already failed the UTMOS naturalness gate.
+                    # Raising exaggeration/lowering cfg_weight to chase emotion match only pushes
+                    # Chatterbox further from the reference and makes robotic output worse. Pull
+                    # back toward a calmer, better-conditioned rendering instead.
+                    boost_exag = max(0.40, base_exag - 0.12)
+                    boost_cfg = min(0.65, base_cfg + 0.10)
+                    boost_temp = max(0.35, base_temp - 0.05)
+                else:
+                    boost_exag = min(MAX_EXAG_ROBUST, base_exag + 0.14) if item["target_arousal"] >= 0.45 else max(0.36, base_exag - 0.12)
+                    boost_cfg = max(MIN_CFG_W_ROBUST, base_cfg - 0.06) if item["target_arousal"] >= 0.45 else min(0.62, base_cfg + 0.06)
+                    boost_temp = min(0.76, base_temp + 0.06)
                 total_tts_calls += 1
                 emo_c = eval_candidate_v35(
                     best["tts_text"], best["meaning_ok"], best["meaning_sim"], best["meaning_verdict"],
@@ -1428,6 +1524,8 @@ def run_pipeline(args, shared_models: dict | None = None):
     # ==================== GLOBAL PHASE 11: Exact Timestamp Stacking + Additive Overlap Mixing + Non-verbals ====================
     with prof.track("mixing_and_export"):
         dubbed_fg = np.zeros_like(no_vocals, dtype=np.float32)
+        v353_dub_stems = {}
+        _char_of = {it["dialogue_id"]: it.get("character_id", "char_unknown") for it in snapped}
         for pl in all_placements:
             for cl, st in zip(pl["clips"], pl["starts"]):
                 i0 = max(0, int(round(st * orig_sr)))
@@ -1437,6 +1535,12 @@ def run_pipeline(args, shared_models: dict | None = None):
                     seg = cl[:i1 - i0]
                     dubbed_fg[i0:i1, 0] += seg
                     dubbed_fg[i0:i1, 1] += seg
+                    if getattr(args, "char_stems", False) and cfg.baseline != "v3.2":
+                        # v3.5.3 STEP 3: each dubbed line goes on its own character's dub stem at its exact timestamp
+                        _ch = _char_of.get(pl["dialogue_id"], "char_unknown")
+                        if _ch not in v353_dub_stems:
+                            v353_dub_stems[_ch] = np.zeros(n_samples, dtype=np.float32)
+                        v353_dub_stems[_ch][i0:i1] += seg
         for nv in nonverbal_bursts:
             i0 = max(0, int(round(nv["start"] * orig_sr)))
             i1 = min(n_samples, int(round(nv["end"] * orig_sr)))
@@ -1449,6 +1553,14 @@ def run_pipeline(args, shared_models: dict | None = None):
                     nv_seg[-fade:] *= np.linspace(1.0, 0.0, fade, dtype=np.float32)
                 dubbed_fg[i0:i1, 0] += nv_seg
                 dubbed_fg[i0:i1, 1] += nv_seg
+                if getattr(args, "char_stems", False) and cfg.baseline != "v3.2" and v353_char is not None and v353_char.get("stems"):
+                    _nvs = v353_char["stems"]
+                    _best = max(_nvs, key=lambda c: float(np.sum(np.asarray(_nvs[c][i0:i1], dtype=np.float64) ** 2)))
+                    if _best not in v353_dub_stems:
+                        v353_dub_stems[_best] = np.zeros(n_samples, dtype=np.float32)
+                    _src = np.asarray(_nvs[_best][i0:i1], dtype=np.float32)
+                    if len(_src) == i1 - i0:
+                        v353_dub_stems[_best][i0:i1] += _src
 
         dubbed_fg = v34.selective_soft_limit(dubbed_fg, thresh=0.95)
         final_mix = v34.selective_soft_limit(no_vocals + dubbed_fg, thresh=0.96)
@@ -1456,6 +1568,28 @@ def run_pipeline(args, shared_models: dict | None = None):
         sf.write(str(out_dir / f"no_vocals_{prefix}.wav"), no_vocals, orig_sr, subtype="PCM_16")
         sf.write(str(out_dir / f"dubbed_fg_vocals_{prefix}.wav"), dubbed_fg, orig_sr, subtype="PCM_16")
         sf.write(str(out_dir / f"layered_dub_{prefix}.wav"), final_mix, orig_sr, subtype="PCM_16")
+        if getattr(args, "char_stems", False) and cfg.baseline != "v3.2" and v353_dub_stems:
+            # v3.5.3 STEP 4: background stem + sum of per-character dub stems (DAW-style layering).
+            # This is a best-effort export ADDED on top of the already-written main-track files
+            # above (no_vocals/dubbed_fg_vocals/layered_dub .wav): if the module re-import or the
+            # stem export below fails for any reason, that must never take down a run that already
+            # produced its primary deliverable, so it's guarded the same way the item-24 build step
+            # near GLOBAL PHASE 6/7 is. `char_stems` is very likely already in `sys.modules`
+            # from that earlier step (making this import effectively a cheap no-op lookup), but this
+            # path must not assume that: `v353_dub_stems` is populated independently in the loop
+            # above from `all_placements`/`_char_of`, so it can be non-empty even on a run where the
+            # earlier `cs353` import failed and `v353_char` ended up `None`.
+            try:
+                import char_stems as cs353
+                _sd = out_dir / f"char_stems_{prefix}"
+                _sd.mkdir(parents=True, exist_ok=True)
+                for _ch, _st in v353_dub_stems.items():
+                    sf.write(str(_sd / f"dub_{_ch}.wav"), _st, orig_sr, subtype="PCM_16")
+                _fg2, _mix2 = cs353.stack_final_mix(no_vocals, v353_dub_stems)
+                _err = float(np.max(np.abs(_fg2[:len(dubbed_fg)] - dubbed_fg[:len(_fg2), 0])))
+                print(f"[CHAR-STEMS] per-character dub stems={sorted(v353_dub_stems)} | stack vs legacy fg max diff={_err:.6f}", flush=True)
+            except Exception as _e:
+                print(f"[CHAR-STEMS] dub-stem export skipped after error (main track already written): {_e}", flush=True)
 
         srt_lines = []
         for idx, r in enumerate(report_rows, 1):
