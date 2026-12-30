@@ -67,3 +67,9 @@ All scorecards below are **CPU-only with REAL ChatterboxTTS synthesis** (8 CPU t
   - dash: 4 lines | Core 1/4 | Timing 4/4 | Emo 1/4 | Late 0 | Ov 0 | Leaks 0 | PitchFail **3 (-1)** | NV Kept **5 (+2)** | Mean |LvlDiff| **1.39 dB** (-0.16 dB) (312.9s, TTS 198.7s)
 - **v3.2 golden reproduction**: Gated on `baseline != "v3.2"` (PASS).
 - **Decision**: **MERGED & TAGGED `exp-v3.5.3.5`** (zero regressions; `bg_0004` preserved at 1.0x original level).
+
+### `v3.6` — Late-Line Fix Wired In (Claude, not yet re-scored)
+- **Feature**: Root cause in `v3.6/NOTES.md` section 1.1 (overlapping lines got `ko_en + 0.45` instead of `+0.15` because `is_overlapping` was checked before `timing_rule == "v3.5.1"`). Fix applied directly to `v3.5.3/layer_dub_v35.py` and `v3.5.3-dev/code/layer_dub_v35.py` (same text as `v3.6/late_line_fix.py`'s patcher): `hard_max_end` now checks `timing_rule` first; hybrid full-Chatterbox promotion now also requires `gate_timing and late_ms <= 150`. `v3.5.3-dev` additionally guards the `step_8b_voice_identity_gate` rerender against swapping in a take that would overrun the window.
+- **Verified**: `test_late_line_fix.py` (pure Python, 4/4 pass) confirms the fix text is present and both files still compile; the `test_dash_overlapping_lines_cannot_exceed_150ms` case uses the exact `dash_0001_s2`/`dash_0002_s1` parameters from the GPU run and asserts `hard_max_end` now allows at most +150ms.
+- **Not verified**: real CPU re-score of `dash` with ChatterboxTTS. The test clips and TTS/ASR dependencies are box-only and were not available where this fix was written; whoever has box access should run the CPU scorecard on `dash` (command in `v3.6/NOTES.md` section 3) and compare against the `exp-v3.5.3.5` dash row above with the same frozen text and seed.
+- **Decision**: **code fix wired, not yet tagged.** Tag `exp-v3.5.3.6` (or `v3.6`) once the real CPU re-score on `dash` confirms 0 late lines and no regression elsewhere.

@@ -85,3 +85,26 @@ Based on the completed 10-line GPU emotion comparison (`out/emotion_research/gpu
    - Re-render `dash` with `late_line_fix.py` to confirm `0` late lines.
    - Render `party` and `dash` with `--tts-backend indextts25 --rerank-n 3 --energy-transfer` and compare full scorecards + expression scores + UTMOS against v3.5.2 and v3.5.3.
    - Optional separate venv for CosyVoice3 (NumPy >=2 + pyarrow) if a second comparison is wanted.
+
+---
+
+## 3. Wiring status (Claude, 2026-12-30)
+
+The fix described in section 1.1 has been applied directly (same text as `late_line_fix.py`'s patcher, applied in place rather than by running the script) to both pipeline copies:
+
+- `v3.x/v3.5.3/layer_dub_v35.py` (the tagged incremental line, `M/`): `hard_max_end` now checks `cfg.timing_rule == "v3.5.1"` first, so an overlapping line gets `ko_en + 0.15` instead of `ko_en + 0.45`; the hybrid-TTS full-Chatterbox promotion now also requires `gate_timing and late_ms <= 150`.
+- `v3.x/v3.5.3-dev/code/layer_dub_v35.py` (`D/`): same two fixes, plus the third hole from section 1.1 (`step_8b_voice_identity_gate`'s `_rerender`): the rerender closure now rejects (returns `None`, which `tts_identity_gate` treats as a failed attempt) any candidate whose `placed_start + len(wav)/sr` would exceed `hard_max_end`, or exceed `ko_active_end + 150ms` under `timing_rule == "v3.5.1"`. `M/` does not have the identity gate feature yet, so only the first two sites apply there.
+
+Covered by `test_late_line_fix.py::test_fix_is_wired_into_pipeline_copies` (pure-Python, no TTS/audio deps).
+
+**Not done in this change, and still needed before this can be marked resolved on item 48:**
+- **Re-score `dash` with real ChatterboxTTS on CPU.** This machine has no `chatterbox-tts`/`demucs`/`whisperx` installed and none of the test clips (`B/bg_search/dash_22s.wav` etc. are "box only, not in git" per `HANDOFF.md` section 8.5). The fix cannot be scored from here; it needs to run on the box (or wherever the CPU scorecard was run before) with:
+  ```bash
+  bash experiments/layer_pipeline/v3.x/tools/cpu_scorecard.sh \
+    --code-dir experiments/layer_pipeline/v3.x/v3.5.3 \
+    --out-dir /tmp/autodub_v36_dash --label v36_late_fix \
+    --scenes dash --recorded-bg --max-tts-calls 6 \
+    --frozen-text-cache /tmp/autodub_frozen_text.json
+  ```
+  and compared against the `exp-v3.5.3.5` dash numbers in `VERSIONS.md` with the same frozen text/seed.
+- The remaining dash failures named in `HANDOFF.md` section 10 priority 3 (back-ASR, early onset, missing fourth line, robotic audio, name mismatch, the suspicious party background line) are separate from this fix and are not addressed here.

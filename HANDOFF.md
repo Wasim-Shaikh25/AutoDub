@@ -372,7 +372,7 @@ Status as of 2026-12-30 22:30 IST. "Dev only" means implemented in `D/code/` but
 | 45 | Expressive emotion research | open | Research and GPU POC done; integration remains. |
 | 46 | Full CPU scorecard | done on CPU, needs a listen | Runner supports all four clips; recorded CPU baselines cover party and dash. |
 | 47 | Feature-by-feature versioned merges | partly done | v3.5.3.1–.5 tagged; every version merged into `main` as its own PR and tag. Remaining features (voice order, fingerprint retries, emotion fusion, overlap split, per-character stems) are for Claude. |
-| 48 | Dash late lines root cause | root-caused, fix on CPU | `LP/v3.x/v3.6/NOTES.md`: overlapping lines got +450 ms `hard_max_end` instead of +150 ms (`layer_dub_v35.py:1560`); two more holes in the hybrid promotion and identity re-render. Fix in `LP/v3.x/v3.6/late_line_fix.py` with a test; not yet wired into the pipeline or tested on GPU. |
+| 48 | Dash late lines root cause | fix wired in, not yet re-scored | `LP/v3.x/v3.6/NOTES.md`: overlapping lines got +450 ms `hard_max_end` instead of +150 ms (`layer_dub_v35.py:1560`); two more holes in the hybrid promotion and identity re-render. Claude wired the fix directly into `M/layer_dub_v35.py` and `D/code/layer_dub_v35.py` (section 3 of `NOTES.md`); `test_late_line_fix.py` passes (4/4, pure Python). Still needs a real CPU re-score of `dash` on the box — this machine has neither the test clips nor Chatterbox/Demucs/WhisperX. |
 | 49 | IndexTTS-2.5 backend (v3.6) | planned, for Claude | Plan in `LP/v3.x/v3.6/NOTES.md`; the user agreed this goes to Claude. |
 
 ## 7. Known bugs and open issues

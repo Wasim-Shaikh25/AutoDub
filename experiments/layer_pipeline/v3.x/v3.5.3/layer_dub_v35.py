@@ -938,10 +938,13 @@ def run_pipeline(args, shared_models: dict | None = None):
             ko_en = item["ko_active_end"]
             # If overlapping with next speaker, allow full natural end; else stop 40ms before next speaker
             next_s0 = snapped[g_idx + 1]["snap_start"] if g_idx + 1 < len(snapped) else total_dur
-            if item.get("is_overlapping", False):
+            if cfg.timing_rule == "v3.5.1":
+                if item.get("is_overlapping", False):
+                    hard_max_end = min(total_dur, ko_en + 0.15)
+                else:
+                    hard_max_end = min(total_dur, max(item["snap_start"] + 0.25, min(ko_en + 0.15, next_s0 - 0.04)))
+            elif item.get("is_overlapping", False):
                 hard_max_end = min(total_dur, ko_en + 0.45)
-            elif cfg.timing_rule == "v3.5.1":
-                hard_max_end = min(total_dur, max(item["snap_start"] + 0.25, min(ko_en + 0.15, next_s0 - 0.04)))
             else:
                 hard_max_end = min(total_dur, max(ko_en + 0.20, next_s0 - 0.04))
 
@@ -1139,7 +1142,9 @@ def run_pipeline(args, shared_models: dict | None = None):
                 full_c["meaning_justification"] = best["meaning_justification"]
                 full_c["rewrite_reason"] = best["rewrite_reason"]
                 # Always prefer full Chatterbox if back-ASR & cut pass (it wins naturalness + emotion!)
-                if full_c["gate_b"] and full_c["gate_cut"]:
+                # v3.6: never promote a full-Chatterbox take that is itself a late-line violation.
+                _hybrid_timing_ok = (full_c["gate_timing"] and full_c["late_ms"] <= 150) if cfg.timing_rule == "v3.5.1" else True
+                if full_c["gate_b"] and full_c["gate_cut"] and _hybrid_timing_ok:
                     best = full_c
 
             # ==================== MANDATORY PRE-STACKING VERIFICATION GATE ====================
