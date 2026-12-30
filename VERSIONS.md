@@ -42,6 +42,15 @@ every version released from here on, each with one clear explanation.
 
 <!-- Newest first. Add new entries directly below this line, above 1.0.0. -->
 
+### 1.3.2 — 2026-12-30
+
+**What this is**: corresponds to old tag `v3.5.2` (commit `4cb3af5`, "Merge v3.5.2
+(PR #40)"): a silence-hole fix plus gender/split/onset corrections, on top of `1.3.1`.
+
+**Why PATCH**: same reasoning as `1.3.1` — these are defect corrections to existing
+`v3.5`-line behavior (silence handling, gender detection, segment splitting, onset
+detection), not new capability.
+
 ### 1.3.1 — 2026-12-30
 
 **What this is**: corresponds to old tag `v3.5.1` (commit `415e299`, "Merge v3.5.1
