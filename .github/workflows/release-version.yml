@@ -52,7 +52,14 @@ jobs:
             exit 0
           fi
 
-          LATEST="$(latest_tagged_version)"
+          # Scope to tags reachable from HEAD (the branch just pushed to), matching
+          # validate-version.yml's base-ref scoping -- see version_lib.sh's
+          # latest_tagged_version() header. On a push, HEAD already *is* the branch in
+          # question, so this is "every tag this branch's own history has produced",
+          # which for main/feature/clean-versioning today is the same set the old
+          # unscoped call produced; it only diverges once a third long-lived release
+          # branch exists, so this keeps today's behavior and future-proofs it at once.
+          LATEST="$(latest_tagged_version HEAD)"
           if ! version_is_greater "$VERSION" "$LATEST"; then
             echo "::error::VERSION ($VERSION) must be strictly greater than the latest released version (${LATEST:-none})."
             exit 1

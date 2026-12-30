@@ -43,10 +43,31 @@ extract_versions_md_section() {
   echo "$section"
 }
 
-# Echoes the highest already-tagged version (without the prefix), or nothing if none
-# exist yet. Requires tags to be fetched (actions/checkout with fetch-depth: 0).
+# Echoes the highest already-tagged version (without the prefix) that is reachable from
+# $1 (a ref, e.g. "origin/main"), or nothing if none exist yet. If $1 is omitted, falls
+# back to every tag in the repo regardless of branch (old, unscoped behavior).
+#
+# Why scope by ref at all: a long-lived branch that cuts its own releases (e.g. the
+# v3.2->v3.6-rca backfill chain on feature/clean-versioning) legitimately tags versions
+# before those commits ever reach main. A later PR whose *head* is that same branch and
+# whose *base* is main must not be compared against tags the base branch has never seen
+# -- that tag was never "the latest release" from the base's point of view, so it's not
+# a backward/duplicate bump for this PR to be flagged against. Comparing only against
+# tags reachable from the PR's own base ref (not the single global maximum) fixes that
+# false collision without weakening the check for the common case (a PR targeting the
+# branch that already carries every prior release, where "reachable from base" and
+# "every tag" are the same set).
+#
+# Requires tags and the base ref's history to be fetched (actions/checkout with
+# fetch-depth: 0, plus the base ref itself available locally, e.g. via `git fetch origin
+# <base>`).
 latest_tagged_version() {
-  git tag --list "${TAG_PREFIX}*" \
+  local base_ref="${1:-}"
+  local merged_flag=()
+  if [ -n "$base_ref" ]; then
+    merged_flag=(--merged "$base_ref")
+  fi
+  git tag --list "${TAG_PREFIX}*" "${merged_flag[@]}" \
     | sed "s/^${TAG_PREFIX}//" \
     | sort -t. -k1,1n -k2,2n -k3,3n \
     | tail -n1
