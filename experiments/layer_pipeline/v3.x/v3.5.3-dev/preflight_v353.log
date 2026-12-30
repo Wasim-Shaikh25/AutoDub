@@ -1,38 +1,38 @@
 [   0.0s] loading models (CPU)
 NONVERBAL TESTS PASS
-Loading weights:   0%|          | 0/422 [00:00<?, ?it/s]Loading weights: 100%|██████████| 422/422 [00:00<00:00, 11392.28it/s]
+Loading weights:   0%|          | 0/422 [00:00<?, ?it/s]Loading weights: 100%|██████████| 422/422 [00:00<00:00, 12825.87it/s]
 [transformers] [1mWav2Vec2Model LOAD REPORT[0m from: audeering/wav2vec2-large-robust-24-ft-age-gender
 Key                    | Status     |  | 
 -----------------------+------------+--+-
 age.dense.weight       | UNEXPECTED |  | 
 age.dense.bias         | UNEXPECTED |  | 
-gender.out_proj.weight | UNEXPECTED |  | 
 gender.dense.weight    | UNEXPECTED |  | 
 gender.dense.bias      | UNEXPECTED |  | 
-age.out_proj.bias      | UNEXPECTED |  | 
 age.out_proj.weight    | UNEXPECTED |  | 
+gender.out_proj.weight | UNEXPECTED |  | 
 gender.out_proj.bias   | UNEXPECTED |  | 
+age.out_proj.bias      | UNEXPECTED |  | 
 
 Notes:
 - UNEXPECTED:	can be ignored when loading from different task/architecture; not ok if you expect identical arch.
 [AGE-GEN] Loaded audeering/wav2vec2-large-robust-24-ft-age-gender manually in 0.3s (age_keys=4, gen_keys=4)
-Loading weights:   0%|          | 0/266 [00:00<?, ?it/s]Loading weights: 100%|██████████| 266/266 [00:00<00:00, 37451.66it/s]
+Loading weights:   0%|          | 0/266 [00:00<?, ?it/s]Loading weights: 100%|██████████| 266/266 [00:00<00:00, 45450.97it/s]
 [SPK-EMB] Loaded PRIMARY microsoft/wavlm-base-plus-sv in 0.1s (cos_thresh=0.82)
 funasr version: 1.5.0.
-2026-12-30 06:30:23,914 [INFO] download models from model hub: ms
-2026-12-30 06:30:23,928 [WARNING] trust_remote_code: False
-2026-12-30 06:30:25,023 [INFO] Loading pretrained params from /workspace/hf_cache_v353/hub/models--FunAudioLLM--SenseVoiceSmall/snapshots/e8033a3ec0ea17f96bff0a25158cd6853014c70e/model.pt
-2026-12-30 06:30:25,027 [INFO] ckpt: /workspace/hf_cache_v353/hub/models--FunAudioLLM--SenseVoiceSmall/snapshots/e8033a3ec0ea17f96bff0a25158cd6853014c70e/model.pt
-2026-12-30 06:30:25,712 [INFO] scope_map: ['module.', 'None']
-2026-12-30 06:30:25,712 [INFO] excludes: None
-2026-12-30 06:30:25,797 [INFO] Loading ckpt: /workspace/hf_cache_v353/hub/models--FunAudioLLM--SenseVoiceSmall/snapshots/e8033a3ec0ea17f96bff0a25158cd6853014c70e/model.pt, status: <All keys matched successfully>
-  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m██████████[0m| 1/1 [00:00<00:00,  8.33it/s]{'load_data': '0.001', 'extract_feat': '0.002', 'forward': '0.120', 'batch_size': '1', 'rtf': '0.050'}, : 100%|[34m██████████[0m| 1/1 [00:00<00:00,  8.33it/s]rtf_avg: 0.050: 100%|[34m██████████[0m| 1/1 [00:00<00:00,  8.33it/s]                                                                                          rtf_avg: 0.050: 100%|[34m██████████[0m| 1/1 [00:00<00:00,  8.30it/s]
-  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m██████████[0m| 1/1 [00:00<00:00,  8.50it/s]{'load_data': '0.000', 'extract_feat': '0.002', 'forward': '0.118', 'batch_size': '1', 'rtf': '0.049'}, : 100%|[34m██████████[0m| 1/1 [00:00<00:00,  8.50it/s]rtf_avg: 0.049: 100%|[34m██████████[0m| 1/1 [00:00<00:00,  8.50it/s]                                                                                          rtf_avg: 0.049: 100%|[34m██████████[0m| 1/1 [00:00<00:00,  8.47it/s]
-2026-12-30 06:30:31,534 [INFO] Processing audio with duration 00:02.380
-  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m██████████[0m| 1/1 [00:00<00:00,  8.12it/s]{'load_data': '0.000', 'extract_feat': '0.002', 'forward': '0.123', 'batch_size': '1', 'rtf': '0.093'}, : 100%|[34m██████████[0m| 1/1 [00:00<00:00,  8.12it/s]rtf_avg: 0.093: 100%|[34m██████████[0m| 1/1 [00:00<00:00,  8.12it/s]                                                                                          rtf_avg: 0.093: 100%|[34m██████████[0m| 1/1 [00:00<00:00,  8.08it/s]
-  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m██████████[0m| 1/1 [00:00<00:00,  8.08it/s]{'load_data': '0.000', 'extract_feat': '0.002', 'forward': '0.124', 'batch_size': '1', 'rtf': '0.094'}, : 100%|[34m██████████[0m| 1/1 [00:00<00:00,  8.08it/s]rtf_avg: 0.094: 100%|[34m██████████[0m| 1/1 [00:00<00:00,  8.08it/s]                                                                                          rtf_avg: 0.094: 100%|[34m██████████[0m| 1/1 [00:00<00:00,  8.05it/s]
-2026-12-30 06:30:33,057 [INFO] Processing audio with duration 00:01.300
-Loading weights:   0%|          | 0/266 [00:00<?, ?it/s]Loading weights: 100%|██████████| 266/266 [00:00<00:00, 45854.46it/s]
+2026-12-30 07:19:36,702 [INFO] download models from model hub: ms
+2026-12-30 07:19:36,717 [WARNING] trust_remote_code: False
+2026-12-30 07:19:37,775 [INFO] Loading pretrained params from /workspace/hf_cache_v353/hub/models--FunAudioLLM--SenseVoiceSmall/snapshots/e8033a3ec0ea17f96bff0a25158cd6853014c70e/model.pt
+2026-12-30 07:19:37,778 [INFO] ckpt: /workspace/hf_cache_v353/hub/models--FunAudioLLM--SenseVoiceSmall/snapshots/e8033a3ec0ea17f96bff0a25158cd6853014c70e/model.pt
+2026-12-30 07:19:38,344 [INFO] scope_map: ['module.', 'None']
+2026-12-30 07:19:38,344 [INFO] excludes: None
+2026-12-30 07:19:38,399 [INFO] Loading ckpt: /workspace/hf_cache_v353/hub/models--FunAudioLLM--SenseVoiceSmall/snapshots/e8033a3ec0ea17f96bff0a25158cd6853014c70e/model.pt, status: <All keys matched successfully>
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m██████████[0m| 1/1 [00:00<00:00,  8.03it/s]{'load_data': '0.001', 'extract_feat': '0.002', 'forward': '0.124', 'batch_size': '1', 'rtf': '0.052'}, : 100%|[34m██████████[0m| 1/1 [00:00<00:00,  8.03it/s]rtf_avg: 0.052: 100%|[34m██████████[0m| 1/1 [00:00<00:00,  8.03it/s]                                                                                          rtf_avg: 0.052: 100%|[34m██████████[0m| 1/1 [00:00<00:00,  8.01it/s]
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m██████████[0m| 1/1 [00:00<00:00,  8.24it/s]{'load_data': '0.000', 'extract_feat': '0.002', 'forward': '0.121', 'batch_size': '1', 'rtf': '0.051'}, : 100%|[34m██████████[0m| 1/1 [00:00<00:00,  8.24it/s]rtf_avg: 0.051: 100%|[34m██████████[0m| 1/1 [00:00<00:00,  8.24it/s]                                                                                          rtf_avg: 0.051: 100%|[34m██████████[0m| 1/1 [00:00<00:00,  8.22it/s]
+2026-12-30 07:19:43,351 [INFO] Processing audio with duration 00:02.380
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m██████████[0m| 1/1 [00:00<00:00,  7.65it/s]{'load_data': '0.000', 'extract_feat': '0.002', 'forward': '0.131', 'batch_size': '1', 'rtf': '0.099'}, : 100%|[34m██████████[0m| 1/1 [00:00<00:00,  7.65it/s]rtf_avg: 0.099: 100%|[34m██████████[0m| 1/1 [00:00<00:00,  7.65it/s]                                                                                          rtf_avg: 0.099: 100%|[34m██████████[0m| 1/1 [00:00<00:00,  7.62it/s]
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m██████████[0m| 1/1 [00:00<00:00,  8.22it/s]{'load_data': '0.000', 'extract_feat': '0.002', 'forward': '0.122', 'batch_size': '1', 'rtf': '0.092'}, : 100%|[34m██████████[0m| 1/1 [00:00<00:00,  8.22it/s]rtf_avg: 0.092: 100%|[34m██████████[0m| 1/1 [00:00<00:00,  8.22it/s]                                                                                          rtf_avg: 0.092: 100%|[34m██████████[0m| 1/1 [00:00<00:00,  8.20it/s]
+2026-12-30 07:19:44,693 [INFO] Processing audio with duration 00:01.300
+Loading weights:   0%|          | 0/266 [00:00<?, ?it/s]Loading weights: 100%|██████████| 266/266 [00:00<00:00, 38641.11it/s]
 [SPK-EMB] Loaded PRIMARY microsoft/wavlm-base-plus-sv in 0.1s (cos_thresh=0.82)
 {
  "modules": {
@@ -64,10 +64,10 @@ funasr version: 1.5.0.
  },
  "disk": {
   "out_dir": "/workspace/autodub-k2/user_5min/layer_test/runpod_layer_v35/out/v353_offline/preflight_tmp",
-  "out_free_gb": 33.15,
+  "out_free_gb": 32.46,
   "required_free_gb": 10.0,
   "hf_home": "/workspace/hf_cache_v353",
-  "hf_free_gb": 33.15,
+  "hf_free_gb": 32.46,
   "filesystem": {
    "mount": "/workspace",
    "type": "ext4",
@@ -88,7 +88,10 @@ funasr version: 1.5.0.
   "hf_home": "/workspace/hf_cache_v353",
   "hf_home_exists": true,
   "models_in_primary": {
+   "BAAI/bge-small-en-v1.5": 0.13,
    "FunAudioLLM/SenseVoiceSmall": 0.94,
+   "Qwen/Qwen2.5-7B-Instruct": 15.24,
+   "ResembleAI/chatterbox": 3.21,
    "Systran/faster-whisper-medium": 1.53,
    "Systran/faster-whisper-small": 0.49,
    "audeering/wav2vec2-large-robust-12-ft-emotion-msp-dim": 0.66,
@@ -118,6 +121,10 @@ funasr version: 1.5.0.
    }
   ],
   "shared_links_not_duplicates": [
+   {
+    "model": "ResembleAI/chatterbox",
+    "path": "/home/box/.cache/huggingface/hub/models--ResembleAI--chatterbox"
+   },
    {
     "model": "speechbrain/sepformer-wsj02mix",
     "path": "/workspace/hf_cache_v353/sepformer-wsj02mix"
@@ -197,7 +204,7 @@ funasr version: 1.5.0.
    2.5,
    7.0
   ],
-  "seconds": 15.1,
+  "seconds": 13.7,
   "characters": [
    "char_01"
   ],
@@ -304,7 +311,7 @@ funasr version: 1.5.0.
    },
    {
     "character": "dash/char_02",
-    "reference": "char_02_separated_stream_reference.wav",
+    "reference": "show_char_004_F.wav",
     "method": "b_denoised_separated",
     "assigned_lines": [
      "dash_0001_s2"

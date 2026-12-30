@@ -28,10 +28,10 @@
  },
  "disk": {
   "out_dir": "/workspace/autodub-k2/user_5min/layer_test/runpod_layer_v35/out/v353_offline/preflight_tmp",
-  "out_free_gb": 33.15,
+  "out_free_gb": 32.46,
   "required_free_gb": 10.0,
   "hf_home": "/workspace/hf_cache_v353",
-  "hf_free_gb": 33.15,
+  "hf_free_gb": 32.46,
   "filesystem": {
    "mount": "/workspace",
    "type": "ext4",
@@ -52,7 +52,10 @@
   "hf_home": "/workspace/hf_cache_v353",
   "hf_home_exists": true,
   "models_in_primary": {
+   "BAAI/bge-small-en-v1.5": 0.13,
    "FunAudioLLM/SenseVoiceSmall": 0.94,
+   "Qwen/Qwen2.5-7B-Instruct": 15.24,
+   "ResembleAI/chatterbox": 3.21,
    "Systran/faster-whisper-medium": 1.53,
    "Systran/faster-whisper-small": 0.49,
    "audeering/wav2vec2-large-robust-12-ft-emotion-msp-dim": 0.66,
@@ -82,6 +85,10 @@
    }
   ],
   "shared_links_not_duplicates": [
+   {
+    "model": "ResembleAI/chatterbox",
+    "path": "/home/box/.cache/huggingface/hub/models--ResembleAI--chatterbox"
+   },
    {
     "model": "speechbrain/sepformer-wsj02mix",
     "path": "/workspace/hf_cache_v353/sepformer-wsj02mix"
@@ -161,7 +168,7 @@
    2.5,
    7.0
   ],
-  "seconds": 15.1,
+  "seconds": 13.7,
   "characters": [
    "char_01"
   ],
@@ -268,7 +275,7 @@
    },
    {
     "character": "dash/char_02",
-    "reference": "char_02_separated_stream_reference.wav",
+    "reference": "show_char_004_F.wav",
     "method": "b_denoised_separated",
     "assigned_lines": [
      "dash_0001_s2"

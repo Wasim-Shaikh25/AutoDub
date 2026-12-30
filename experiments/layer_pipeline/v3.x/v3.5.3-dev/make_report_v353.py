@@ -186,6 +186,8 @@ def build():
                     rf = float(actual["reference_f0_hz"])
                     semi = 12 * math.log2(rf / f0)
                     pitch = f"{f0:.1f} → {rf:.1f} Hz; {semi:+.2f} st" + (" (>4 st)" if abs(semi) > 4 else "")
+                elif actual.get("dropped") and f0:
+                    pitch = f"{f0:.1f} Hz; no reference used (line dropped)"
                 lp = HERE / f"cpu_pipeline_check/ledger_branch_{sc}.json"
                 steps = json.loads(lp.read_text(encoding="utf-8"))["lines"].get(i, {}).get("steps", {})
                 pe = steps.get("step_4_emotion_target", {}).get("data", {})
