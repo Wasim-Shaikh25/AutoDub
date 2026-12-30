@@ -6,7 +6,7 @@ Uses the exact same ChatterboxTTS model & settings as GPU, with Qwen2.5-0.5B-Ins
 as the CPU LLM substitute (Qwen2.5-7B-Instruct OOMs on 15 GiB RAM).
 """
 from __future__ import annotations
-import argparse, copy, random, json, os, shutil, subprocess, sys, time, traceback
+import argparse, copy, hashlib, random, json, os, shutil, subprocess, sys, time, traceback
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -139,6 +139,7 @@ def main():
     ap.add_argument("--nonverbal-policy", default="keep_original")
     ap.add_argument("--char-stems", type=int, default=1)
     ap.add_argument("--recorded-bg", action="store_true", help="Replay recorded BG candidates for party/dash")
+    ap.add_argument("--frozen-text-cache", default=None, help="JSON path to record/replay LLM translation & rewrite outputs per line")
     args = ap.parse_args()
 
     torch.set_num_threads(args.cpu_threads)
@@ -149,6 +150,67 @@ def main():
 
     sys.path.insert(0, str(code_dir))
     import layer_dub_v35 as v35
+    import layer_dub_v34 as v34_mod
+
+    frozen_cache_path = Path(args.frozen_text_cache).resolve() if args.frozen_text_cache else None
+    frozen_cache = {}
+    frozen_stats = {"hits": 0, "misses": 0}
+    if frozen_cache_path is not None:
+        if frozen_cache_path.exists():
+            try:
+                frozen_cache = json.loads(frozen_cache_path.read_text(encoding="utf-8"))
+            except Exception:
+                frozen_cache = {}
+        _orig_llm_chat = v34_mod.llm_chat
+        _orig_graded = v34_mod.generate_graded_rewrites
+        _orig_trans = v34_mod.translate_source_line
+
+        def _save_frozen():
+            frozen_cache_path.parent.mkdir(parents=True, exist_ok=True)
+            frozen_cache_path.write_text(json.dumps(frozen_cache, indent=2, ensure_ascii=False), encoding="utf-8")
+
+        def _hkey(*parts):
+            raw = json.dumps(parts, ensure_ascii=False, sort_keys=True)
+            return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:24]
+
+        def _cached_llm_chat(llm_tok, llm_mod, prompt, max_new_tokens=180, do_sample=False, temp=0.0):
+            k = "chat:" + _hkey(prompt, int(max_new_tokens), bool(do_sample), round(float(temp), 3))
+            if k in frozen_cache:
+                frozen_stats["hits"] += 1
+                return frozen_cache[k]
+            frozen_stats["misses"] += 1
+            ans = _orig_llm_chat(llm_tok, llm_mod, prompt, max_new_tokens=max_new_tokens, do_sample=do_sample, temp=temp)
+            frozen_cache[k] = ans
+            _save_frozen()
+            return ans
+
+        def _cached_graded(llm_tok, llm_mod, src_asr, ref_text, cur_text, cur_dur_s, target_dur_s, rw_iter, prev_ref="", next_ref=""):
+            direction = "LONGER" if float(target_dur_s) > float(cur_dur_s) else "SHORTER"
+            k = "graded:" + _hkey(src_asr, ref_text, int(rw_iter), direction, prev_ref, next_ref)
+            if k in frozen_cache:
+                frozen_stats["hits"] += 1
+                return list(frozen_cache[k])
+            frozen_stats["misses"] += 1
+            ans = _orig_graded(llm_tok, llm_mod, src_asr, ref_text, cur_text, cur_dur_s, target_dur_s, rw_iter, prev_ref, next_ref)
+            frozen_cache[k] = list(ans)
+            _save_frozen()
+            return ans
+
+        def _cached_trans(llm_tok, llm_mod, src_text, prev_src, next_src, dur_s):
+            k = "trans:" + _hkey(src_text, prev_src, next_src)
+            if k in frozen_cache:
+                frozen_stats["hits"] += 1
+                return frozen_cache[k]
+            frozen_stats["misses"] += 1
+            ans = _orig_trans(llm_tok, llm_mod, src_text, prev_src, next_src, dur_s)
+            frozen_cache[k] = ans
+            _save_frozen()
+            return ans
+
+        v34_mod.llm_chat = _cached_llm_chat
+        v34_mod.generate_graded_rewrites = _cached_graded
+        v34_mod.translate_source_line = _cached_trans
+        print(f"[FROZEN-TEXT] enabled cache={frozen_cache_path} (preloaded={len(frozen_cache)} entries)", flush=True)
     from transformers import AutoModelForCausalLM, AutoTokenizer
     from chatterbox.tts import ChatterboxTTS
 
@@ -298,6 +360,8 @@ def main():
                     "scorecard_csv": str(sc_csv),
                 },
             }
+            if frozen_cache_path is not None:
+                print(f"[FROZEN-TEXT] {sc} hits={frozen_stats['hits']} misses={frozen_stats['misses']} entries={len(frozen_cache)}", flush=True)
             print(f"[CPU-SCORECARD] {sc} DONE in {wall_s}s (TTS={cb.total_s:.1f}s, {cb.calls} calls) | "
                   f"n={card['n']} all_col={card['all_col_pass']} core={card['core_pass']} "
                   f"emo={card['emo_pass']} late={card['late_gt_150ms']} ov={card['global_overlaps']} "
