@@ -1,0 +1,138 @@
+{
+  "prefix": "v35_ep10m_t4",
+  "conflict_count": 12,
+  "conflicts": [
+    {
+      "timestamp": "14:02:03",
+      "line_id": "ep_0001_s1",
+      "field": "orig_gender",
+      "frozen_by": "step_3_voice_lock",
+      "frozen_value": "M",
+      "challenged_by": "step_8_metadata_check",
+      "proposed_value": "F",
+      "evidence": "Dub acoustic gender=F vs frozen source gender=M",
+      "resolution": "KEEP_EARLIER_FROZEN"
+    },
+    {
+      "timestamp": "14:04:52",
+      "line_id": "ep_0025_s1",
+      "field": "orig_age_band",
+      "frozen_by": "step_3_voice_lock",
+      "frozen_value": "adult",
+      "challenged_by": "step_8_metadata_check",
+      "proposed_value": "elderly",
+      "evidence": "Dub age=elderly vs frozen source age=adult",
+      "resolution": "KEEP_EARLIER_FROZEN"
+    },
+    {
+      "timestamp": "14:07:29",
+      "line_id": "ep_0040_s1",
+      "field": "orig_age_band",
+      "frozen_by": "step_3_voice_lock",
+      "frozen_value": "adult",
+      "challenged_by": "step_8_metadata_check",
+      "proposed_value": "elderly",
+      "evidence": "Dub age=elderly vs frozen source age=adult",
+      "resolution": "KEEP_EARLIER_FROZEN"
+    },
+    {
+      "timestamp": "14:08:31",
+      "line_id": "ep_0040_s2",
+      "field": "orig_age_band",
+      "frozen_by": "step_3_voice_lock",
+      "frozen_value": "elderly",
+      "challenged_by": "step_8_metadata_check",
+      "proposed_value": "adult",
+      "evidence": "Dub age=adult vs frozen source age=elderly",
+      "resolution": "KEEP_EARLIER_FROZEN"
+    },
+    {
+      "timestamp": "14:10:47",
+      "line_id": "ep_0064",
+      "field": "orig_age_band",
+      "frozen_by": "step_3_voice_lock",
+      "frozen_value": "adult",
+      "challenged_by": "step_8_metadata_check",
+      "proposed_value": "elderly",
+      "evidence": "Dub age=elderly vs frozen source age=adult",
+      "resolution": "KEEP_EARLIER_FROZEN"
+    },
+    {
+      "timestamp": "14:12:36",
+      "line_id": "ep_0061_s2",
+      "field": "orig_age_band",
+      "frozen_by": "step_3_voice_lock",
+      "frozen_value": "adult",
+      "challenged_by": "step_8_metadata_check",
+      "proposed_value": "elderly",
+      "evidence": "Dub age=elderly vs frozen source age=adult",
+      "resolution": "KEEP_EARLIER_FROZEN"
+    },
+    {
+      "timestamp": "14:17:03",
+      "line_id": "ep_0087_s1",
+      "field": "orig_age_band",
+      "frozen_by": "step_3_voice_lock",
+      "frozen_value": "elderly",
+      "challenged_by": "step_8_metadata_check",
+      "proposed_value": "adult",
+      "evidence": "Dub age=adult vs frozen source age=elderly",
+      "resolution": "KEEP_EARLIER_FROZEN"
+    },
+    {
+      "timestamp": "14:17:20",
+      "line_id": "ep_0077_s1",
+      "field": "orig_age_band",
+      "frozen_by": "step_3_voice_lock",
+      "frozen_value": "adult",
+      "challenged_by": "step_8_metadata_check",
+      "proposed_value": "elderly",
+      "evidence": "Dub age=elderly vs frozen source age=adult",
+      "resolution": "KEEP_EARLIER_FROZEN"
+    },
+    {
+      "timestamp": "14:20:09",
+      "line_id": "ep_0091",
+      "field": "orig_age_band",
+      "frozen_by": "step_3_voice_lock",
+      "frozen_value": "adult",
+      "challenged_by": "step_8_metadata_check",
+      "proposed_value": "elderly",
+      "evidence": "Dub age=elderly vs frozen source age=adult",
+      "resolution": "KEEP_EARLIER_FROZEN"
+    },
+    {
+      "timestamp": "14:20:18",
+      "line_id": "ep_0080_s2",
+      "field": "orig_age_band",
+      "frozen_by": "step_3_voice_lock",
+      "frozen_value": "adult",
+      "challenged_by": "step_8_metadata_check",
+      "proposed_value": "elderly",
+      "evidence": "Dub age=elderly vs frozen source age=adult",
+      "resolution": "KEEP_EARLIER_FROZEN"
+    },
+    {
+      "timestamp": "14:21:19",
+      "line_id": "ep_0093",
+      "field": "orig_age_band",
+      "frozen_by": "step_3_voice_lock",
+      "frozen_value": "elderly",
+      "challenged_by": "step_8_metadata_check",
+      "proposed_value": "adult",
+      "evidence": "Dub age=adult vs frozen source age=elderly",
+      "resolution": "KEEP_EARLIER_FROZEN"
+    },
+    {
+      "timestamp": "14:23:07",
+      "line_id": "ep_0099",
+      "field": "orig_age_band",
+      "frozen_by": "step_3_voice_lock",
+      "frozen_value": "adult",
+      "challenged_by": "step_8_metadata_check",
+      "proposed_value": "elderly",
+      "evidence": "Dub age=elderly vs frozen source age=adult",
+      "resolution": "KEEP_EARLIER_FROZEN"
+    }
+  ]
+}

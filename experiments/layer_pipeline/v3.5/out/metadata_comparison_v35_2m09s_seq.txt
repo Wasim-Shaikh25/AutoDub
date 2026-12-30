@@ -1,0 +1,36 @@
+=== SIDE-BY-SIDE SOURCE vs TARGET METADATA REPORT (v35_2m09s_seq) ===
+Total lines: 24 | Strict All-Column PASS: 11/24 | Core PASS: 23/24 | Within +/-150ms: 17/24 | Median End Delta: +0 ms
+Emotion PASS: 16/24 | Emotion Cat Match: 17/24 | Intensity Match: 16/24 | Mean EmoCos: 0.793 | Mean dArousal: 0.112
+1s-Sweep Source Leaks: 0 | 1s-Sweep Silence Windows: 6 | Characters: 5 | Elapsed: 750.98s (L3=418.76s)
+
+--- ISSUE TAXONOMY ---
+  EMOTION         :  8 | 25.8s(sent_0007), 55.4s(sent_0012), 60.0s(sent_0013), 67.2s(sent_0014), 79.2s(sent_0018), 84.5s(sent_0019), 86.8s(sent_0020), 108.7s(sent_0024)
+  TIMING          :  7 | 18.6s(sent_0005), 24.4s(sent_0006), 28.6s(sent_0008), 40.1s(sent_0010), 60.0s(sent_0013), 79.2s(sent_0018), 95.9s(sent_0022)
+  TRUNC           :  1 | 24.4s(sent_0006)
+
+ID         Char         Ko(s)       EnMs  G   Age(K->E)     EmoTarget   SER(K->E)  Cos   dAro  UTMOS OV   | Fails
+----------------------------------------------------------------------------------------------------------------------------
+sent_0001  show_char_001_M   1.9-  4.2  -145 M>M adult ->adult  angry       ang->ang   0.84  0.03  4.26  1.00 | PASS
+sent_0002  show_char_002_M   5.0-  8.1    +0 M>M adult ->adult  neutral     neu->neu   0.74  0.16  4.36  1.00 | PASS
+sent_0003  show_char_004_F   9.0- 16.5   -20 F>F adult ->adult  shouting    ang->ang   0.92  0.05  4.25  1.00 | PASS
+sent_0004  show_char_001_M  16.5- 18.5    +0 M>M adult ->adult  angry       ang->ang   0.80  0.06  4.23  1.00 | PASS
+sent_0005  show_char_001_M  18.6- 21.4  -420 M>M adult ->adult  happy       hap->hap   0.86  0.02  4.36  1.00 | TIMING
+sent_0006  show_char_005_F  24.4- 25.2  +580 F>F adult ->adult  neutral     neu->hap   0.81  0.03  3.76  1.00 | TRUNC,TIMING
+sent_0007  show_char_001_M  25.8- 28.8    +0 M>M adult ->adult  angry       ang->ang   0.81  0.03  4.41  1.00 | EMOTION
+sent_0008  show_char_003_F  28.6- 33.5  -220 F>F adult ->adult  happy       hap->ang   0.82  0.09  4.50  1.00 | TIMING
+sent_0009  show_char_001_M  34.9- 39.3    +0 M>M adult ->adult  nervous     neu->ang   0.81  0.12  4.45  1.00 | PASS
+sent_0010  show_char_002_M  40.1- 46.4  -410 M>M adult ->adult  neutral     neu->neu   0.80  0.17  4.46  1.00 | TIMING
+sent_0011  show_char_001_M  49.7- 54.3    +0 M>M adult ->adult  neutral     neu->hap   0.84  0.14  4.43  0.92 | PASS
+sent_0012  show_char_001_M  55.4- 57.7    +0 M>M adult ->adult  neutral     neu->neu   0.75  0.16  4.38  1.00 | EMOTION
+sent_0013  show_char_001_M  60.0- 67.2  -530 M>M adult ->adult  neutral     hap->neu   0.80  0.25  4.50  1.00 | TIMING,EMOTION
+sent_0014  show_char_003_F  67.2- 70.5    +0 F>F adult ->adult  angry       ang->ang   0.66  0.12  4.25  1.00 | EMOTION
+sent_0015  show_char_002_M  70.5- 72.4    +0 M>M adult ->adult  sad         sad->ang   0.65  0.10  4.31  1.00 | PASS
+sent_0016  show_char_001_M  74.1- 75.2  +130 M>M adult ->adult  happy       hap->hap   0.76  0.13  3.93  1.00 | PASS
+sent_0017  show_char_001_M  75.8- 77.0    +0 M>M adult ->adult  happy       hap->hap   0.79  0.05  3.64  1.00 | PASS
+sent_0018  show_char_002_M  79.2- 83.5  +155 M>M adult ->adult  neutral     neu->neu   0.75  0.11  4.45  1.00 | TIMING,EMOTION
+sent_0019  show_char_002_M  84.5- 87.0   -70 M>M adult ->adult  neutral     neu->neu   0.84  0.15  4.42  1.00 | EMOTION
+sent_0020  show_char_002_M  86.8- 90.2  -130 M>M adult ->adult  neutral     neu->neu   0.84  0.23  4.40  1.00 | EMOTION
+sent_0021  show_char_001_M  91.3- 94.8    +0 M>M adult ->adult  neutral     neu->ang   0.72  0.14  4.45  1.00 | PASS
+sent_0022  show_char_001_M  95.9- 97.9  +235 M>M adult ->adult  angry       ang->ang   0.85  0.02  4.18  1.00 | TIMING
+sent_0023  show_char_001_M  98.3-100.4   -20 M>M adult ->adult  neutral     neu->ang   0.78  0.12  4.32  1.00 | PASS
+sent_0024  show_char_001_M 108.7-110.8   +30 M>M adult ->adult  sad         sad->hap   0.79  0.20  4.46  1.00 | EMOTION

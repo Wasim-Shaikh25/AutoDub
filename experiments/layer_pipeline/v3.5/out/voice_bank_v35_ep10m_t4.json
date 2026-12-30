@@ -1,0 +1,806 @@
+{
+  "show_char_001_M": {
+    "character_id": "show_char_001_M",
+    "gender": "M",
+    "age_band": "adult",
+    "median_orig_f0_hz": 105.6,
+    "locked_anchor": "male_eric",
+    "anchor_voice": "en-US-EricNeural",
+    "anchor_f0_hz": 106.8,
+    "matched_from_dataset": false,
+    "line_count": 35,
+    "lines": [
+      "ep_0003",
+      "ep_0117",
+      "ep_0096",
+      "ep_0005",
+      "ep_0084",
+      "ep_0006",
+      "ep_0082_s1",
+      "ep_0017",
+      "ep_0085",
+      "ep_0019_s1",
+      "ep_0018",
+      "ep_0095",
+      "ep_0097",
+      "ep_0027",
+      "ep_0030",
+      "ep_0101",
+      "ep_0090",
+      "ep_0088",
+      "ep_0102",
+      "ep_0107",
+      "ep_0098",
+      "ep_0111",
+      "ep_0108",
+      "ep_0109",
+      "ep_0099",
+      "ep_0114",
+      "ep_0092",
+      "ep_0106",
+      "ep_0115",
+      "ep_0104",
+      "ep_0110",
+      "ep_0112",
+      "ep_0081",
+      "ep_0028",
+      "ep_0083"
+    ]
+  },
+  "show_char_002_F": {
+    "character_id": "show_char_002_F",
+    "gender": "F",
+    "age_band": "adult",
+    "median_orig_f0_hz": 200.8,
+    "locked_anchor": "female_ava",
+    "anchor_voice": "en-US-AvaNeural",
+    "anchor_f0_hz": 210.0,
+    "matched_from_dataset": false,
+    "line_count": 22,
+    "lines": [
+      "ep_0008",
+      "ep_0069_s1",
+      "ep_0015",
+      "ep_0022",
+      "ep_0038",
+      "ep_0021",
+      "ep_0051",
+      "ep_0024",
+      "ep_0044_s1",
+      "ep_0062",
+      "ep_0034",
+      "ep_0036",
+      "ep_0066",
+      "ep_0043_s1",
+      "ep_0060",
+      "ep_0045",
+      "ep_0019_s2",
+      "ep_0011",
+      "ep_0061_s1",
+      "ep_0025_s2",
+      "ep_0014",
+      "ep_0032"
+    ]
+  },
+  "show_char_003_M": {
+    "character_id": "show_char_003_M",
+    "gender": "M",
+    "age_band": "adult",
+    "median_orig_f0_hz": 164.8,
+    "locked_anchor": "male_steffan",
+    "anchor_voice": "en-US-SteffanNeural",
+    "anchor_f0_hz": 131.5,
+    "matched_from_dataset": false,
+    "line_count": 9,
+    "lines": [
+      "ep_0033",
+      "ep_0048",
+      "ep_0054",
+      "ep_0046",
+      "ep_0041",
+      "ep_0039",
+      "ep_0057",
+      "ep_0035",
+      "ep_0068"
+    ]
+  },
+  "show_char_004_F": {
+    "character_id": "show_char_004_F",
+    "gender": "F",
+    "age_band": "adult",
+    "median_orig_f0_hz": 241.2,
+    "locked_anchor": "female_sonia",
+    "anchor_voice": "en-GB-SoniaNeural",
+    "anchor_f0_hz": 229.6,
+    "matched_from_dataset": false,
+    "line_count": 5,
+    "lines": [
+      "ep_0050",
+      "ep_0059",
+      "ep_0063",
+      "ep_0069_s2",
+      "ep_0073"
+    ]
+  },
+  "show_char_005_M": {
+    "character_id": "show_char_005_M",
+    "gender": "M",
+    "age_band": "adult",
+    "median_orig_f0_hz": 161.6,
+    "locked_anchor": "male_ryan",
+    "anchor_voice": "en-GB-RyanNeural",
+    "anchor_f0_hz": 133.8,
+    "matched_from_dataset": false,
+    "line_count": 4,
+    "lines": [
+      "ep_0001_s2",
+      "ep_0079",
+      "ep_0077_s1",
+      "ep_0086"
+    ]
+  },
+  "show_char_006_F": {
+    "character_id": "show_char_006_F",
+    "gender": "F",
+    "age_band": "adult",
+    "median_orig_f0_hz": 186.0,
+    "locked_anchor": "female_natasha",
+    "anchor_voice": "en-AU-NatashaNeural",
+    "anchor_f0_hz": 201.6,
+    "matched_from_dataset": false,
+    "line_count": 4,
+    "lines": [
+      "ep_0031",
+      "ep_0075",
+      "ep_0076",
+      "ep_0078"
+    ]
+  },
+  "show_char_007_M": {
+    "character_id": "show_char_007_M",
+    "gender": "M",
+    "age_band": "adult",
+    "median_orig_f0_hz": 177.1,
+    "locked_anchor": "male_brian",
+    "anchor_voice": "en-US-BrianNeural",
+    "anchor_f0_hz": 122.7,
+    "matched_from_dataset": false,
+    "line_count": 3,
+    "lines": [
+      "ep_0009",
+      "ep_0077_s2",
+      "ep_0105"
+    ]
+  },
+  "show_char_008_M": {
+    "character_id": "show_char_008_M",
+    "gender": "M",
+    "age_band": "adult",
+    "median_orig_f0_hz": 94.1,
+    "locked_anchor": "male_liam",
+    "anchor_voice": "en-CA-LiamNeural",
+    "anchor_f0_hz": 96.3,
+    "matched_from_dataset": false,
+    "line_count": 2,
+    "lines": [
+      "ep_0058",
+      "ep_0113"
+    ]
+  },
+  "show_char_009_M": {
+    "character_id": "show_char_009_M",
+    "gender": "M",
+    "age_band": "adult",
+    "median_orig_f0_hz": 128.0,
+    "locked_anchor": "male_andrew",
+    "anchor_voice": "en-US-AndrewNeural",
+    "anchor_f0_hz": 117.8,
+    "matched_from_dataset": false,
+    "line_count": 1,
+    "lines": [
+      "ep_0001_s1"
+    ]
+  },
+  "show_char_010_M": {
+    "character_id": "show_char_010_M",
+    "gender": "M",
+    "age_band": "adult",
+    "median_orig_f0_hz": 173.0,
+    "locked_anchor": "male_guy",
+    "anchor_voice": "en-US-GuyNeural",
+    "anchor_f0_hz": 163.8,
+    "matched_from_dataset": false,
+    "line_count": 1,
+    "lines": [
+      "ep_0002"
+    ]
+  },
+  "show_char_011_F": {
+    "character_id": "show_char_011_F",
+    "gender": "F",
+    "age_band": "adult",
+    "median_orig_f0_hz": 238.4,
+    "locked_anchor": "female_libby",
+    "anchor_voice": "en-GB-LibbyNeural",
+    "anchor_f0_hz": 229.0,
+    "matched_from_dataset": false,
+    "line_count": 1,
+    "lines": [
+      "ep_0004"
+    ]
+  },
+  "show_char_012_F": {
+    "character_id": "show_char_012_F",
+    "gender": "F",
+    "age_band": "adult",
+    "median_orig_f0_hz": 382.9,
+    "locked_anchor": "female_aria",
+    "anchor_voice": "en-US-AriaNeural",
+    "anchor_f0_hz": 197.0,
+    "matched_from_dataset": false,
+    "line_count": 1,
+    "lines": [
+      "ep_0010"
+    ]
+  },
+  "show_char_013_F": {
+    "character_id": "show_char_013_F",
+    "gender": "F",
+    "age_band": "adult",
+    "median_orig_f0_hz": 241.2,
+    "locked_anchor": "female_clara",
+    "anchor_voice": "en-CA-ClaraNeural",
+    "anchor_f0_hz": 197.0,
+    "matched_from_dataset": false,
+    "line_count": 1,
+    "lines": [
+      "ep_0012"
+    ]
+  },
+  "show_char_014_F": {
+    "character_id": "show_char_014_F",
+    "gender": "F",
+    "age_band": "adult",
+    "median_orig_f0_hz": 320.1,
+    "locked_anchor": "female_sonia",
+    "anchor_voice": "en-GB-SoniaNeural",
+    "anchor_f0_hz": 229.6,
+    "matched_from_dataset": false,
+    "line_count": 1,
+    "lines": [
+      "ep_0013_s1"
+    ]
+  },
+  "show_char_015_M": {
+    "character_id": "show_char_015_M",
+    "gender": "M",
+    "age_band": "adult",
+    "median_orig_f0_hz": 175.5,
+    "locked_anchor": "male_christopher",
+    "anchor_voice": "en-US-ChristopherNeural",
+    "anchor_f0_hz": 113.5,
+    "matched_from_dataset": false,
+    "line_count": 1,
+    "lines": [
+      "ep_0016"
+    ]
+  },
+  "show_char_016_M": {
+    "character_id": "show_char_016_M",
+    "gender": "M",
+    "age_band": "adult",
+    "median_orig_f0_hz": 128.0,
+    "locked_anchor": "male_steffan",
+    "anchor_voice": "en-US-SteffanNeural",
+    "anchor_f0_hz": 131.5,
+    "matched_from_dataset": false,
+    "line_count": 1,
+    "lines": [
+      "ep_0020"
+    ]
+  },
+  "show_char_017_M": {
+    "character_id": "show_char_017_M",
+    "gender": "M",
+    "age_band": "adult",
+    "median_orig_f0_hz": 128.0,
+    "locked_anchor": "male_steffan",
+    "anchor_voice": "en-US-SteffanNeural",
+    "anchor_f0_hz": 131.5,
+    "matched_from_dataset": false,
+    "line_count": 1,
+    "lines": [
+      "ep_0023"
+    ]
+  },
+  "show_char_018_M": {
+    "character_id": "show_char_018_M",
+    "gender": "M",
+    "age_band": "adult",
+    "median_orig_f0_hz": 128.0,
+    "locked_anchor": "male_steffan",
+    "anchor_voice": "en-US-SteffanNeural",
+    "anchor_f0_hz": 131.5,
+    "matched_from_dataset": false,
+    "line_count": 1,
+    "lines": [
+      "ep_0025_s1"
+    ]
+  },
+  "show_char_019_F": {
+    "character_id": "show_char_019_F",
+    "gender": "F",
+    "age_band": "adult",
+    "median_orig_f0_hz": 223.7,
+    "locked_anchor": "female_sonia",
+    "anchor_voice": "en-GB-SoniaNeural",
+    "anchor_f0_hz": 229.6,
+    "matched_from_dataset": false,
+    "line_count": 1,
+    "lines": [
+      "ep_0026"
+    ]
+  },
+  "show_char_020_F": {
+    "character_id": "show_char_020_F",
+    "gender": "F",
+    "age_band": "adult",
+    "median_orig_f0_hz": 194.2,
+    "locked_anchor": "female_emma",
+    "anchor_voice": "en-US-EmmaNeural",
+    "anchor_f0_hz": 194.8,
+    "matched_from_dataset": false,
+    "line_count": 1,
+    "lines": [
+      "ep_0037"
+    ]
+  },
+  "show_char_021_M": {
+    "character_id": "show_char_021_M",
+    "gender": "M",
+    "age_band": "adult",
+    "median_orig_f0_hz": 161.5,
+    "locked_anchor": "male_steffan",
+    "anchor_voice": "en-US-SteffanNeural",
+    "anchor_f0_hz": 131.5,
+    "matched_from_dataset": false,
+    "line_count": 1,
+    "lines": [
+      "ep_0040_s1"
+    ]
+  },
+  "show_char_022_F": {
+    "character_id": "show_char_022_F",
+    "gender": "F",
+    "age_band": "elderly",
+    "median_orig_f0_hz": 201.6,
+    "locked_anchor": "female_rosa",
+    "anchor_voice": "en-PH-RosaNeural",
+    "anchor_f0_hz": 199.9,
+    "matched_from_dataset": false,
+    "line_count": 1,
+    "lines": [
+      "ep_0040_s2"
+    ]
+  },
+  "show_char_023_F": {
+    "character_id": "show_char_023_F",
+    "gender": "F",
+    "age_band": "adult",
+    "median_orig_f0_hz": 241.2,
+    "locked_anchor": "female_sonia",
+    "anchor_voice": "en-GB-SoniaNeural",
+    "anchor_f0_hz": 229.6,
+    "matched_from_dataset": false,
+    "line_count": 1,
+    "lines": [
+      "ep_0042"
+    ]
+  },
+  "show_char_024_M": {
+    "character_id": "show_char_024_M",
+    "gender": "M",
+    "age_band": "adult",
+    "median_orig_f0_hz": 167.6,
+    "locked_anchor": "male_steffan",
+    "anchor_voice": "en-US-SteffanNeural",
+    "anchor_f0_hz": 131.5,
+    "matched_from_dataset": false,
+    "line_count": 1,
+    "lines": [
+      "ep_0043_s2"
+    ]
+  },
+  "show_char_025_F": {
+    "character_id": "show_char_025_F",
+    "gender": "F",
+    "age_band": "adult",
+    "median_orig_f0_hz": 188.1,
+    "locked_anchor": "female_michelle",
+    "anchor_voice": "en-US-MichelleNeural",
+    "anchor_f0_hz": 186.0,
+    "matched_from_dataset": false,
+    "line_count": 1,
+    "lines": [
+      "ep_0044_s2"
+    ]
+  },
+  "show_char_026_F": {
+    "character_id": "show_char_026_F",
+    "gender": "F",
+    "age_band": "adult",
+    "median_orig_f0_hz": 329.5,
+    "locked_anchor": "female_sonia",
+    "anchor_voice": "en-GB-SoniaNeural",
+    "anchor_f0_hz": 229.6,
+    "matched_from_dataset": false,
+    "line_count": 1,
+    "lines": [
+      "ep_0047_s1"
+    ]
+  },
+  "show_char_027_F": {
+    "character_id": "show_char_027_F",
+    "gender": "F",
+    "age_band": "adult",
+    "median_orig_f0_hz": 302.1,
+    "locked_anchor": "female_sonia",
+    "anchor_voice": "en-GB-SoniaNeural",
+    "anchor_f0_hz": 229.6,
+    "matched_from_dataset": false,
+    "line_count": 1,
+    "lines": [
+      "ep_0049"
+    ]
+  },
+  "show_char_028_M": {
+    "character_id": "show_char_028_M",
+    "gender": "M",
+    "age_band": "adult",
+    "median_orig_f0_hz": 152.8,
+    "locked_anchor": "male_steffan",
+    "anchor_voice": "en-US-SteffanNeural",
+    "anchor_f0_hz": 131.5,
+    "matched_from_dataset": false,
+    "line_count": 1,
+    "lines": [
+      "ep_0052"
+    ]
+  },
+  "show_char_029_F": {
+    "character_id": "show_char_029_F",
+    "gender": "F",
+    "age_band": "elderly",
+    "median_orig_f0_hz": 180.2,
+    "locked_anchor": "female_jenny",
+    "anchor_voice": "en-US-JennyNeural",
+    "anchor_f0_hz": 183.8,
+    "matched_from_dataset": false,
+    "line_count": 1,
+    "lines": [
+      "ep_0053"
+    ]
+  },
+  "show_char_030_F": {
+    "character_id": "show_char_030_F",
+    "gender": "F",
+    "age_band": "adult",
+    "median_orig_f0_hz": 305.6,
+    "locked_anchor": "female_sonia",
+    "anchor_voice": "en-GB-SoniaNeural",
+    "anchor_f0_hz": 229.6,
+    "matched_from_dataset": false,
+    "line_count": 1,
+    "lines": [
+      "ep_0056"
+    ]
+  },
+  "show_char_031_F": {
+    "character_id": "show_char_031_F",
+    "gender": "F",
+    "age_band": "adult",
+    "median_orig_f0_hz": 193.7,
+    "locked_anchor": "female_molly",
+    "anchor_voice": "en-NZ-MollyNeural",
+    "anchor_f0_hz": 182.8,
+    "matched_from_dataset": false,
+    "line_count": 1,
+    "lines": [
+      "ep_0061_s2"
+    ]
+  },
+  "show_char_032_F": {
+    "character_id": "show_char_032_F",
+    "gender": "F",
+    "age_band": "adult",
+    "median_orig_f0_hz": 179.6,
+    "locked_anchor": "female_luna",
+    "anchor_voice": "en-SG-LunaNeural",
+    "anchor_f0_hz": 182.8,
+    "matched_from_dataset": false,
+    "line_count": 1,
+    "lines": [
+      "ep_0064"
+    ]
+  },
+  "show_char_033_M": {
+    "character_id": "show_char_033_M",
+    "gender": "M",
+    "age_band": "adult",
+    "median_orig_f0_hz": 128.0,
+    "locked_anchor": "male_steffan",
+    "anchor_voice": "en-US-SteffanNeural",
+    "anchor_f0_hz": 131.5,
+    "matched_from_dataset": false,
+    "line_count": 1,
+    "lines": [
+      "ep_0065"
+    ]
+  },
+  "show_char_034_F": {
+    "character_id": "show_char_034_F",
+    "gender": "F",
+    "age_band": "adult",
+    "median_orig_f0_hz": 359.3,
+    "locked_anchor": "female_sonia",
+    "anchor_voice": "en-GB-SoniaNeural",
+    "anchor_f0_hz": 229.6,
+    "matched_from_dataset": false,
+    "line_count": 1,
+    "lines": [
+      "ep_0070"
+    ]
+  },
+  "show_char_035_F": {
+    "character_id": "show_char_035_F",
+    "gender": "F",
+    "age_band": "adult",
+    "median_orig_f0_hz": 241.2,
+    "locked_anchor": "female_sonia",
+    "anchor_voice": "en-GB-SoniaNeural",
+    "anchor_f0_hz": 229.6,
+    "matched_from_dataset": false,
+    "line_count": 1,
+    "lines": [
+      "ep_0071"
+    ]
+  },
+  "show_char_036_M": {
+    "character_id": "show_char_036_M",
+    "gender": "M",
+    "age_band": "adult",
+    "median_orig_f0_hz": 156.4,
+    "locked_anchor": "male_steffan",
+    "anchor_voice": "en-US-SteffanNeural",
+    "anchor_f0_hz": 131.5,
+    "matched_from_dataset": false,
+    "line_count": 1,
+    "lines": [
+      "ep_0072"
+    ]
+  },
+  "show_char_037_M": {
+    "character_id": "show_char_037_M",
+    "gender": "M",
+    "age_band": "adult",
+    "median_orig_f0_hz": 131.9,
+    "locked_anchor": "male_steffan",
+    "anchor_voice": "en-US-SteffanNeural",
+    "anchor_f0_hz": 131.5,
+    "matched_from_dataset": false,
+    "line_count": 1,
+    "lines": [
+      "ep_0074_s1"
+    ]
+  },
+  "show_char_038_F": {
+    "character_id": "show_char_038_F",
+    "gender": "F",
+    "age_band": "adult",
+    "median_orig_f0_hz": 180.7,
+    "locked_anchor": "female_emily",
+    "anchor_voice": "en-IE-EmilyNeural",
+    "anchor_f0_hz": 180.7,
+    "matched_from_dataset": false,
+    "line_count": 1,
+    "lines": [
+      "ep_0074_s2"
+    ]
+  },
+  "show_char_039_M": {
+    "character_id": "show_char_039_M",
+    "gender": "M",
+    "age_band": "adult",
+    "median_orig_f0_hz": 128.0,
+    "locked_anchor": "male_steffan",
+    "anchor_voice": "en-US-SteffanNeural",
+    "anchor_f0_hz": 131.5,
+    "matched_from_dataset": false,
+    "line_count": 1,
+    "lines": [
+      "ep_0080_s1"
+    ]
+  },
+  "show_char_040_M": {
+    "character_id": "show_char_040_M",
+    "gender": "M",
+    "age_band": "adult",
+    "median_orig_f0_hz": 114.5,
+    "locked_anchor": "male_william",
+    "anchor_voice": "en-AU-WilliamNeural",
+    "anchor_f0_hz": 101.1,
+    "matched_from_dataset": false,
+    "line_count": 1,
+    "lines": [
+      "ep_0080_s2"
+    ]
+  },
+  "show_char_041_M": {
+    "character_id": "show_char_041_M",
+    "gender": "M",
+    "age_band": "adult",
+    "median_orig_f0_hz": 102.6,
+    "locked_anchor": "male_eric",
+    "anchor_voice": "en-US-EricNeural",
+    "anchor_f0_hz": 106.8,
+    "matched_from_dataset": false,
+    "line_count": 1,
+    "lines": [
+      "ep_0082_s2"
+    ]
+  },
+  "show_char_042_M": {
+    "character_id": "show_char_042_M",
+    "gender": "M",
+    "age_band": "elderly",
+    "median_orig_f0_hz": 96.3,
+    "locked_anchor": "male_roger_elderly",
+    "anchor_voice": "en-US-RogerNeural",
+    "anchor_f0_hz": 141.0,
+    "matched_from_dataset": false,
+    "line_count": 1,
+    "lines": [
+      "ep_0087_s1"
+    ]
+  },
+  "show_char_043_M": {
+    "character_id": "show_char_043_M",
+    "gender": "M",
+    "age_band": "adult",
+    "median_orig_f0_hz": 128.0,
+    "locked_anchor": "male_steffan",
+    "anchor_voice": "en-US-SteffanNeural",
+    "anchor_f0_hz": 131.5,
+    "matched_from_dataset": false,
+    "line_count": 1,
+    "lines": [
+      "ep_0087_s2"
+    ]
+  },
+  "show_char_044_F": {
+    "character_id": "show_char_044_F",
+    "gender": "F",
+    "age_band": "adult",
+    "median_orig_f0_hz": 419.9,
+    "locked_anchor": "female_sonia",
+    "anchor_voice": "en-GB-SoniaNeural",
+    "anchor_f0_hz": 229.6,
+    "matched_from_dataset": false,
+    "line_count": 1,
+    "lines": [
+      "ep_0089"
+    ]
+  },
+  "show_char_045_M": {
+    "character_id": "show_char_045_M",
+    "gender": "M",
+    "age_band": "adult",
+    "median_orig_f0_hz": 128.0,
+    "locked_anchor": "male_steffan",
+    "anchor_voice": "en-US-SteffanNeural",
+    "anchor_f0_hz": 131.5,
+    "matched_from_dataset": false,
+    "line_count": 1,
+    "lines": [
+      "ep_0091"
+    ]
+  },
+  "show_char_046_M": {
+    "character_id": "show_char_046_M",
+    "gender": "M",
+    "age_band": "elderly",
+    "median_orig_f0_hz": 106.8,
+    "locked_anchor": "male_roger_elderly",
+    "anchor_voice": "en-US-RogerNeural",
+    "anchor_f0_hz": 141.0,
+    "matched_from_dataset": false,
+    "line_count": 1,
+    "lines": [
+      "ep_0093"
+    ]
+  },
+  "show_char_047_M": {
+    "character_id": "show_char_047_M",
+    "gender": "M",
+    "age_band": "adult",
+    "median_orig_f0_hz": 128.0,
+    "locked_anchor": "male_steffan",
+    "anchor_voice": "en-US-SteffanNeural",
+    "anchor_f0_hz": 131.5,
+    "matched_from_dataset": false,
+    "line_count": 1,
+    "lines": [
+      "ep_0094"
+    ]
+  },
+  "show_char_048_M": {
+    "character_id": "show_char_048_M",
+    "gender": "M",
+    "age_band": "adult",
+    "median_orig_f0_hz": 128.0,
+    "locked_anchor": "male_steffan",
+    "anchor_voice": "en-US-SteffanNeural",
+    "anchor_f0_hz": 131.5,
+    "matched_from_dataset": false,
+    "line_count": 1,
+    "lines": [
+      "ep_0100_s1"
+    ]
+  },
+  "show_char_049_M": {
+    "character_id": "show_char_049_M",
+    "gender": "M",
+    "age_band": "adult",
+    "median_orig_f0_hz": 128.0,
+    "locked_anchor": "male_steffan",
+    "anchor_voice": "en-US-SteffanNeural",
+    "anchor_f0_hz": 131.5,
+    "matched_from_dataset": false,
+    "line_count": 1,
+    "lines": [
+      "ep_0100_s2"
+    ]
+  },
+  "show_char_050_M": {
+    "character_id": "show_char_050_M",
+    "gender": "M",
+    "age_band": "adult",
+    "median_orig_f0_hz": 107.7,
+    "locked_anchor": "male_eric",
+    "anchor_voice": "en-US-EricNeural",
+    "anchor_f0_hz": 106.8,
+    "matched_from_dataset": false,
+    "line_count": 1,
+    "lines": [
+      "ep_0103"
+    ]
+  },
+  "show_char_051_M": {
+    "character_id": "show_char_051_M",
+    "gender": "M",
+    "age_band": "adult",
+    "median_orig_f0_hz": 128.0,
+    "locked_anchor": "male_steffan",
+    "anchor_voice": "en-US-SteffanNeural",
+    "anchor_f0_hz": 131.5,
+    "matched_from_dataset": false,
+    "line_count": 1,
+    "lines": [
+      "ep_0116"
+    ]
+  },
+  "show_char_052_M": {
+    "character_id": "show_char_052_M",
+    "gender": "M",
+    "age_band": "adult",
+    "median_orig_f0_hz": 128.0,
+    "locked_anchor": "male_steffan",
+    "anchor_voice": "en-US-SteffanNeural",
+    "anchor_f0_hz": 131.5,
+    "matched_from_dataset": false,
+    "line_count": 1,
+    "lines": [
+      "ep_0118"
+    ]
+  }
+}
