@@ -1,0 +1,392 @@
+[   0.0s] loading models (CPU)
+Loading weights:   0%|          | 0/422 [00:00<?, ?it/s]Loading weights: 100%|##########| 422/422 [00:00<00:00, 12031.46it/s]
+[AGE-GEN] Unavailable ('Tee' object has no attribute 'isatty'); using F0-only age/gender fallback
+Loading weights:   0%|          | 0/266 [00:00<?, ?it/s]Loading weights: 100%|##########| 266/266 [00:00<00:00, 36308.41it/s]
+[SPK-EMB] Loaded PRIMARY microsoft/wavlm-base-plus-sv in 0.2s (cos_thresh=0.82)
+funasr version: 1.5.0.
+2026-12-30 05:46:59,576 [INFO] download models from model hub: ms
+2026-12-30 05:46:59,591 [WARNING] trust_remote_code: False
+2026-12-30 05:47:00,671 [INFO] Loading pretrained params from /workspace/hf_cache_v353/hub/models--FunAudioLLM--SenseVoiceSmall/snapshots/e8033a3ec0ea17f96bff0a25158cd6853014c70e/model.pt
+2026-12-30 05:47:00,675 [INFO] ckpt: /workspace/hf_cache_v353/hub/models--FunAudioLLM--SenseVoiceSmall/snapshots/e8033a3ec0ea17f96bff0a25158cd6853014c70e/model.pt
+2026-12-30 05:47:01,267 [INFO] scope_map: ['module.', 'None']
+2026-12-30 05:47:01,267 [INFO] excludes: None
+2026-12-30 05:47:01,322 [INFO] Loading ckpt: /workspace/hf_cache_v353/hub/models--FunAudioLLM--SenseVoiceSmall/snapshots/e8033a3ec0ea17f96bff0a25158cd6853014c70e/model.pt, status: <All keys matched successfully>
+[   5.7s] models loaded
+[  32.8s] anchors: {'female_natasha': 200.5, 'female_jenny': 179.6, 'female_michelle': 186.0, 'female_aria': 195.9, 'female_ava': 210.0, 'female_emma': 192.5, 'female_clara': 198.2, 'female_sonia': 229.0, 'female_emily': 180.7, 'female_molly': 183.8, 'female_libby': 229.0, 'female_luna': 182.8, 'female_rosa': 200.5, 'female_maisie_child': 229.0, 'female_ana_child': 296.1, 'female_asilia': 202.2, 'female_ava_multi': 194.8, 'female_emma_multi': 173.0, 'female_ezinne': 187.1, 'female_hollie': 228.3, 'female_imani': 202.8, 'female_kani_ta': 272.3, 'female_leah': 202.8, 'female_nanami_ja': 305.6, 'female_neerja': 275.5, 'female_neerja_expr': 273.9, 'female_swara_hi': 267.6, 'female_xiaoyi_zh': 286.8, 'female_yan': 172.5}
+[  32.8s] ===== party
+2026-12-30 05:47:28,474 [INFO] Processing audio with duration 00:01.668
+[  33.5s]   BG re-ASR bg_0002 2.93-4.59 '샴페인 for everybody' lp -1.035 ns 0.518 cr 0.719 pass 1
+2026-12-30 05:47:29,120 [INFO] Processing audio with duration 00:01.035
+[  34.2s]   BG re-ASR bg_0005 29.34-30.37 '깨빡쳐!' lp -1.062 ns 0.249 cr 0.526 pass 1
+2026-12-30 05:47:29,819 [INFO] Processing audio with duration 00:01.480
+[  34.8s]   BG re-ASR bg_0001 0.00-1.48 '우리 다 밴드!' lp -1.417 ns 0.47 cr 0.667 pass 1
+2026-12-30 05:47:30,397 [INFO] Processing audio with duration 00:03.856
+[  35.5s]   BG re-ASR bg_0003 8.22-12.07 '너무 잘해 매주 일요일에 만나요' lp -1.3 ns 0.287 cr 0.878 pass 1
+2026-12-30 05:47:31,094 [INFO] Processing audio with duration 00:05.808
+[  36.1s]   BG re-ASR bg_0004 15.26-21.06 '진짜 바삭해' lp -1.233 ns 0.262 cr 0.64 pass 1
+2026-12-30 05:47:31,682 [INFO] Processing audio with duration 00:02.000
+2026-12-30 05:47:32,259 [INFO] Processing audio with duration 00:01.856
+[  37.2s]   BG bg_0002 DROP low_asr_confidence(no_speech_prob=0.52) | 샴페인 for everybody -> Champagne for everyone
+[  37.2s]   BG bg_0005 DROP source_too_short(3 hangul chars: '깨빡쳐!') | 깨빡쳐! -> Snap
+[  37.2s]   BG bg_0001 KEEP non_overlapping_background | 우리 다 밴드! -> Oh, snake! Snake! Snake! Snake!
+[  37.2s]   BG bg_0003 KEEP non_overlapping_background | 너무 잘해 매주 일요일에 만나요 -> You're so good at it, every Sunday night at 10 o'clock.
+[  37.2s]   BG bg_0004 DROP nonverbal_vocalisation(scream_or_vocalisation_text; words=0; detector=yes): '으아아아아아' | 진짜 바삭해 -> It's really crispy.
+2026-12-30 05:47:32,848 [INFO] Processing audio with duration 00:01.480
+2026-12-30 05:47:32,880 [INFO] VAD filter removed 00:00.000 of audio
+2026-12-30 05:47:33,410 [INFO] Detected language 'ko' with probability 0.24
+2026-12-30 05:47:39,689 [INFO] Processing audio with duration 00:03.856
+2026-12-30 05:47:39,696 [INFO] VAD filter removed 00:00.000 of audio
+2026-12-30 05:47:40,201 [INFO] Detected language 'es' with probability 0.71
+[  45.1s]   BG presence: {'bg_0001': {'has_speech': True, 'vocals_db': -30.9, 'asr': '아, 뱀다. 뱀다. 뱀다.', 'reason': 'vad_speech_confirmed'}, 'bg_0003': {'has_speech': True, 'vocals_db': -30.5, 'asr': '¡Muchas gracias!', 'reason': 'vad_speech_confirmed'}}
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m##########[0m| 1/1 [00:00<00:00,  7.93it/s]{'load_data': '0.001', 'extract_feat': '0.002', 'forward': '0.126', 'batch_size': '1', 'rtf': '0.084'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.93it/s]rtf_avg: 0.084: 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.93it/s]                                                                                          rtf_avg: 0.084: 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.90it/s]
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m##########[0m| 1/1 [00:00<00:00,  7.91it/s]{'load_data': '0.001', 'extract_feat': '0.002', 'forward': '0.126', 'batch_size': '1', 'rtf': '0.084'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.91it/s]rtf_avg: 0.084: 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.91it/s]                                                                                          rtf_avg: 0.084: 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.89it/s]
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m##########[0m| 1/1 [00:00<00:00,  7.80it/s]{'load_data': '0.000', 'extract_feat': '0.002', 'forward': '0.128', 'batch_size': '1', 'rtf': '0.076'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.80it/s]rtf_avg: 0.076: 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.80it/s]                                                                                          rtf_avg: 0.076: 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.78it/s]
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m##########[0m| 1/1 [00:00<00:00,  7.84it/s]{'load_data': '0.000', 'extract_feat': '0.002', 'forward': '0.128', 'batch_size': '1', 'rtf': '0.076'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.84it/s]rtf_avg: 0.076: 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.84it/s]                                                                                          rtf_avg: 0.076: 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.82it/s]
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m##########[0m| 1/1 [00:00<00:00,  5.70it/s]{'load_data': '0.001', 'extract_feat': '0.002', 'forward': '0.175', 'batch_size': '1', 'rtf': '0.046'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00,  5.70it/s]rtf_avg: 0.046: 100%|[34m##########[0m| 1/1 [00:00<00:00,  5.70it/s]                                                                                          rtf_avg: 0.046: 100%|[34m##########[0m| 1/1 [00:00<00:00,  5.69it/s]
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m##########[0m| 1/1 [00:00<00:00,  5.28it/s]{'load_data': '0.001', 'extract_feat': '0.002', 'forward': '0.189', 'batch_size': '1', 'rtf': '0.049'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00,  5.28it/s]rtf_avg: 0.049: 100%|[34m##########[0m| 1/1 [00:00<00:00,  5.28it/s]                                                                                          rtf_avg: 0.049: 100%|[34m##########[0m| 1/1 [00:00<00:00,  5.27it/s]
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m##########[0m| 1/1 [00:00<00:00,  8.53it/s]{'load_data': '0.000', 'extract_feat': '0.002', 'forward': '0.117', 'batch_size': '1', 'rtf': '0.103'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.53it/s]rtf_avg: 0.103: 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.53it/s]                                                                                          rtf_avg: 0.103: 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.51it/s]
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m##########[0m| 1/1 [00:00<00:00,  8.62it/s]{'load_data': '0.000', 'extract_feat': '0.002', 'forward': '0.116', 'batch_size': '1', 'rtf': '0.102'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.62it/s]rtf_avg: 0.102: 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.62it/s]                                                                                          rtf_avg: 0.102: 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.59it/s]
+[  51.1s]   same-character BG drops: []
+[  51.1s] ===== dash
+2026-12-30 05:47:46,775 [INFO] Processing audio with duration 00:02.527
+[  51.9s]   BG re-ASR bg_0001 8.02-10.55 '야, 이 녀석은 왜 이렇게 더 만나요? 왜 이렇게 더...' lp -1.007 ns 0.494 cr 1.115 pass 1
+2026-12-30 05:47:47,529 [INFO] Processing audio with duration 00:02.000
+2026-12-30 05:47:48,212 [INFO] Processing audio with duration 00:01.600
+[  53.2s]   BG bg_0001 DROP moderate_asr_confidence_on_overlapping_candidate(avg_logprob=-1.01) | 야, 이 녀석은 왜 이렇게 더 만나요? 왜 이렇게 더... -> Hey, why does he meet everyone?
+[  53.2s]   BG presence: {}
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m##########[0m| 1/1 [00:00<00:00,  8.20it/s]{'load_data': '0.000', 'extract_feat': '0.002', 'forward': '0.122', 'batch_size': '1', 'rtf': '0.097'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.20it/s]rtf_avg: 0.097: 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.20it/s]                                                                                          rtf_avg: 0.097: 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.17it/s]
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m##########[0m| 1/1 [00:00<00:00,  7.79it/s]{'load_data': '0.000', 'extract_feat': '0.002', 'forward': '0.128', 'batch_size': '1', 'rtf': '0.102'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.79it/s]rtf_avg: 0.102: 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.79it/s]                                                                                          rtf_avg: 0.102: 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.77it/s]
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m##########[0m| 1/1 [00:00<00:00,  7.56it/s]{'load_data': '0.000', 'extract_feat': '0.002', 'forward': '0.132', 'batch_size': '1', 'rtf': '0.065'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.56it/s]rtf_avg: 0.065: 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.56it/s]                                                                                          rtf_avg: 0.065: 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.54it/s]
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m##########[0m| 1/1 [00:00<00:00,  7.63it/s]{'load_data': '0.000', 'extract_feat': '0.002', 'forward': '0.131', 'batch_size': '1', 'rtf': '0.064'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.63it/s]rtf_avg: 0.064: 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.63it/s]                                                                                          rtf_avg: 0.064: 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.61it/s]
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m##########[0m| 1/1 [00:00<00:00,  8.84it/s]{'load_data': '0.000', 'extract_feat': '0.002', 'forward': '0.113', 'batch_size': '1', 'rtf': '0.118'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.84it/s]rtf_avg: 0.118: 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.84it/s]                                                                                          rtf_avg: 0.118: 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.81it/s]
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m##########[0m| 1/1 [00:00<00:00,  8.90it/s]{'load_data': '0.000', 'extract_feat': '0.001', 'forward': '0.112', 'batch_size': '1', 'rtf': '0.117'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.90it/s]rtf_avg: 0.117: 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.90it/s]                                                                                          rtf_avg: 0.117: 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.87it/s]
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m##########[0m| 1/1 [00:00<00:00,  9.47it/s]{'load_data': '0.000', 'extract_feat': '0.001', 'forward': '0.106', 'batch_size': '1', 'rtf': '0.147'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00,  9.47it/s]rtf_avg: 0.147: 100%|[34m##########[0m| 1/1 [00:00<00:00,  9.47it/s]                                                                                          rtf_avg: 0.147: 100%|[34m##########[0m| 1/1 [00:00<00:00,  9.44it/s]
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m##########[0m| 1/1 [00:00<00:00,  9.60it/s]{'load_data': '0.000', 'extract_feat': '0.001', 'forward': '0.104', 'batch_size': '1', 'rtf': '0.145'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00,  9.60it/s]rtf_avg: 0.145: 100%|[34m##########[0m| 1/1 [00:00<00:00,  9.60it/s]                                                                                          rtf_avg: 0.145: 100%|[34m##########[0m| 1/1 [00:00<00:00,  9.57it/s]
+[  57.4s]   same-character BG drops: []
+[  57.7s] DONE
+[   0.0s] loading models
+Loading weights:   0%|          | 0/422 [00:00<?, ?it/s]Loading weights: 100%|##########| 422/422 [00:00<00:00, 12194.68it/s]
+[AGE-GEN] Unavailable ('Tee' object has no attribute 'isatty'); using F0-only age/gender fallback
+Loading weights:   0%|          | 0/266 [00:00<?, ?it/s]Loading weights: 100%|##########| 266/266 [00:00<00:00, 47111.09it/s]
+[SPK-EMB] Loaded PRIMARY microsoft/wavlm-base-plus-sv in 0.1s (cos_thresh=0.82)
+funasr version: 1.5.0.
+2026-12-30 05:47:54,044 [INFO] download models from model hub: ms
+2026-12-30 05:47:54,055 [WARNING] trust_remote_code: False
+2026-12-30 05:47:55,248 [INFO] Loading pretrained params from /workspace/hf_cache_v353/hub/models--FunAudioLLM--SenseVoiceSmall/snapshots/e8033a3ec0ea17f96bff0a25158cd6853014c70e/model.pt
+2026-12-30 05:47:55,252 [INFO] ckpt: /workspace/hf_cache_v353/hub/models--FunAudioLLM--SenseVoiceSmall/snapshots/e8033a3ec0ea17f96bff0a25158cd6853014c70e/model.pt
+2026-12-30 05:47:55,675 [INFO] scope_map: ['module.', 'None']
+2026-12-30 05:47:55,675 [INFO] excludes: None
+2026-12-30 05:47:55,733 [INFO] Loading ckpt: /workspace/hf_cache_v353/hub/models--FunAudioLLM--SenseVoiceSmall/snapshots/e8033a3ec0ea17f96bff0a25158cd6853014c70e/model.pt, status: <All keys matched successfully>
+[EMO-DIM] Loaded audeering/wav2vec2-large-robust-12-ft-emotion-msp-dim in 1.4s (arousal/dominance/valence + 1024-d emb)
+[   4.0s] models loaded; dims: True
+[   4.0s] ===== party
+[  26.4s] [STEMS] 144 active windows, 4 single-speaker clusters
+2026-12-30 05:48:20,531 [INFO] Applied quirks (see `speechbrain.utils.quirks`): [disable_jit_profiling, allow_tf32]
+2026-12-30 05:48:20,531 [INFO] Excluded quirks specified by the `SB_DISABLE_QUIRKS` environment (comma-separated list): []
+2026-12-30 05:48:20,541 [INFO] Fetch hyperparams.yaml: Using symlink found at '/workspace/hf_cache_v353/sepformer-libri2mix/hyperparams.yaml'
+2026-12-30 05:48:20,646 [INFO] Fetch encoder.ckpt: Using symlink found at '/workspace/hf_cache_v353/sepformer-libri2mix/encoder.ckpt'
+2026-12-30 05:48:20,646 [INFO] Fetch masknet.ckpt: Using symlink found at '/workspace/hf_cache_v353/sepformer-libri2mix/masknet.ckpt'
+2026-12-30 05:48:20,646 [INFO] Fetch decoder.ckpt: Using symlink found at '/workspace/hf_cache_v353/sepformer-libri2mix/decoder.ckpt'
+2026-12-30 05:48:20,646 [INFO] Loading pretrained files for: encoder, masknet, decoder
+[  32.8s] [STEMS] fragment char_03: merged_into_char_01
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]{'load_data': '0.000', 'extract_feat': '0.001', 'forward': '0.069', 'batch_size': '1', 'rtf': '0.381'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00, 14.57it/s]rtf_avg: 0.381: 100%|[34m##########[0m| 1/1 [00:00<00:00, 14.54it/s]                                                                                          rtf_avg: 0.381: 100%|[34m##########[0m| 1/1 [00:00<00:00, 14.51it/s]
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]{'load_data': '0.000', 'extract_feat': '0.001', 'forward': '0.065', 'batch_size': '1', 'rtf': '0.364'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00, 15.26it/s]rtf_avg: 0.364: 100%|[34m##########[0m| 1/1 [00:00<00:00, 15.22it/s]                                                                                          rtf_avg: 0.364: 100%|[34m##########[0m| 1/1 [00:00<00:00, 15.19it/s]
+2026-12-30 05:48:26,391 [INFO] Processing audio with duration 00:00.150
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m##########[0m| 1/1 [00:00<00:00,  7.43it/s]{'load_data': '0.000', 'extract_feat': '0.002', 'forward': '0.134', 'batch_size': '1', 'rtf': '0.072'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.43it/s]rtf_avg: 0.072: 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.43it/s]                                                                                          rtf_avg: 0.072: 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.41it/s]
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m##########[0m| 1/1 [00:00<00:00,  7.64it/s]{'load_data': '0.001', 'extract_feat': '0.002', 'forward': '0.131', 'batch_size': '1', 'rtf': '0.070'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.64it/s]rtf_avg: 0.070: 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.64it/s]                                                                                          rtf_avg: 0.070: 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.61it/s]
+2026-12-30 05:48:27,611 [INFO] Processing audio with duration 00:01.868
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]{'load_data': '0.000', 'extract_feat': '0.001', 'forward': '0.097', 'batch_size': '1', 'rtf': '0.403'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00, 10.32it/s]rtf_avg: 0.403: 100%|[34m##########[0m| 1/1 [00:00<00:00, 10.30it/s]                                                                                          rtf_avg: 0.403: 100%|[34m##########[0m| 1/1 [00:00<00:00, 10.29it/s]
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]{'load_data': '0.000', 'extract_feat': '0.001', 'forward': '0.092', 'batch_size': '1', 'rtf': '0.383'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00, 10.89it/s]rtf_avg: 0.383: 100%|[34m##########[0m| 1/1 [00:00<00:00, 10.87it/s]                                                                                          rtf_avg: 0.383: 100%|[34m##########[0m| 1/1 [00:00<00:00, 10.85it/s]
+2026-12-30 05:48:29,514 [INFO] Processing audio with duration 00:00.210
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m##########[0m| 1/1 [00:00<00:00,  8.58it/s]{'load_data': '0.000', 'extract_feat': '0.002', 'forward': '0.116', 'batch_size': '1', 'rtf': '0.129'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.58it/s]rtf_avg: 0.129: 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.58it/s]                                                                                          rtf_avg: 0.129: 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.55it/s]
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m##########[0m| 1/1 [00:00<00:00,  8.54it/s]{'load_data': '0.000', 'extract_feat': '0.001', 'forward': '0.117', 'batch_size': '1', 'rtf': '0.130'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.54it/s]rtf_avg: 0.130: 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.54it/s]                                                                                          rtf_avg: 0.130: 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.51it/s]
+2026-12-30 05:48:30,507 [INFO] Processing audio with duration 00:00.900
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]{'load_data': '0.000', 'extract_feat': '0.001', 'forward': '0.089', 'batch_size': '1', 'rtf': '0.495'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00, 11.22it/s]rtf_avg: 0.495: 100%|[34m##########[0m| 1/1 [00:00<00:00, 11.20it/s]                                                                                          rtf_avg: 0.495: 100%|[34m##########[0m| 1/1 [00:00<00:00, 11.18it/s]
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]{'load_data': '0.000', 'extract_feat': '0.001', 'forward': '0.084', 'batch_size': '1', 'rtf': '0.469'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00, 11.85it/s]rtf_avg: 0.469: 100%|[34m##########[0m| 1/1 [00:00<00:00, 11.83it/s]                                                                                          rtf_avg: 0.469: 100%|[34m##########[0m| 1/1 [00:00<00:00, 11.81it/s]
+2026-12-30 05:48:34,348 [INFO] Processing audio with duration 00:00.150
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]{'load_data': '0.000', 'extract_feat': '0.001', 'forward': '0.093', 'batch_size': '1', 'rtf': '0.310'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00, 10.76it/s]rtf_avg: 0.310: 100%|[34m##########[0m| 1/1 [00:00<00:00, 10.75it/s]                                                                                          rtf_avg: 0.310: 100%|[34m##########[0m| 1/1 [00:00<00:00, 10.73it/s]
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]{'load_data': '0.000', 'extract_feat': '0.001', 'forward': '0.089', 'batch_size': '1', 'rtf': '0.296'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00, 11.27it/s]rtf_avg: 0.296: 100%|[34m##########[0m| 1/1 [00:00<00:00, 11.26it/s]                                                                                          rtf_avg: 0.296: 100%|[34m##########[0m| 1/1 [00:00<00:00, 11.24it/s]
+2026-12-30 05:48:35,138 [INFO] Processing audio with duration 00:00.310
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m##########[0m| 1/1 [00:00<00:00,  8.08it/s]{'load_data': '0.000', 'extract_feat': '0.002', 'forward': '0.124', 'batch_size': '1', 'rtf': '0.094'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.08it/s]rtf_avg: 0.094: 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.08it/s]                                                                                          rtf_avg: 0.094: 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.06it/s]
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m##########[0m| 1/1 [00:00<00:00,  8.14it/s]{'load_data': '0.000', 'extract_feat': '0.002', 'forward': '0.123', 'batch_size': '1', 'rtf': '0.093'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.14it/s]rtf_avg: 0.093: 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.14it/s]                                                                                          rtf_avg: 0.093: 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.12it/s]
+2026-12-30 05:48:36,184 [INFO] Processing audio with duration 00:01.326
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m##########[0m| 1/1 [00:00<00:00,  8.22it/s]{'load_data': '0.000', 'extract_feat': '0.002', 'forward': '0.122', 'batch_size': '1', 'rtf': '0.097'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.22it/s]rtf_avg: 0.097: 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.22it/s]                                                                                          rtf_avg: 0.097: 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.19it/s]
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m##########[0m| 1/1 [00:00<00:00,  8.12it/s]{'load_data': '0.000', 'extract_feat': '0.002', 'forward': '0.123', 'batch_size': '1', 'rtf': '0.098'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.12it/s]rtf_avg: 0.098: 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.12it/s]                                                                                          rtf_avg: 0.098: 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.09it/s]
+2026-12-30 05:48:40,727 [INFO] Processing audio with duration 00:01.270
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m##########[0m| 1/1 [00:00<00:00,  8.77it/s]{'load_data': '0.000', 'extract_feat': '0.002', 'forward': '0.114', 'batch_size': '1', 'rtf': '0.136'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.77it/s]rtf_avg: 0.136: 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.77it/s]                                                                                          rtf_avg: 0.136: 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.74it/s]
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m##########[0m| 1/1 [00:00<00:00,  8.92it/s]{'load_data': '0.000', 'extract_feat': '0.001', 'forward': '0.112', 'batch_size': '1', 'rtf': '0.133'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.92it/s]rtf_avg: 0.133: 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.92it/s]                                                                                          rtf_avg: 0.133: 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.90it/s]
+2026-12-30 05:48:41,786 [INFO] Processing audio with duration 00:00.840
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m##########[0m| 1/1 [00:00<00:00,  7.47it/s]{'load_data': '0.000', 'extract_feat': '0.002', 'forward': '0.134', 'batch_size': '1', 'rtf': '0.072'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.47it/s]rtf_avg: 0.072: 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.47it/s]                                                                                          rtf_avg: 0.072: 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.45it/s]
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m##########[0m| 1/1 [00:00<00:00,  7.65it/s]{'load_data': '0.000', 'extract_feat': '0.002', 'forward': '0.131', 'batch_size': '1', 'rtf': '0.070'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.65it/s]rtf_avg: 0.070: 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.65it/s]                                                                                          rtf_avg: 0.070: 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.63it/s]
+2026-12-30 05:48:43,073 [INFO] Processing audio with duration 00:01.868
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]{'load_data': '0.000', 'extract_feat': '0.001', 'forward': '0.095', 'batch_size': '1', 'rtf': '0.264'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00, 10.50it/s]rtf_avg: 0.264: 100%|[34m##########[0m| 1/1 [00:00<00:00, 10.49it/s]                                                                                          rtf_avg: 0.264: 100%|[34m##########[0m| 1/1 [00:00<00:00, 10.47it/s]
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]{'load_data': '0.001', 'extract_feat': '0.001', 'forward': '0.090', 'batch_size': '1', 'rtf': '0.250'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00, 11.11it/s]rtf_avg: 0.250: 100%|[34m##########[0m| 1/1 [00:00<00:00, 11.09it/s]                                                                                          rtf_avg: 0.250: 100%|[34m##########[0m| 1/1 [00:00<00:00, 11.07it/s]
+2026-12-30 05:48:45,564 [INFO] Processing audio with duration 00:00.380
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m##########[0m| 1/1 [00:00<00:00,  7.82it/s]{'load_data': '0.000', 'extract_feat': '0.002', 'forward': '0.128', 'batch_size': '1', 'rtf': '0.082'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.82it/s]rtf_avg: 0.082: 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.82it/s]                                                                                          rtf_avg: 0.082: 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.79it/s]
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m##########[0m| 1/1 [00:00<00:00,  7.96it/s]{'load_data': '0.000', 'extract_feat': '0.002', 'forward': '0.126', 'batch_size': '1', 'rtf': '0.081'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.96it/s]rtf_avg: 0.081: 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.96it/s]                                                                                          rtf_avg: 0.081: 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.94it/s]
+2026-12-30 05:48:46,738 [INFO] Processing audio with duration 00:01.540
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]{'load_data': '0.000', 'extract_feat': '0.001', 'forward': '0.097', 'batch_size': '1', 'rtf': '0.201'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00, 10.36it/s]rtf_avg: 0.201: 100%|[34m##########[0m| 1/1 [00:00<00:00, 10.34it/s]                                                                                          rtf_avg: 0.201: 100%|[34m##########[0m| 1/1 [00:00<00:00, 10.32it/s]
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]{'load_data': '0.000', 'extract_feat': '0.001', 'forward': '0.091', 'batch_size': '1', 'rtf': '0.190'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00, 10.96it/s]rtf_avg: 0.190: 100%|[34m##########[0m| 1/1 [00:00<00:00, 10.95it/s]                                                                                          rtf_avg: 0.190: 100%|[34m##########[0m| 1/1 [00:00<00:00, 10.93it/s]
+2026-12-30 05:48:47,668 [INFO] Processing audio with duration 00:00.450
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m##########[0m| 1/1 [00:00<00:00,  6.78it/s]{'load_data': '0.000', 'extract_feat': '0.002', 'forward': '0.147', 'batch_size': '1', 'rtf': '0.056'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00,  6.78it/s]rtf_avg: 0.056: 100%|[34m##########[0m| 1/1 [00:00<00:00,  6.78it/s]                                                                                          rtf_avg: 0.056: 100%|[34m##########[0m| 1/1 [00:00<00:00,  6.76it/s]
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m##########[0m| 1/1 [00:00<00:00,  6.75it/s]{'load_data': '0.001', 'extract_feat': '0.002', 'forward': '0.148', 'batch_size': '1', 'rtf': '0.056'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00,  6.75it/s]rtf_avg: 0.056: 100%|[34m##########[0m| 1/1 [00:00<00:00,  6.75it/s]                                                                                          rtf_avg: 0.056: 100%|[34m##########[0m| 1/1 [00:00<00:00,  6.74it/s]
+2026-12-30 05:48:53,112 [INFO] Processing audio with duration 00:02.630
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m##########[0m| 1/1 [00:00<00:00,  6.83it/s]{'load_data': '0.000', 'extract_feat': '0.002', 'forward': '0.146', 'batch_size': '1', 'rtf': '0.058'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00,  6.83it/s]rtf_avg: 0.058: 100%|[34m##########[0m| 1/1 [00:00<00:00,  6.83it/s]                                                                                          rtf_avg: 0.058: 100%|[34m##########[0m| 1/1 [00:00<00:00,  6.82it/s]
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m##########[0m| 1/1 [00:00<00:00,  6.96it/s]{'load_data': '0.000', 'extract_feat': '0.002', 'forward': '0.144', 'batch_size': '1', 'rtf': '0.057'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00,  6.96it/s]rtf_avg: 0.057: 100%|[34m##########[0m| 1/1 [00:00<00:00,  6.96it/s]                                                                                          rtf_avg: 0.057: 100%|[34m##########[0m| 1/1 [00:00<00:00,  6.94it/s]
+2026-12-30 05:48:56,326 [INFO] Processing audio with duration 00:02.510
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m##########[0m| 1/1 [00:00<00:00,  8.38it/s]{'load_data': '0.000', 'extract_feat': '0.002', 'forward': '0.119', 'batch_size': '1', 'rtf': '0.133'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.38it/s]rtf_avg: 0.133: 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.38it/s]                                                                                          rtf_avg: 0.133: 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.35it/s]
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m##########[0m| 1/1 [00:00<00:00,  8.89it/s]{'load_data': '0.000', 'extract_feat': '0.001', 'forward': '0.112', 'batch_size': '1', 'rtf': '0.125'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.89it/s]rtf_avg: 0.125: 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.89it/s]                                                                                          rtf_avg: 0.125: 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.87it/s]
+2026-12-30 05:48:58,457 [INFO] Processing audio with duration 00:00.900
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m##########[0m| 1/1 [00:00<00:00,  8.01it/s]{'load_data': '0.000', 'extract_feat': '0.002', 'forward': '0.125', 'batch_size': '1', 'rtf': '0.090'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.01it/s]rtf_avg: 0.090: 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.01it/s]                                                                                          rtf_avg: 0.090: 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.98it/s]
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m##########[0m| 1/1 [00:00<00:00,  8.21it/s]{'load_data': '0.000', 'extract_feat': '0.002', 'forward': '0.122', 'batch_size': '1', 'rtf': '0.088'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.21it/s]rtf_avg: 0.088: 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.21it/s]                                                                                          rtf_avg: 0.088: 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.19it/s]
+2026-12-30 05:48:59,648 [INFO] Processing audio with duration 00:01.380
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]{'load_data': '0.000', 'extract_feat': '0.001', 'forward': '0.094', 'batch_size': '1', 'rtf': '0.260'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00, 10.67it/s]rtf_avg: 0.260: 100%|[34m##########[0m| 1/1 [00:00<00:00, 10.65it/s]                                                                                          rtf_avg: 0.260: 100%|[34m##########[0m| 1/1 [00:00<00:00, 10.64it/s]
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]{'load_data': '0.000', 'extract_feat': '0.001', 'forward': '0.093', 'batch_size': '1', 'rtf': '0.258'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00, 10.76it/s]rtf_avg: 0.258: 100%|[34m##########[0m| 1/1 [00:00<00:00, 10.74it/s]                                                                                          rtf_avg: 0.258: 100%|[34m##########[0m| 1/1 [00:00<00:00, 10.73it/s]
+2026-12-30 05:49:00,687 [INFO] Processing audio with duration 00:00.360
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m##########[0m| 1/1 [00:00<00:00,  7.57it/s]{'load_data': '0.000', 'extract_feat': '0.002', 'forward': '0.132', 'batch_size': '1', 'rtf': '0.129'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.57it/s]rtf_avg: 0.129: 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.57it/s]                                                                                          rtf_avg: 0.129: 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.55it/s]
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m##########[0m| 1/1 [00:00<00:00,  8.63it/s]{'load_data': '0.000', 'extract_feat': '0.002', 'forward': '0.116', 'batch_size': '1', 'rtf': '0.114'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.63it/s]rtf_avg: 0.114: 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.63it/s]                                                                                          rtf_avg: 0.114: 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.60it/s]
+2026-12-30 05:49:01,789 [INFO] Processing audio with duration 00:01.040
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m##########[0m| 1/1 [00:00<00:00,  8.58it/s]{'load_data': '0.000', 'extract_feat': '0.002', 'forward': '0.116', 'batch_size': '1', 'rtf': '0.114'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.58it/s]rtf_avg: 0.114: 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.58it/s]                                                                                          rtf_avg: 0.114: 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.56it/s]
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m##########[0m| 1/1 [00:00<00:00,  8.74it/s]{'load_data': '0.000', 'extract_feat': '0.001', 'forward': '0.114', 'batch_size': '1', 'rtf': '0.112'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.74it/s]rtf_avg: 0.112: 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.74it/s]                                                                                          rtf_avg: 0.112: 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.71it/s]
+2026-12-30 05:49:05,336 [INFO] Processing audio with duration 00:01.000
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]{'load_data': '0.000', 'extract_feat': '0.001', 'forward': '0.094', 'batch_size': '1', 'rtf': '0.260'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00, 10.68it/s]rtf_avg: 0.260: 100%|[34m##########[0m| 1/1 [00:00<00:00, 10.66it/s]                                                                                          rtf_avg: 0.260: 100%|[34m##########[0m| 1/1 [00:00<00:00, 10.65it/s]
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]{'load_data': '0.000', 'extract_feat': '0.001', 'forward': '0.089', 'batch_size': '1', 'rtf': '0.248'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00, 11.19it/s]rtf_avg: 0.248: 100%|[34m##########[0m| 1/1 [00:00<00:00, 11.17it/s]                                                                                          rtf_avg: 0.248: 100%|[34m##########[0m| 1/1 [00:00<00:00, 11.16it/s]
+2026-12-30 05:49:06,237 [INFO] Processing audio with duration 00:00.380
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]{'load_data': '0.000', 'extract_feat': '0.001', 'forward': '0.098', 'batch_size': '1', 'rtf': '0.163'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00, 10.21it/s]rtf_avg: 0.163: 100%|[34m##########[0m| 1/1 [00:00<00:00, 10.19it/s]                                                                                          rtf_avg: 0.163: 100%|[34m##########[0m| 1/1 [00:00<00:00, 10.18it/s]
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]{'load_data': '0.000', 'extract_feat': '0.001', 'forward': '0.094', 'batch_size': '1', 'rtf': '0.156'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00, 10.67it/s]rtf_avg: 0.156: 100%|[34m##########[0m| 1/1 [00:00<00:00, 10.66it/s]                                                                                          rtf_avg: 0.156: 100%|[34m##########[0m| 1/1 [00:00<00:00, 10.65it/s]
+2026-12-30 05:49:07,163 [INFO] Processing audio with duration 00:00.580
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m##########[0m| 1/1 [00:00<00:00,  8.16it/s]{'load_data': '0.000', 'extract_feat': '0.002', 'forward': '0.123', 'batch_size': '1', 'rtf': '0.093'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.16it/s]rtf_avg: 0.093: 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.16it/s]                                                                                          rtf_avg: 0.093: 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.14it/s]
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m##########[0m| 1/1 [00:00<00:00,  8.33it/s]{'load_data': '0.000', 'extract_feat': '0.002', 'forward': '0.120', 'batch_size': '1', 'rtf': '0.091'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.33it/s]rtf_avg: 0.091: 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.33it/s]                                                                                          rtf_avg: 0.091: 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.30it/s]
+2026-12-30 05:49:08,284 [INFO] Processing audio with duration 00:01.326
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]{'load_data': '0.000', 'extract_feat': '0.001', 'forward': '0.096', 'batch_size': '1', 'rtf': '0.229'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00, 10.41it/s]rtf_avg: 0.229: 100%|[34m##########[0m| 1/1 [00:00<00:00, 10.39it/s]                                                                                          rtf_avg: 0.229: 100%|[34m##########[0m| 1/1 [00:00<00:00, 10.38it/s]
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]{'load_data': '0.000', 'extract_feat': '0.001', 'forward': '0.092', 'batch_size': '1', 'rtf': '0.218'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00, 10.90it/s]rtf_avg: 0.218: 100%|[34m##########[0m| 1/1 [00:00<00:00, 10.88it/s]                                                                                          rtf_avg: 0.218: 100%|[34m##########[0m| 1/1 [00:00<00:00, 10.87it/s]
+2026-12-30 05:49:11,670 [INFO] Processing audio with duration 00:00.400
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]{'load_data': '0.000', 'extract_feat': '0.001', 'forward': '0.089', 'batch_size': '1', 'rtf': '0.495'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00, 11.21it/s]rtf_avg: 0.495: 100%|[34m##########[0m| 1/1 [00:00<00:00, 11.19it/s]                                                                                          rtf_avg: 0.495: 100%|[34m##########[0m| 1/1 [00:00<00:00, 11.17it/s]
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]{'load_data': '0.000', 'extract_feat': '0.001', 'forward': '0.086', 'batch_size': '1', 'rtf': '0.478'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00, 11.62it/s]rtf_avg: 0.478: 100%|[34m##########[0m| 1/1 [00:00<00:00, 11.60it/s]                                                                                          rtf_avg: 0.478: 100%|[34m##########[0m| 1/1 [00:00<00:00, 11.58it/s]
+2026-12-30 05:49:13,036 [INFO] Processing audio with duration 00:00.150
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m##########[0m| 1/1 [00:00<00:00,  8.25it/s]{'load_data': '0.000', 'extract_feat': '0.002', 'forward': '0.121', 'batch_size': '1', 'rtf': '0.119'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.25it/s]rtf_avg: 0.119: 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.25it/s]                                                                                          rtf_avg: 0.119: 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.22it/s]
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m##########[0m| 1/1 [00:00<00:00,  8.76it/s]{'load_data': '0.000', 'extract_feat': '0.002', 'forward': '0.114', 'batch_size': '1', 'rtf': '0.112'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.76it/s]rtf_avg: 0.112: 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.76it/s]                                                                                          rtf_avg: 0.112: 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.73it/s]
+2026-12-30 05:49:14,062 [INFO] Processing audio with duration 00:00.990
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m##########[0m| 1/1 [00:00<00:00,  7.61it/s]{'load_data': '0.000', 'extract_feat': '0.002', 'forward': '0.131', 'batch_size': '1', 'rtf': '0.073'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.61it/s]rtf_avg: 0.073: 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.61it/s]                                                                                          rtf_avg: 0.073: 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.59it/s]
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m##########[0m| 1/1 [00:00<00:00,  7.76it/s]{'load_data': '0.000', 'extract_feat': '0.002', 'forward': '0.129', 'batch_size': '1', 'rtf': '0.072'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.76it/s]rtf_avg: 0.072: 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.76it/s]                                                                                          rtf_avg: 0.072: 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.74it/s]
+2026-12-30 05:49:15,396 [INFO] Processing audio with duration 00:01.780
+[  85.2s] party characters: 3 recon err dB rel -10.5
+[  85.2s] ===== dash
+[  96.5s] [STEMS] 71 active windows, 5 single-speaker clusters
+[ 102.2s] [STEMS] fragment char_01: dropped
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]{'load_data': '0.000', 'extract_feat': '0.001', 'forward': '0.096', 'batch_size': '1', 'rtf': '0.200'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00, 10.42it/s]rtf_avg: 0.200: 100%|[34m##########[0m| 1/1 [00:00<00:00, 10.40it/s]                                                                                          rtf_avg: 0.200: 100%|[34m##########[0m| 1/1 [00:00<00:00, 10.39it/s]
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]{'load_data': '0.000', 'extract_feat': '0.001', 'forward': '0.092', 'batch_size': '1', 'rtf': '0.193'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00, 10.81it/s]rtf_avg: 0.193: 100%|[34m##########[0m| 1/1 [00:00<00:00, 10.79it/s]                                                                                          rtf_avg: 0.193: 100%|[34m##########[0m| 1/1 [00:00<00:00, 10.78it/s]
+2026-12-30 05:49:35,909 [INFO] Processing audio with duration 00:00.480
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m##########[0m| 1/1 [00:00<00:00,  8.11it/s]{'load_data': '0.000', 'extract_feat': '0.002', 'forward': '0.123', 'batch_size': '1', 'rtf': '0.103'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.11it/s]rtf_avg: 0.103: 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.11it/s]                                                                                          rtf_avg: 0.103: 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.09it/s]
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m##########[0m| 1/1 [00:00<00:00,  8.27it/s]{'load_data': '0.000', 'extract_feat': '0.002', 'forward': '0.121', 'batch_size': '1', 'rtf': '0.101'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.27it/s]rtf_avg: 0.101: 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.27it/s]                                                                                          rtf_avg: 0.101: 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.25it/s]
+2026-12-30 05:49:37,127 [INFO] Processing audio with duration 00:01.200
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m##########[0m| 1/1 [00:00<00:00,  7.06it/s]{'load_data': '0.000', 'extract_feat': '0.002', 'forward': '0.142', 'batch_size': '1', 'rtf': '0.087'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.06it/s]rtf_avg: 0.087: 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.06it/s]                                                                                          rtf_avg: 0.087: 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.04it/s]
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m##########[0m| 1/1 [00:00<00:00,  7.87it/s]{'load_data': '0.000', 'extract_feat': '0.002', 'forward': '0.127', 'batch_size': '1', 'rtf': '0.078'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.87it/s]rtf_avg: 0.078: 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.87it/s]                                                                                          rtf_avg: 0.078: 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.85it/s]
+2026-12-30 05:49:38,451 [INFO] Processing audio with duration 00:01.620
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m##########[0m| 1/1 [00:00<00:00,  8.72it/s]{'load_data': '0.000', 'extract_feat': '0.001', 'forward': '0.115', 'batch_size': '1', 'rtf': '0.147'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.72it/s]rtf_avg: 0.147: 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.72it/s]                                                                                          rtf_avg: 0.147: 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.69it/s]
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m##########[0m| 1/1 [00:00<00:00,  8.47it/s]{'load_data': '0.000', 'extract_feat': '0.001', 'forward': '0.118', 'batch_size': '1', 'rtf': '0.151'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.47it/s]rtf_avg: 0.151: 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.47it/s]                                                                                          rtf_avg: 0.151: 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.45it/s]
+2026-12-30 05:49:39,552 [INFO] Processing audio with duration 00:00.800
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m##########[0m| 1/1 [00:00<00:00,  8.92it/s]{'load_data': '0.000', 'extract_feat': '0.002', 'forward': '0.112', 'batch_size': '1', 'rtf': '0.144'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.92it/s]rtf_avg: 0.144: 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.92it/s]                                                                                          rtf_avg: 0.144: 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.89it/s]
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m##########[0m| 1/1 [00:00<00:00,  8.99it/s]{'load_data': '0.000', 'extract_feat': '0.001', 'forward': '0.111', 'batch_size': '1', 'rtf': '0.143'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.99it/s]rtf_avg: 0.143: 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.99it/s]                                                                                          rtf_avg: 0.143: 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.96it/s]
+2026-12-30 05:49:40,577 [INFO] Processing audio with duration 00:00.750
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m##########[0m| 1/1 [00:00<00:00,  9.27it/s]{'load_data': '0.000', 'extract_feat': '0.001', 'forward': '0.108', 'batch_size': '1', 'rtf': '0.163'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00,  9.27it/s]rtf_avg: 0.163: 100%|[34m##########[0m| 1/1 [00:00<00:00,  9.27it/s]                                                                                          rtf_avg: 0.163: 100%|[34m##########[0m| 1/1 [00:00<00:00,  9.24it/s]
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]{'load_data': '0.000', 'extract_feat': '0.001', 'forward': '0.099', 'batch_size': '1', 'rtf': '0.151'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00, 10.06it/s]rtf_avg: 0.151: 100%|[34m##########[0m| 1/1 [00:00<00:00, 10.04it/s]                                                                                          rtf_avg: 0.151: 100%|[34m##########[0m| 1/1 [00:00<00:00, 10.03it/s]
+2026-12-30 05:49:41,538 [INFO] Processing audio with duration 00:00.639
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m##########[0m| 1/1 [00:00<00:00,  9.94it/s]{'load_data': '0.000', 'extract_feat': '0.001', 'forward': '0.101', 'batch_size': '1', 'rtf': '0.168'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00,  9.94it/s]rtf_avg: 0.168: 100%|[34m##########[0m| 1/1 [00:00<00:00,  9.94it/s]                                                                                          rtf_avg: 0.168: 100%|[34m##########[0m| 1/1 [00:00<00:00,  9.91it/s]
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m##########[0m| 1/1 [00:00<00:00,  9.76it/s]{'load_data': '0.000', 'extract_feat': '0.001', 'forward': '0.102', 'batch_size': '1', 'rtf': '0.171'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00,  9.76it/s]rtf_avg: 0.171: 100%|[34m##########[0m| 1/1 [00:00<00:00,  9.76it/s]                                                                                          rtf_avg: 0.171: 100%|[34m##########[0m| 1/1 [00:00<00:00,  9.73it/s]
+2026-12-30 05:49:42,568 [INFO] Processing audio with duration 00:00.600
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]{'load_data': '0.000', 'extract_feat': '0.001', 'forward': '0.098', 'batch_size': '1', 'rtf': '0.203'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00, 10.25it/s]rtf_avg: 0.203: 100%|[34m##########[0m| 1/1 [00:00<00:00, 10.23it/s]                                                                                          rtf_avg: 0.203: 100%|[34m##########[0m| 1/1 [00:00<00:00, 10.22it/s]
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]{'load_data': '0.000', 'extract_feat': '0.001', 'forward': '0.093', 'batch_size': '1', 'rtf': '0.194'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00, 10.76it/s]rtf_avg: 0.194: 100%|[34m##########[0m| 1/1 [00:00<00:00, 10.74it/s]                                                                                          rtf_avg: 0.194: 100%|[34m##########[0m| 1/1 [00:00<00:00, 10.73it/s]
+2026-12-30 05:49:43,554 [INFO] Processing audio with duration 00:00.450
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]{'load_data': '0.000', 'extract_feat': '0.001', 'forward': '0.100', 'batch_size': '1', 'rtf': '0.166'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00, 10.03it/s]rtf_avg: 0.166: 100%|[34m##########[0m| 1/1 [00:00<00:00, 10.01it/s]                                                                                          rtf_avg: 0.166: 100%|[34m##########[0m| 1/1 [00:00<00:00,  9.99it/s]
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]{'load_data': '0.000', 'extract_feat': '0.001', 'forward': '0.095', 'batch_size': '1', 'rtf': '0.159'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00, 10.50it/s]rtf_avg: 0.159: 100%|[34m##########[0m| 1/1 [00:00<00:00, 10.48it/s]                                                                                          rtf_avg: 0.159: 100%|[34m##########[0m| 1/1 [00:00<00:00, 10.47it/s]
+2026-12-30 05:49:44,553 [INFO] Processing audio with duration 00:00.600
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]{'load_data': '0.000', 'extract_feat': '0.001', 'forward': '0.093', 'batch_size': '1', 'rtf': '0.309'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00, 10.77it/s]rtf_avg: 0.309: 100%|[34m##########[0m| 1/1 [00:00<00:00, 10.75it/s]                                                                                          rtf_avg: 0.309: 100%|[34m##########[0m| 1/1 [00:00<00:00, 10.72it/s]
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]{'load_data': '0.000', 'extract_feat': '0.001', 'forward': '0.090', 'batch_size': '1', 'rtf': '0.300'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00, 11.10it/s]rtf_avg: 0.300: 100%|[34m##########[0m| 1/1 [00:00<00:00, 11.08it/s]                                                                                          rtf_avg: 0.300: 100%|[34m##########[0m| 1/1 [00:00<00:00, 11.07it/s]
+2026-12-30 05:49:45,474 [INFO] Processing audio with duration 00:00.300
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m##########[0m| 1/1 [00:00<00:00,  6.93it/s]{'load_data': '0.000', 'extract_feat': '0.002', 'forward': '0.144', 'batch_size': '1', 'rtf': '0.063'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00,  6.93it/s]rtf_avg: 0.063: 100%|[34m##########[0m| 1/1 [00:00<00:00,  6.93it/s]                                                                                          rtf_avg: 0.063: 100%|[34m##########[0m| 1/1 [00:00<00:00,  6.91it/s]
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m##########[0m| 1/1 [00:00<00:00,  7.13it/s]{'load_data': '0.000', 'extract_feat': '0.002', 'forward': '0.140', 'batch_size': '1', 'rtf': '0.062'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.13it/s]rtf_avg: 0.062: 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.13it/s]                                                                                          rtf_avg: 0.062: 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.11it/s]
+2026-12-30 05:49:46,852 [INFO] Processing audio with duration 00:02.250
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]{'load_data': '0.000', 'extract_feat': '0.001', 'forward': '0.094', 'batch_size': '1', 'rtf': '0.314'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00, 10.62it/s]rtf_avg: 0.314: 100%|[34m##########[0m| 1/1 [00:00<00:00, 10.61it/s]                                                                                          rtf_avg: 0.314: 100%|[34m##########[0m| 1/1 [00:00<00:00, 10.59it/s]
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]{'load_data': '0.000', 'extract_feat': '0.001', 'forward': '0.090', 'batch_size': '1', 'rtf': '0.299'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00, 11.15it/s]rtf_avg: 0.299: 100%|[34m##########[0m| 1/1 [00:00<00:00, 11.14it/s]                                                                                          rtf_avg: 0.299: 100%|[34m##########[0m| 1/1 [00:00<00:00, 11.12it/s]
+2026-12-30 05:49:48,491 [INFO] Processing audio with duration 00:00.300
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m##########[0m| 1/1 [00:00<00:00,  9.68it/s]{'load_data': '0.000', 'extract_feat': '0.001', 'forward': '0.103', 'batch_size': '1', 'rtf': '0.246'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00,  9.68it/s]rtf_avg: 0.246: 100%|[34m##########[0m| 1/1 [00:00<00:00,  9.68it/s]                                                                                          rtf_avg: 0.246: 100%|[34m##########[0m| 1/1 [00:00<00:00,  9.65it/s]
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]{'load_data': '0.000', 'extract_feat': '0.001', 'forward': '0.098', 'batch_size': '1', 'rtf': '0.233'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00, 10.20it/s]rtf_avg: 0.233: 100%|[34m##########[0m| 1/1 [00:00<00:00, 10.18it/s]                                                                                          rtf_avg: 0.233: 100%|[34m##########[0m| 1/1 [00:00<00:00, 10.17it/s]
+2026-12-30 05:49:49,725 [INFO] Processing audio with duration 00:00.390
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m##########[0m| 1/1 [00:00<00:00,  6.89it/s]{'load_data': '0.000', 'extract_feat': '0.002', 'forward': '0.145', 'batch_size': '1', 'rtf': '0.134'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00,  6.89it/s]rtf_avg: 0.134: 100%|[34m##########[0m| 1/1 [00:00<00:00,  6.89it/s]                                                                                          rtf_avg: 0.134: 100%|[34m##########[0m| 1/1 [00:00<00:00,  6.87it/s]
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m##########[0m| 1/1 [00:00<00:00,  8.48it/s]{'load_data': '0.000', 'extract_feat': '0.002', 'forward': '0.118', 'batch_size': '1', 'rtf': '0.109'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.48it/s]rtf_avg: 0.109: 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.48it/s]                                                                                          rtf_avg: 0.109: 100%|[34m##########[0m| 1/1 [00:00<00:00,  8.46it/s]
+2026-12-30 05:49:50,920 [INFO] Processing audio with duration 00:01.050
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]{'load_data': '0.000', 'extract_feat': '0.001', 'forward': '0.095', 'batch_size': '1', 'rtf': '0.317'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00, 10.50it/s]rtf_avg: 0.317: 100%|[34m##########[0m| 1/1 [00:00<00:00, 10.49it/s]                                                                                          rtf_avg: 0.317: 100%|[34m##########[0m| 1/1 [00:00<00:00, 10.47it/s]
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]{'load_data': '0.000', 'extract_feat': '0.001', 'forward': '0.090', 'batch_size': '1', 'rtf': '0.298'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00, 11.17it/s]rtf_avg: 0.298: 100%|[34m##########[0m| 1/1 [00:00<00:00, 11.15it/s]                                                                                          rtf_avg: 0.298: 100%|[34m##########[0m| 1/1 [00:00<00:00, 11.13it/s]
+2026-12-30 05:49:51,823 [INFO] Processing audio with duration 00:00.300
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]{'load_data': '0.000', 'extract_feat': '0.001', 'forward': '0.090', 'batch_size': '1', 'rtf': '0.502'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00, 11.05it/s]rtf_avg: 0.502: 100%|[34m##########[0m| 1/1 [00:00<00:00, 11.03it/s]                                                                                          rtf_avg: 0.502: 100%|[34m##########[0m| 1/1 [00:00<00:00, 11.02it/s]
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]{'load_data': '0.000', 'extract_feat': '0.001', 'forward': '0.087', 'batch_size': '1', 'rtf': '0.482'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00, 11.51it/s]rtf_avg: 0.482: 100%|[34m##########[0m| 1/1 [00:00<00:00, 11.49it/s]                                                                                          rtf_avg: 0.482: 100%|[34m##########[0m| 1/1 [00:00<00:00, 11.48it/s]
+2026-12-30 05:49:52,599 [INFO] Processing audio with duration 00:00.150
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m##########[0m| 1/1 [00:00<00:00,  7.50it/s]{'load_data': '0.000', 'extract_feat': '0.002', 'forward': '0.133', 'batch_size': '1', 'rtf': '0.082'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.50it/s]rtf_avg: 0.082: 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.50it/s]                                                                                          rtf_avg: 0.082: 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.48it/s]
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m##########[0m| 1/1 [00:00<00:00,  7.64it/s]{'load_data': '0.000', 'extract_feat': '0.002', 'forward': '0.131', 'batch_size': '1', 'rtf': '0.081'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.64it/s]rtf_avg: 0.081: 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.64it/s]                                                                                          rtf_avg: 0.081: 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.62it/s]
+2026-12-30 05:49:53,761 [INFO] Processing audio with duration 00:01.620
+[ 126.3s] dash characters: 3 recon err dB rel -6.8
+[ 126.5s] DONE
+NONVERBAL TESTS PASS
+Loading weights:   0%|          | 0/422 [00:00<?, ?it/s]Loading weights: 100%|##########| 422/422 [00:00<00:00, 12029.58it/s]
+[AGE-GEN] Unavailable ('Tee' object has no attribute 'isatty'); using F0-only age/gender fallback
+Loading weights:   0%|          | 0/266 [00:00<?, ?it/s]Loading weights: 100%|##########| 266/266 [00:00<00:00, 42897.76it/s]
+[SPK-EMB] Loaded PRIMARY microsoft/wavlm-base-plus-sv in 0.1s (cos_thresh=0.82)
+funasr version: 1.5.0.
+2026-12-30 05:50:00,752 [INFO] download models from model hub: ms
+2026-12-30 05:50:00,765 [WARNING] trust_remote_code: False
+2026-12-30 05:50:01,799 [INFO] Loading pretrained params from /workspace/hf_cache_v353/hub/models--FunAudioLLM--SenseVoiceSmall/snapshots/e8033a3ec0ea17f96bff0a25158cd6853014c70e/model.pt
+2026-12-30 05:50:01,802 [INFO] ckpt: /workspace/hf_cache_v353/hub/models--FunAudioLLM--SenseVoiceSmall/snapshots/e8033a3ec0ea17f96bff0a25158cd6853014c70e/model.pt
+2026-12-30 05:50:02,428 [INFO] scope_map: ['module.', 'None']
+2026-12-30 05:50:02,428 [INFO] excludes: None
+2026-12-30 05:50:02,493 [INFO] Loading ckpt: /workspace/hf_cache_v353/hub/models--FunAudioLLM--SenseVoiceSmall/snapshots/e8033a3ec0ea17f96bff0a25158cd6853014c70e/model.pt, status: <All keys matched successfully>
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m##########[0m| 1/1 [00:00<00:00,  7.02it/s]{'load_data': '0.001', 'extract_feat': '0.002', 'forward': '0.142', 'batch_size': '1', 'rtf': '0.059'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.02it/s]rtf_avg: 0.059: 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.02it/s]                                                                                          rtf_avg: 0.059: 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.01it/s]
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m##########[0m| 1/1 [00:00<00:00,  7.13it/s]{'load_data': '0.000', 'extract_feat': '0.002', 'forward': '0.140', 'batch_size': '1', 'rtf': '0.058'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.13it/s]rtf_avg: 0.058: 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.13it/s]                                                                                          rtf_avg: 0.058: 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.11it/s]
+2026-12-30 05:50:06,869 [INFO] Processing audio with duration 00:02.380
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m##########[0m| 1/1 [00:00<00:00,  7.50it/s]{'load_data': '0.000', 'extract_feat': '0.002', 'forward': '0.133', 'batch_size': '1', 'rtf': '0.101'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.50it/s]rtf_avg: 0.101: 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.50it/s]                                                                                          rtf_avg: 0.101: 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.47it/s]
+  0%|[34m          [0m| 0/1 [00:00<?, ?it/s]100%|[34m##########[0m| 1/1 [00:00<00:00,  7.27it/s]{'load_data': '0.000', 'extract_feat': '0.002', 'forward': '0.138', 'batch_size': '1', 'rtf': '0.104'}, : 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.27it/s]rtf_avg: 0.104: 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.27it/s]                                                                                          rtf_avg: 0.104: 100%|[34m##########[0m| 1/1 [00:00<00:00,  7.25it/s]
+2026-12-30 05:50:08,029 [INFO] Processing audio with duration 00:01.300
+{
+ "modules": {
+  "apply_v353_patches": "ok",
+  "compare_metadata_v35": "ok",
+  "layer_dub_v34": "ok",
+  "layer_dub_v35": "ok",
+  "preflight_v353": "ok",
+  "run_mc_v352": "ok",
+  "run_v352_all": "ok",
+  "test_v353_nonverbal": "ok",
+  "v352_detectors": "ok",
+  "v352_emotion_fusion": "ok",
+  "v353_char_stems": "ok",
+  "v353_fixes": "ok",
+  "v353_voice_fallback": "ok",
+  "v353_voice_refs": "ok",
+  "v35_baseline_compat": "ok",
+  "v35_emotion_and_chunking": "ok",
+  "v35_ledger": "ok",
+  "offline/build_voice_refs_v353": "ok",
+  "offline/dry_run_v353": "ok",
+  "offline/make_report_v353": "ok",
+  "offline/proto_char_stems": "ok"
+ },
+ "disk": {
+  "out_dir": "/tmp/autodub_v353",
+  "out_free_gb": 119.92,
+  "required_free_gb": 10.0,
+  "hf_home": "/workspace/hf_cache_v353",
+  "hf_free_gb": 33.16,
+  "filesystem": {
+   "mount": "/",
+   "type": "ext4",
+   "source": "/dev/vdc"
+  },
+  "outputs_on_container_disk": true,
+  "output_overlaps_model_cache": false,
+  "container_roots": [
+   "/tmp",
+   "/root",
+   "/opt",
+   "/home"
+  ],
+  "pass": true
+ },
+ "caches": {
+  "hf_home": "/workspace/hf_cache_v353",
+  "hf_home_exists": true,
+  "models_in_primary": {
+   "FunAudioLLM/SenseVoiceSmall": 0.94,
+   "Systran/faster-whisper-medium": 1.53,
+   "Systran/faster-whisper-small": 0.49,
+   "audeering/wav2vec2-large-robust-12-ft-emotion-msp-dim": 0.66,
+   "audeering/wav2vec2-large-robust-24-ft-age-gender": 2.54,
+   "microsoft/wavlm-base-plus-sv": 0.81,
+   "speechbrain/sepformer-libri2mix": 0.11,
+   "speechbrain/sepformer-wsj02mix": 0.11,
+   "superb/wav2vec2-base-superb-er": 0.38
+  },
+  "other_caches_checked": [
+   "/home/box/.cache/huggingface",
+   "/home/box/.modelscope"
+  ],
+  "env_conflicts": [],
+  "duplicates": [
+   {
+    "model": "Systran/faster-whisper-medium",
+    "primary": "/workspace/hf_cache_v353/hub/models--Systran--faster-whisper-medium",
+    "duplicate_in": "/home/box/.cache/huggingface/hub/models--Systran--faster-whisper-medium",
+    "duplicate_gb": 1.53
+   },
+   {
+    "model": "Systran/faster-whisper-small",
+    "primary": "/workspace/hf_cache_v353/hub/models--Systran--faster-whisper-small",
+    "duplicate_in": "/home/box/.cache/huggingface/hub/models--Systran--faster-whisper-small",
+    "duplicate_gb": 0.48
+   }
+  ],
+  "shared_links_not_duplicates": [
+   {
+    "model": "speechbrain/sepformer-wsj02mix",
+    "path": "/workspace/hf_cache_v353/sepformer-wsj02mix"
+   },
+   {
+    "model": "speechbrain/sepformer-libri2mix",
+    "path": "/workspace/hf_cache_v353/sepformer-libri2mix"
+   }
+  ],
+  "alternate_weight_formats": [
+   {
+    "model": "microsoft/wavlm-base-plus-sv",
+    "detail": "same model has safetensors and .bin weights in one cache",
+    "gb": 0.81
+   },
+   {
+    "model": "audeering/wav2vec2-large-robust-24-ft-age-gender",
+    "detail": "same model has safetensors and .bin weights in one cache",
+    "gb": 2.54
+   }
+  ],
+  "missing_required": [],
+  "incomplete_files": [],
+  "warnings": [],
+  "pass": false
+ },
+ "staggered_start": {
+  "instances": 3,
+  "policy": "start one instance at a time; instance k+1 starts only after instance k reports ready",
+  "min_gap_s": 20.0,
+  "ready_timeout_s": 480.0,
+  "wait_for_previous_ready": true,
+  "on_timeout": "abort",
+  "order": [
+   "instance_0",
+   "instance_1",
+   "instance_2"
+  ],
+  "hf_home": "/workspace/hf_cache_v353",
+  "voice_source": "dataset_or_clone",
+  "config": "/workspace/autodub-k2/user_5min/layer_test/runpod_layer_v35/out/v353_offline/code/runtime_v353.json",
+  "simulation": [
+   "start_0",
+   "ready_0",
+   "start_1",
+   "ready_1",
+   "start_2",
+   "ready_2"
+  ],
+  "pass": true
+ },
+ "cpu_dry_run": {
+  "pass": false,
+  "error": "AttributeError: module 'v353_voice_refs' has no attribute 'build_character_dub_stems'",
+  "traceback": "Traceback (most recent call last):\n  File \"/workspace/autodub-k2/user_5min/layer_test/runpod_layer_v35/out/v353_offline/code/preflight_v353.py\", line 415, in run\n    rep[name] = fn()\n                ~~^^\n  File \"/workspace/autodub-k2/user_5min/layer_test/runpod_layer_v35/out/v353_offline/code/preflight_v353.py\", line 422, in <lambda>\n    run(\"cpu_dry_run\", lambda: cpu_dry_run(party, bg, Path(a.out_dir)))\n                               ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/workspace/autodub-k2/user_5min/layer_test/runpod_layer_v35/out/v353_offline/code/preflight_v353.py\", line 330, in cpu_dry_run\n    dubs[ch] = vr.build_character_dub_stems(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAttributeError: module 'v353_voice_refs' has no attribute 'build_character_dub_stems'\n"
+ },
+ "env": {
+  "HF_HOME": "/workspace/hf_cache_v353",
+  "CUDA_VISIBLE_DEVICES": "",
+  "voice_source": "dataset_or_clone",
+  "python": "/workspace/autodub-test/.venv/bin/python"
+ },
+ "pass": false
+}
+PREFLIGHT FAIL

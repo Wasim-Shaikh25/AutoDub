@@ -1,0 +1,143 @@
+{
+ "modules": {
+  "apply_v353_patches": "ok",
+  "compare_metadata_v35": "ok",
+  "layer_dub_v34": "ok",
+  "layer_dub_v35": "ok",
+  "preflight_v353": "ok",
+  "run_mc_v352": "ok",
+  "run_v352_all": "ok",
+  "test_v353_nonverbal": "ok",
+  "v352_detectors": "ok",
+  "v352_emotion_fusion": "ok",
+  "v353_char_stems": "ok",
+  "v353_fixes": "ok",
+  "v353_voice_fallback": "ok",
+  "v353_voice_refs": "ok",
+  "v35_baseline_compat": "ok",
+  "v35_emotion_and_chunking": "ok",
+  "v35_ledger": "ok",
+  "offline/build_voice_refs_v353": "ok",
+  "offline/dry_run_v353": "ok",
+  "offline/make_report_v353": "ok",
+  "offline/proto_char_stems": "ok"
+ },
+ "disk": {
+  "out_dir": "/tmp/autodub_v353",
+  "out_free_gb": 119.92,
+  "required_free_gb": 10.0,
+  "hf_home": "/workspace/hf_cache_v353",
+  "hf_free_gb": 33.16,
+  "filesystem": {
+   "mount": "/",
+   "type": "ext4",
+   "source": "/dev/vdc"
+  },
+  "outputs_on_container_disk": true,
+  "output_overlaps_model_cache": false,
+  "container_roots": [
+   "/tmp",
+   "/root",
+   "/opt",
+   "/home"
+  ],
+  "pass": true
+ },
+ "caches": {
+  "hf_home": "/workspace/hf_cache_v353",
+  "hf_home_exists": true,
+  "models_in_primary": {
+   "FunAudioLLM/SenseVoiceSmall": 0.94,
+   "Systran/faster-whisper-medium": 1.53,
+   "Systran/faster-whisper-small": 0.49,
+   "audeering/wav2vec2-large-robust-12-ft-emotion-msp-dim": 0.66,
+   "audeering/wav2vec2-large-robust-24-ft-age-gender": 2.54,
+   "microsoft/wavlm-base-plus-sv": 0.81,
+   "speechbrain/sepformer-libri2mix": 0.11,
+   "speechbrain/sepformer-wsj02mix": 0.11,
+   "superb/wav2vec2-base-superb-er": 0.38
+  },
+  "other_caches_checked": [
+   "/home/box/.cache/huggingface",
+   "/home/box/.modelscope"
+  ],
+  "env_conflicts": [],
+  "duplicates": [
+   {
+    "model": "Systran/faster-whisper-medium",
+    "primary": "/workspace/hf_cache_v353/hub/models--Systran--faster-whisper-medium",
+    "duplicate_in": "/home/box/.cache/huggingface/hub/models--Systran--faster-whisper-medium",
+    "duplicate_gb": 1.53
+   },
+   {
+    "model": "Systran/faster-whisper-small",
+    "primary": "/workspace/hf_cache_v353/hub/models--Systran--faster-whisper-small",
+    "duplicate_in": "/home/box/.cache/huggingface/hub/models--Systran--faster-whisper-small",
+    "duplicate_gb": 0.48
+   }
+  ],
+  "shared_links_not_duplicates": [
+   {
+    "model": "speechbrain/sepformer-wsj02mix",
+    "path": "/workspace/hf_cache_v353/sepformer-wsj02mix"
+   },
+   {
+    "model": "speechbrain/sepformer-libri2mix",
+    "path": "/workspace/hf_cache_v353/sepformer-libri2mix"
+   }
+  ],
+  "alternate_weight_formats": [
+   {
+    "model": "microsoft/wavlm-base-plus-sv",
+    "detail": "same model has safetensors and .bin weights in one cache",
+    "gb": 0.81
+   },
+   {
+    "model": "audeering/wav2vec2-large-robust-24-ft-age-gender",
+    "detail": "same model has safetensors and .bin weights in one cache",
+    "gb": 2.54
+   }
+  ],
+  "missing_required": [],
+  "incomplete_files": [],
+  "warnings": [],
+  "pass": false
+ },
+ "staggered_start": {
+  "instances": 3,
+  "policy": "start one instance at a time; instance k+1 starts only after instance k reports ready",
+  "min_gap_s": 20.0,
+  "ready_timeout_s": 480.0,
+  "wait_for_previous_ready": true,
+  "on_timeout": "abort",
+  "order": [
+   "instance_0",
+   "instance_1",
+   "instance_2"
+  ],
+  "hf_home": "/workspace/hf_cache_v353",
+  "voice_source": "dataset_or_clone",
+  "config": "/workspace/autodub-k2/user_5min/layer_test/runpod_layer_v35/out/v353_offline/code/runtime_v353.json",
+  "simulation": [
+   "start_0",
+   "ready_0",
+   "start_1",
+   "ready_1",
+   "start_2",
+   "ready_2"
+  ],
+  "pass": true
+ },
+ "cpu_dry_run": {
+  "pass": false,
+  "error": "AttributeError: module 'v353_voice_refs' has no attribute 'build_character_dub_stems'",
+  "traceback": "Traceback (most recent call last):\n  File \"/workspace/autodub-k2/user_5min/layer_test/runpod_layer_v35/out/v353_offline/code/preflight_v353.py\", line 415, in run\n    rep[name] = fn()\n                ~~^^\n  File \"/workspace/autodub-k2/user_5min/layer_test/runpod_layer_v35/out/v353_offline/code/preflight_v353.py\", line 422, in <lambda>\n    run(\"cpu_dry_run\", lambda: cpu_dry_run(party, bg, Path(a.out_dir)))\n                               ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/workspace/autodub-k2/user_5min/layer_test/runpod_layer_v35/out/v353_offline/code/preflight_v353.py\", line 330, in cpu_dry_run\n    dubs[ch] = vr.build_character_dub_stems(\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAttributeError: module 'v353_voice_refs' has no attribute 'build_character_dub_stems'\n"
+ },
+ "env": {
+  "HF_HOME": "/workspace/hf_cache_v353",
+  "CUDA_VISIBLE_DEVICES": "",
+  "voice_source": "dataset_or_clone",
+  "python": "/workspace/autodub-test/.venv/bin/python"
+ },
+ "pass": false
+}
