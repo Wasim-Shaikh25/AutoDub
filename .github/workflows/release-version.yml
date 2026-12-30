@@ -1,0 +1,85 @@
+# Clean version release automation.
+#
+# How it works (see VERSIONS.md at the repo root for the full convention):
+#   1. A PR that wants to cut a release bumps the `VERSION` file (just a semver string,
+#      e.g. "1.1.0") and adds a matching "## 1.1.0" section to VERSIONS.md.
+#   2. On merge to main, this workflow reads VERSION. If a tag for that version already
+#      exists, it does nothing (so ordinary merges that don't bump VERSION are no-ops).
+#   3. Otherwise it requires VERSIONS.md to document that exact version (build fails if
+#      not -- this is what keeps every release explained, on purpose, not by discipline).
+#   4. It creates an annotated git tag `app-v<version>` (the `app-v` prefix keeps this
+#      scheme visually distinct from the repo's older `v3.x` / `exp-*` experiment tags)
+#      and a GitHub Release whose notes are that VERSIONS.md section.
+
+name: Release version
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - VERSION
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Read VERSION and validate semver
+        id: ver
+        run: |
+          VERSION="$(tr -d '[:space:]' < VERSION)"
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::VERSION file ('$VERSION') is not a plain MAJOR.MINOR.PATCH semver string."
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=app-v$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Skip if this version was already tagged
+        id: check
+        run: |
+          if git rev-parse "${{ steps.ver.outputs.tag }}" >/dev/null 2>&1; then
+            echo "already_tagged=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "already_tagged=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Extract this version's section from VERSIONS.md
+        if: steps.check.outputs.already_tagged == 'false'
+        id: notes
+        run: |
+          VERSION="${{ steps.ver.outputs.version }}"
+          # Pull the text between "### <version> ..." and the next "### " heading (or EOF).
+          SECTION="$(awk -v ver="### $VERSION" '
+            $0 ~ "^### " ver " " || $0 == "### " ver {found=1; print; next}
+            found && /^### / {exit}
+            found {print}
+          ' VERSIONS.md)"
+          if [ -z "$SECTION" ]; then
+            echo "::error::No '### $VERSION' section found in VERSIONS.md. Add one before bumping VERSION -- every release must be documented there."
+            exit 1
+          fi
+          {
+            echo "body<<RELEASE_NOTES_EOF"
+            echo "$SECTION"
+            echo "RELEASE_NOTES_EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Create tag and GitHub Release
+        if: steps.check.outputs.already_tagged == 'false'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "${{ steps.ver.outputs.tag }}" -m "Release ${{ steps.ver.outputs.version }}"
+          git push origin "${{ steps.ver.outputs.tag }}"
+          gh release create "${{ steps.ver.outputs.tag }}" \
+            --title "${{ steps.ver.outputs.tag }}" \
+            --notes "${{ steps.notes.outputs.body }}"
