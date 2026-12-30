@@ -25,7 +25,7 @@ from pathlib import Path
 
 import numpy as np
 
-import v353_fixes as fx
+import multi_character_fixes as fx
 
 WIN_S = 0.60
 HOP_S = 0.15

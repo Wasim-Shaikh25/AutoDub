@@ -1097,7 +1097,7 @@ nonverbal_translation_guard_v353 = False
 
 def translate_source_line(llm_tok, llm_mod, src_text: str, prev_src: str, next_src: str, dur_s: float) -> str:
     """Strict target-script (English) translation for no-subtitle clips (prevents mixed-script leaks)."""
-    import v353_fixes as _fxnv
+    import multi_character_fixes as _fxnv
     if nonverbal_translation_guard_v353 and _fxnv.classify_nonverbal_v353(src_text)["nonverbal"]:
         print(f"[NONVERBAL] translation blocked for nonverbal source: {src_text!r}", flush=True)
         return ""
@@ -1638,7 +1638,7 @@ def discover_dialogues_from_vocals(vocals_mono: np.ndarray, sr: int, src_asr, ll
     # Sort & deduplicate any overlapping segments
     raw.sort(key=lambda x: (x["start"], x["end"]))
     if nonverbal_out is not None:
-        import v353_fixes as _fxnv
+        import multi_character_fixes as _fxnv
         _spoken = []
         for _r in raw:
             _nvline = {**_r, "dialogue_id": f"auto_nv_{len(nonverbal_out)+1:04d}"}

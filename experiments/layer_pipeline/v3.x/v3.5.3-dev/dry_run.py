@@ -19,11 +19,11 @@ sys.path.insert(0, str(HERE / "code"))
 OUT = HERE
 DEV = "cpu"
 
-import layer_dub_v34 as v34
-import v35_emotion_and_chunking as ec
-import v353_fixes as fx
-from v352_emotion_fusion import fuse_emotion
-from v352_detectors import load_sensevoice, predict_sensevoice
+import layer_dub_base as v34
+import emotion_and_chunking as ec
+import multi_character_fixes as fx
+from emotion_fusion import fuse_emotion
+from emotion_speaker_detectors import load_sensevoice, predict_sensevoice
 
 T0 = time.time()
 def log(*a):

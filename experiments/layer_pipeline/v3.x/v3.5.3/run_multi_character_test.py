@@ -7,7 +7,7 @@ import numpy as np
 import soundfile as sf
 W = Path("/workspace/layer_test_v35")
 sys.path.insert(0, str(W))
-import layer_dub_v35 as v35
+import layer_dub_pipeline as v35
 
 from types import SimpleNamespace
 def make_args(wav, dialogues, prefix, threads=4, baseline="v3.5", reuse_demucs=None, show_ds=None, **overrides):

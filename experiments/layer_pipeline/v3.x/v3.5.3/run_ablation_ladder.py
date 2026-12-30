@@ -5,7 +5,7 @@ from pathlib import Path
 os.environ.setdefault("HF_HOME", "/workspace/hf_cache")
 W = Path("/workspace/layer_test_v35")
 sys.path.insert(0, str(W))
-import layer_dub_v35 as v35
+import layer_dub_pipeline as v35
 
 from types import SimpleNamespace
 def make_args(wav, dialogues, prefix, threads=4, baseline="v3.5", reuse_demucs=None, show_ds=None, **overrides):
@@ -49,7 +49,7 @@ for rname, base, ov in rungs:
         print(f"[LADDER {rname}] ERROR", traceback.format_exc(), flush=True)
         ladder.append({"rung": rname, "error": traceback.format_exc()[-1500:]})
         continue
-    subprocess.run([sys.executable, str(W / "compare_metadata_v35.py"),
+    subprocess.run([sys.executable, str(W / "compare_timing_report.py"),
                     "--report-json", str(OUT / f"layered_sync_report_{prefix}.json"),
                     "--orig-wav", str(W / "new_clip_2m09s.wav"),
                     "--no-vocals", str(OUT / f"no_vocals_{prefix}.wav"),

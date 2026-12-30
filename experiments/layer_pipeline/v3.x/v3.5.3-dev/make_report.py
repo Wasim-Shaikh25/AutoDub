@@ -191,7 +191,7 @@ def build():
                 lp = HERE / f"cpu_pipeline_check/ledger_branch_{sc}.json"
                 steps = json.loads(lp.read_text(encoding="utf-8"))["lines"].get(i, {}).get("steps", {})
                 pe = steps.get("step_4_emotion_target", {}).get("data", {})
-                detail = (pe.get("emotion_fusion") or {}).get("v353_emotion")
+                detail = (pe.get("emotion_fusion") or {}).get("emotion_text_override")
                 if detail:
                     dm = detail["dims"]
                     emotion = (f"SV raw {detail['sensevoice_raw']}; SV ban_emo_unk {detail['sensevoice_forced']}; "
@@ -224,8 +224,8 @@ def build():
         w = csv.DictWriter(f, fieldnames=list(rows[0]))
         w.writeheader()
         w.writerows(rows)
-        import v353_report_extra
-        w.writerows(v353_report_extra.main_extra_rows(v353_report_extra.load("analysis_v353b.json"), list(rows[0])))
+        import report_extra
+        w.writerows(report_extra.main_extra_rows(report_extra.load("analysis_v353b.json"), list(rows[0])))
 
     sources = {
         "clean_scene_speech": "own clean",
@@ -293,7 +293,7 @@ def build():
         table(ref_rows),
         "",
     ]
-    v353_report_extra.append(rows, md, table)
+    report_extra.append(rows, md, table)
     (HERE / "before_after_v353.md").write_text("\n".join(md), encoding="utf-8")
     print("\n".join(md))
 

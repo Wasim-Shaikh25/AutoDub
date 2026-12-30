@@ -7,7 +7,7 @@ import numpy as np, soundfile as sf, librosa
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE / "code")); os.environ["CUDA_VISIBLE_DEVICES"] = ""
 os.environ.setdefault("HF_HOME", "/workspace/hf_cache_v353")
-import layer_dub_v34 as v34, v35_emotion_and_chunking as ec, v353_fixes as fx, v353_voice_fingerprint as vfp
+import layer_dub_base as v34, emotion_and_chunking as ec, multi_character_fixes as fx, voice_fingerprint_gate as vfp
 spk = ec.load_speaker_embedder_v35("cpu")
 def load(p):
     y, sr = sf.read(str(p), dtype="float32"); return (y.mean(1) if y.ndim > 1 else y), sr

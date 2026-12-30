@@ -7,7 +7,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE / "code")); os.environ["CUDA_VISIBLE_DEVICES"] = ""
 os.environ.setdefault("HF_HOME", "/workspace/hf_cache_v353")
-import layer_dub_v34 as v34, v35_emotion_and_chunking as ec, v353_char_stems as cs
+import layer_dub_base as v34, emotion_and_chunking as ec, char_stems as cs
 spk = ec.load_speaker_embedder_v35("cpu")
 def embed(w, sr): return v34.extract_speaker_embedding(spk, w, sr, "cpu")
 VOC = {"2m09s": ROOT / "demucs_reuse/htdemucs/new_clip_2m09s/vocals.wav",

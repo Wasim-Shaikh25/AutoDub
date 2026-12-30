@@ -9,7 +9,7 @@ os.environ.setdefault("HF_HOME", "/workspace/hf_cache_v353")
 V = HERE.parents[2]
 scene = sys.argv[1]
 wav, dlg = {"party": ("bg_party_32s.wav", "dialogues_bg_party_32s.json"), "dash": ("dash_22s.wav", "dialogues_dash_22s.json")}[scene]
-import layer_dub_v35 as v35
+import layer_dub_pipeline as v35
 ap_defaults = {}
 args = SimpleNamespace(
     work_dir=str(HERE), wav=str(V / "bg_search" / wav), dialogues=str(V / "bg_search" / dlg),
@@ -23,7 +23,7 @@ args = SimpleNamespace(
     voice_source="dataset_or_clone", nonverbal_policy="keep_original", char_stems=True, episode_vocals=None,
     episode_background=None)
 import json, torch, soundfile as sf, numpy as np
-import layer_dub_v34 as v34
+import layer_dub_base as v34
 
 # CPU-only test harness: the 7B LLM (15 GB) is killed by the OOM killer on this 15 GB machine.
 from transformers import AutoModelForCausalLM, AutoTokenizer

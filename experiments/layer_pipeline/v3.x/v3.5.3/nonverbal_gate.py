@@ -27,7 +27,7 @@ extended to the laugh's own boundaries so a laugh is never cut mid-way.
 from __future__ import annotations
 import re
 import numpy as np
-import v353_fixes as fx
+import multi_character_fixes as fx
 
 POLICIES = ("keep_original", "mimic")
 DEFAULT_POLICY = "keep_original"

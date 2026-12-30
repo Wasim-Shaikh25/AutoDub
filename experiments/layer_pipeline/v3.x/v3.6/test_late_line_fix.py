@@ -5,7 +5,7 @@ from late_line_fix import (
     compute_hard_max_end,
     should_accept_hybrid_full_take,
     identity_rerender_fits_window,
-    patch_layer_dub_v35_source,
+    patch_layer_dub_pipeline_source,
 )
 
 def test_dash_overlapping_lines_cannot_exceed_150ms():
@@ -43,9 +43,9 @@ def test_hybrid_and_identity_gate_reject_late():
     assert identity_rerender_fits_window(int(2.24 * sr), sr, 9.131, 11.421, 11.271, "v3.5.1")
 
 def test_patch_applies_cleanly_to_v353_dev():
-    src_path = Path(__file__).resolve().parent.parent / "v3.5.3-dev" / "code" / "layer_dub_v35.py"
+    src_path = Path(__file__).resolve().parent.parent / "v3.5.3-dev" / "code" / "layer_dub_pipeline.py"
     if src_path.exists():
-        patched = patch_layer_dub_v35_source(src_path.read_text(encoding="utf-8"))
+        patched = patch_layer_dub_pipeline_source(src_path.read_text(encoding="utf-8"))
         assert "hard_max_end = min(total_dur, ko_en + 0.15)" in patched
         assert "_hybrid_timing_ok" in patched
         compile(patched, str(src_path), "exec")

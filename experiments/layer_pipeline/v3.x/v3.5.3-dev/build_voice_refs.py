@@ -9,10 +9,10 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE / "code"))
 os.environ["CUDA_VISIBLE_DEVICES"] = ""
-import layer_dub_v34 as v34
-import v35_emotion_and_chunking as ec
-import v353_voice_refs as vr
-import v353_voice_fallback as fb
+import layer_dub_base as v34
+import emotion_and_chunking as ec
+import voice_reference_resolver as vr
+import voice_reference_fallback as fb
 
 def load(p):
     y, sr = sf.read(str(p), dtype="float32")

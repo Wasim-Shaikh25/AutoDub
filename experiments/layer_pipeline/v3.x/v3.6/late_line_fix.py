@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""AutoDub v3.6: Hard late-line prevention helpers & surgical patcher for layer_dub_v35.py.
+"""AutoDub v3.6: Hard late-line prevention helpers & surgical patcher for layer_dub_pipeline.py.
 
 Root cause of dash_0001_s2 (+330ms) and dash_0002_s1 (+321ms) LATE violations in v3.5.3:
-  1. layer_dub_v35.py:1560-1565 checked 'if item.get("is_overlapping", False):' BEFORE
+  1. layer_dub_pipeline.py:1560-1565 checked 'if item.get("is_overlapping", False):' BEFORE
      'elif cfg.timing_rule == "v3.5.1":', setting hard_max_end = ko_en + 0.45 (+450ms!)
      instead of ko_en + 0.15 (+150ms). Because hard_max_end was +450ms, simulate_placement
      did not truncate (+330ms/+321ms had trunc_s=0, gate_cut=True), and when max_tts_calls=5
      exhausted, the pipeline placed the late take anyway.
-  2. layer_dub_v35.py:1749 (hybrid TTS full_c promotion) checked only gate_b and gate_cut,
+  2. layer_dub_pipeline.py:1749 (hybrid TTS full_c promotion) checked only gate_b and gate_cut,
      not gate_timing / late_ms <= 150.
-  3. layer_dub_v35.py:1991 (step_8b_voice_identity_gate _rerender) could swap in a longer
+  3. layer_dub_pipeline.py:1991 (step_8b_voice_identity_gate _rerender) could swap in a longer
      WAV without re-checking late_ms <= 150 / hard_max_end.
 """
 from __future__ import annotations
@@ -67,8 +67,8 @@ def identity_rerender_fits_window(
     return True
 
 
-def patch_layer_dub_v35_source(src_text: str) -> str:
-    """Apply the minimal surgical late-line fix to layer_dub_v35.py text."""
+def patch_layer_dub_pipeline_source(src_text: str) -> str:
+    """Apply the minimal surgical late-line fix to layer_dub_pipeline.py text."""
     old_block = (
         '            if item.get("is_overlapping", False):\n'
         '                hard_max_end = min(total_dur, ko_en + 0.45)\n'
@@ -89,7 +89,7 @@ def patch_layer_dub_v35_source(src_text: str) -> str:
         '                hard_max_end = min(total_dur, max(ko_en + 0.20, next_s0 - 0.04))'
     )
     if old_block not in src_text:
-        raise ValueError("Expected hard_max_end block not found in layer_dub_v35.py")
+        raise ValueError("Expected hard_max_end block not found in layer_dub_pipeline.py")
     out = src_text.replace(old_block, new_block, 1)
 
     old_hybrid = '                if full_c["gate_b"] and full_c["gate_cut"]:\n                    best = full_c'
@@ -107,6 +107,6 @@ if __name__ == "__main__":
     import sys
     if len(sys.argv) == 3:
         src = Path(sys.argv[1]).read_text(encoding="utf-8")
-        patched = patch_layer_dub_v35_source(src)
+        patched = patch_layer_dub_pipeline_source(src)
         Path(sys.argv[2]).write_text(patched, encoding="utf-8")
         print(f"Patched {sys.argv[1]} -> {sys.argv[2]}")
