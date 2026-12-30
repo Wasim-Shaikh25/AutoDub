@@ -108,3 +108,17 @@ Covered by `test_late_line_fix.py::test_fix_is_wired_into_pipeline_copies` (pure
   ```
   and compared against the `exp-v3.5.3.5` dash numbers in `VERSIONS.md` with the same frozen text/seed.
 - The remaining dash failures named in `HANDOFF.md` section 10 priority 3 (back-ASR, early onset, missing fourth line, robotic audio, name mismatch, the suspicious party background line) are separate from this fix and are not addressed here.
+
+## 4. Real GPU re-score (Claude, 2026-12-30, RunPod L4 Secure, $0.23 of $1.50 cap)
+
+Ran `v3.5.3/layer_dub_v35.py` end-to-end with real ChatterboxTTS/Demucs/WhisperX/Qwen2.5-7B on a fresh RunPod L4 (23GB), no-subtitle auto-segment mode (`--wav` only, no `--dialogues` — the box's `dialogues_*.json` files aren't in git), against two newly re-cut test clips the user supplied (`dash_22s.wav`, `bg_party_32s.wav`; same durations/names as `HANDOFF.md` section 8.5, cut from a different source episode than Grok's original GPU run, so exact line content differs — this run verifies the fix mechanics, not a byte-for-byte rescore of the documented `dash_0001_s2`/`dash_0002_s1` failures).
+
+**dash** (`layered_sync_report_v35.json`): `global_overlap_count=0`, `global_late_count=0`, `unfilled_gap_count=0`, `within_150ms_count=2/2`, `ledger_conflict_count=0`, `no_time_stretch_verified=true`, `no_pitch_shift_verified=true`. `name_pronunciation_map` populated and applied without error (`{"Omnis":"Omnimca", ...}`) — confirms the item-30 wiring runs end-to-end on real ASR/LLM output, though this clip's actual dialogue didn't contain the documented "Ume Hye-rin" name, so it doesn't reproduce that exact case (covered instead by `test_name_fix_v36.py`'s exact-string regression tests).
+
+**party** (`layered_sync_report_v35.json`): `global_overlap_count=0`, `global_late_count=0`, `unfilled_gap_count=2/4` (early-end, correctly red-marked per rule 2, not a late-line violation), `within_150ms_count=2/4`, `ledger_conflict_count=0`.
+
+**Caveat**: neither re-cut clip's Silero-VAD speech spans actually overlap in time (both have cleanly separated spans), so neither real run exercises the `is_overlapping=True` branch of the fix live — that exact branch is exercised and asserted by the pure-Python unit tests (`test_late_line_fix.py`), which remain the authoritative check for the overlapping-line case. The real runs' value is confirming no crashes/regressions end-to-end with real models and that the global late/overlap counters are clean.
+
+**Unrelated infra issue hit and fixed on the pod** (not a v3.6 code bug): the first RunPod host assigned (RTX 4090 Community) had a broken GPU passthrough — `nvidia-smi` saw the card but `torch.cuda.is_available()` / raw `cuInit()` returned `CUDA_ERROR_UNKNOWN`. Terminated and relaunched on an L4 (Secure cloud), which worked. Also hit a CUDA OOM on `party` because `discover_bg_speech` auto-selects Whisper `large-v3` + `beam_size=5` when `vram_gb>=15`, too big for a 23GB L4 alongside Qwen2.5-7B; worked around with a pod-local-only threshold tweak (not committed) to force `medium`. Not a pipeline bug worth fixing in this PR, but worth noting if `discover_bg_speech` is ever run on a card under ~30GB.
+
+Tag `exp-v3.5.3.6` once this is reviewed; items 48 and 30 can be marked "real-run verified, not byte-for-byte rescored against the original documented failures" rather than "not yet re-scored."
