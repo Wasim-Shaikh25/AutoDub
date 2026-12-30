@@ -20,7 +20,7 @@ POS_VALENCE = 0.65
 
 TEXT_RULES = [
     (r"step aside|get out|shut up|stop it|how dare", "angry"),
-    (r"kill(ed)? (herself|himself)|cause of death|died|death|suicide", "sad"),
+    (r"kill(ed|s)? (herself|himself|yourself)|cause of death|died|death|suicide|murder", "sad"),
     (r"what happened|who are you|\?$", "surprised"),
     (r"champagne|cheers|happy birthday|congratulations", "happy"),
 ]
@@ -101,3 +101,72 @@ def decide(sv: dict, dims: dict | None, text: str) -> dict:
         emo = "angry"
     return {"emotion": emo, "owner": "dims+text (SenseVoice raw unknown)", "votes": votes,
             "reason": "SenseVoice raw unknown; forced label '" + str(forced) + "' ignored; " + why}
+
+
+# ---------------------------------------------------------------- text polarity + topic override
+NEGATIVE_WORDS = re.compile(r"\b(kill(ed|s)?|death|died|die|suicide|murder(ed)?|dead|destroy(ed)?|regret|"
+                            r"shock(ed)?|accountable|consequences|no way|unacceptable|monster|hit it|"
+                            r"never|not acceptable|afraid|scared|cry(ing)?|sorry|lost|pain)\b", re.I)
+POSITIVE_WORDS = re.compile(r"\b(champagne|cheers|love you|happy|congratulations|great|thank(s)?|well done)\b", re.I)
+TOPIC_WORDS = re.compile(r"\b(kill(ed|s)?|death|died|suicide|murder(ed)?|dead|cause of death|blood|"
+                         r"stab|shoot|shot|attack(ed)?|accus\w*|blame[d]?|guilty|culprit)\b", re.I)
+
+
+def text_polarity(text: str) -> str:
+    t = text or ""
+    neg = bool(NEGATIVE_WORDS.search(t)) or bool(TOPIC_WORDS.search(t))
+    pos = bool(POSITIVE_WORDS.search(t))
+    if neg:
+        return "neg"
+    if pos:
+        return "pos"
+    return "neu"
+
+
+def apply_text_override(dec: dict, text: str, source_text: str = "") -> dict:
+    """Principled override on top of decide():
+    - Negative/sad text polarity or a death/violence/accusation topic can never end up happy.
+    - When the dimensional valence and the text polarity disagree, text + scene context wins the
+      category; the dims model keeps intensity (arousal).
+    Returns the decision with ledger fields emotion_decision / emotion_reason."""
+    out = dict(dec)
+    full = f"{text or ''} {source_text or ''}".strip()
+    pol = text_polarity(full)
+    topic = bool(TOPIC_WORDS.search(full))
+    tx = text_emotion(text) or text_emotion(full)
+    dims = (dec.get("votes") or {}).get("dims") or {}
+    val = dims.get("valence")
+    dims_pol = None
+    if val is not None:
+        dims_pol = "neg" if float(val) < NEG_VALENCE else ("pos" if float(val) >= POS_VALENCE else "neu")
+    emo = dec["emotion"]
+    reasons = [dec.get("reason", "")]
+    disagree = (pol == "neg" and dims_pol == "pos") or (pol == "pos" and dims_pol == "neg")
+    if disagree:
+        if pol == "neg":
+            new = tx if tx in ("angry", "fearful", "sad") else ("surprised" if tx == "surprised" else "sad")
+        else:
+            new = tx if tx in ("happy", "surprised") else "happy"
+        reasons.append(f"dims valence {float(val):.2f} ({dims_pol}) disagrees with text polarity {pol}: "
+                       f"text+scene context wins category {emo}->{new}; dims keep intensity")
+        emo = new
+    if (pol == "neg" or topic) and emo == "happy":
+        new = tx if tx in ("angry", "fearful", "sad", "surprised") else "sad"
+        reasons.append(f"{'death/violence/accusation topic' if topic else 'negative text polarity'} can never be happy: happy->{new}")
+        emo = new
+    if topic and emo in ("angry", "fearful") and tx not in ("angry", "fearful"):
+        # a death/violence topic stated as a question or statement (not a threat) is sad/shocked, not angry
+        reasons.append(f"death/violence/accusation topic without angry wording: {emo}->sad; dims keep intensity")
+        emo = "sad"
+    if topic and emo in ("happy", "neutral"):
+        reasons.append("topic guard")
+        emo = "sad"
+    out["emotion"] = emo
+    out["text_polarity"] = pol
+    out["topic_death_violence_accusation"] = topic
+    out["dims_polarity"] = dims_pol
+    out["intensity_owner"] = "dims_arousal" if dims else None
+    out["intensity"] = dims.get("arousal")
+    out["ledger_emotion_decision"] = emo
+    out["ledger_emotion_reason"] = "; ".join(r for r in reasons if r)
+    return out

@@ -1817,7 +1817,7 @@
     "character_id": "show_char_004_F",
     "gender": "F",
     "age_band": "adult",
-    "median_f0_hz": 222.5,
+    "median_f0_hz": 452.7,
     "locked_anchor": "clone::show_char_004_F",
     "anchor_voice": "clone::show_char_004_F",
     "voiceprint": [
@@ -2337,102 +2337,17 @@
     "voiceprint_model": "microsoft/wavlm-base-plus-sv",
     "voice_source": "dataset_or_clone",
     "reference_path": "voice_refs/show_char_004_F.wav",
-    "reference_sha256": "cda15dae323ae41cd43b87508724df270bbc8edca1bb2150f08c422c3c7baaa1",
-    "reference_duration_s": 7.74,
-    "reference_f0_hz": 222.5,
-    "reference_status": "ok",
+    "reference_sha256": "89793f10d539680e2bf924c5cce30c2f5b54bfad2596830b5506aba0455e626d",
+    "reference_duration_s": 1.62,
+    "reference_f0_hz": 452.7,
+    "reference_status": "short_reference",
     "reference_segments": [
       {
-        "start": 1.9,
-        "end": 4.88,
-        "asr": "",
-        "f0_hz": 396.4,
-        "speaker_cos": 0.824,
-        "music_bleed": {
-          "pass": true,
-          "status": "pass",
-          "correlation": 0.1283,
-          "projection_db": -17.83,
-          "background_minus_voice_db": -4.22
-        },
-        "stability": {
-          "stable": true,
-          "f0_hz": 396.4,
-          "voiced_fraction": 0.625,
-          "iqr_semitones": 4.35
-        },
-        "source_name": "party",
-        "source_type": "episode_clean",
-        "episode_start": 85.9
-      },
-      {
-        "start": 277.62,
-        "end": 280.06,
-        "asr": "",
-        "f0_hz": 213.6,
-        "speaker_cos": 0.827,
-        "music_bleed": {
-          "pass": true,
-          "status": "pass",
-          "correlation": 0.0539,
-          "projection_db": -25.37,
-          "background_minus_voice_db": -15.21
-        },
-        "stability": {
-          "stable": true,
-          "f0_hz": 213.6,
-          "voiced_fraction": 0.576,
-          "iqr_semitones": 3.1
-        },
-        "source_name": "ep10m",
-        "source_type": "episode_clean",
-        "episode_start": 877.62
-      },
-      {
-        "start": 185.34,
-        "end": 186.34,
-        "asr": "",
-        "f0_hz": 170.5,
-        "speaker_cos": 0.828,
-        "music_bleed": {
-          "pass": true,
-          "status": "pass",
-          "correlation": 0.0842,
-          "projection_db": -21.49,
-          "background_minus_voice_db": -8.74
-        },
-        "stability": {
-          "stable": true,
-          "f0_hz": 170.5,
-          "voiced_fraction": 0.525,
-          "iqr_semitones": 1.5
-        },
-        "source_name": "ep10m",
-        "source_type": "episode_clean",
-        "episode_start": 785.34
-      },
-      {
-        "start": 193.08,
-        "end": 194.16,
-        "asr": "",
-        "f0_hz": 163.8,
-        "speaker_cos": 0.824,
-        "music_bleed": {
-          "pass": true,
-          "status": "pass",
-          "correlation": 0.1883,
-          "projection_db": -14.5,
-          "background_minus_voice_db": -31.65
-        },
-        "stability": {
-          "stable": true,
-          "f0_hz": 163.8,
-          "voiced_fraction": 0.917,
-          "iqr_semitones": 4.8
-        },
-        "source_name": "ep10m",
-        "source_type": "episode_clean",
-        "episode_start": 793.08
+        "start": 9.031,
+        "end": 10.651,
+        "source": "separated",
+        "source_name": "dash",
+        "f0_hz": 452.7
       }
     ],
     "reference_scene": "dash",
@@ -2442,7 +2357,7 @@
       "status": "pass",
       "max_correlation": 0.17
     },
-    "reference_method": "a_episode_wavlm_sv",
+    "reference_method": "b_denoised_separated",
     "reference_fallbacks": [
       {
         "step": "a",
@@ -2455,6 +2370,109 @@
     "reference_exclusions": [],
     "gender_resolution": null,
     "denoised": true,
-    "pitch_shift": false
+    "pitch_shift": false,
+    "reference_replaced": {
+      "reason": "stored audio was the 222.5 Hz episode match rejected on pitch (-12.65 st vs dash char_02 lines median 461.9 Hz)",
+      "previous_sha256": "cda15dae323ae41cd43b87508724df270bbc8edca1bb2150f08c422c3c7baaa1",
+      "previous_duration_s": 7.74,
+      "previous_f0_hz": 222.5,
+      "previous_reference_segments": [
+        {
+          "start": 1.9,
+          "end": 4.88,
+          "asr": "",
+          "f0_hz": 396.4,
+          "speaker_cos": 0.824,
+          "music_bleed": {
+            "pass": true,
+            "status": "pass",
+            "correlation": 0.1283,
+            "projection_db": -17.83,
+            "background_minus_voice_db": -4.22
+          },
+          "stability": {
+            "stable": true,
+            "f0_hz": 396.4,
+            "voiced_fraction": 0.625,
+            "iqr_semitones": 4.35
+          },
+          "source_name": "party",
+          "source_type": "episode_clean",
+          "episode_start": 85.9
+        },
+        {
+          "start": 277.62,
+          "end": 280.06,
+          "asr": "",
+          "f0_hz": 213.6,
+          "speaker_cos": 0.827,
+          "music_bleed": {
+            "pass": true,
+            "status": "pass",
+            "correlation": 0.0539,
+            "projection_db": -25.37,
+            "background_minus_voice_db": -15.21
+          },
+          "stability": {
+            "stable": true,
+            "f0_hz": 213.6,
+            "voiced_fraction": 0.576,
+            "iqr_semitones": 3.1
+          },
+          "source_name": "ep10m",
+          "source_type": "episode_clean",
+          "episode_start": 877.62
+        },
+        {
+          "start": 185.34,
+          "end": 186.34,
+          "asr": "",
+          "f0_hz": 170.5,
+          "speaker_cos": 0.828,
+          "music_bleed": {
+            "pass": true,
+            "status": "pass",
+            "correlation": 0.0842,
+            "projection_db": -21.49,
+            "background_minus_voice_db": -8.74
+          },
+          "stability": {
+            "stable": true,
+            "f0_hz": 170.5,
+            "voiced_fraction": 0.525,
+            "iqr_semitones": 1.5
+          },
+          "source_name": "ep10m",
+          "source_type": "episode_clean",
+          "episode_start": 785.34
+        },
+        {
+          "start": 193.08,
+          "end": 194.16,
+          "asr": "",
+          "f0_hz": 163.8,
+          "speaker_cos": 0.824,
+          "music_bleed": {
+            "pass": true,
+            "status": "pass",
+            "correlation": 0.1883,
+            "projection_db": -14.5,
+            "background_minus_voice_db": -31.65
+          },
+          "stability": {
+            "stable": true,
+            "f0_hz": 163.8,
+            "voiced_fraction": 0.917,
+            "iqr_semitones": 4.8
+          },
+          "source_name": "ep10m",
+          "source_type": "episode_clean",
+          "episode_start": 793.08
+        }
+      ],
+      "backup": "backup_before_fixall/show_char_004_F.wav",
+      "new_audio": "dash char_02 own clean separated stream 9.031-10.651 s (452.7 Hz)",
+      "voiceprint_kept": "registry voiceprint unchanged (matches dash char_02 stem at 1.0)"
+    }
   }
 }

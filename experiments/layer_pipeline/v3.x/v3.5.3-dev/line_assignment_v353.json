@@ -27,6 +27,12 @@
     "source_f0_hz": 378.5,
     "text": "Champagne for everybody!",
     "emotion": {
+     "ledger_emotion_decision": "happy",
+     "ledger_emotion_reason": "SenseVoice raw unknown; forced label 'happy' ignored; moderate arousal 0.70, valence 0.49 -> neutral; dims valence 0.49 (neg) disagrees with text polarity pos: text+scene context wins category neutral->happy; dims keep intensity",
+     "text_polarity": "pos",
+     "topic": false,
+     "dims_polarity": "neg",
+     "intensity_arousal": 0.698,
      "sensevoice_raw": "emo_unknown",
      "sensevoice_ban_emo_unk": "happy",
      "sensevoice_input": {
@@ -43,7 +49,7 @@
       "valence": 0.492
      },
      "text_scene": "happy",
-     "final": "neutral",
+     "final": "happy",
      "owner": "dims+text (SenseVoice raw unknown)",
      "reason": "SenseVoice raw unknown; forced label 'happy' ignored; moderate arousal 0.70, valence 0.49 -> neutral"
     }
@@ -74,6 +80,12 @@
     "source_f0_hz": 378.5,
     "text": "Champagne for everyone",
     "emotion": {
+     "ledger_emotion_decision": "happy",
+     "ledger_emotion_reason": "SenseVoice raw unknown; forced label 'happy' ignored; moderate arousal 0.70, valence 0.49 -> neutral; dims valence 0.49 (neg) disagrees with text polarity pos: text+scene context wins category neutral->happy; dims keep intensity",
+     "text_polarity": "pos",
+     "topic": false,
+     "dims_polarity": "neg",
+     "intensity_arousal": 0.698,
      "sensevoice_raw": "emo_unknown",
      "sensevoice_ban_emo_unk": "happy",
      "sensevoice_input": {
@@ -90,7 +102,7 @@
       "valence": 0.492
      },
      "text_scene": "happy",
-     "final": "neutral",
+     "final": "happy",
      "owner": "dims+text (SenseVoice raw unknown)",
      "reason": "SenseVoice raw unknown; forced label 'happy' ignored; moderate arousal 0.70, valence 0.49 -> neutral"
     }
@@ -99,8 +111,8 @@
     "dialogue_id": "party_0002",
     "start": 29.245,
     "end": 30.125,
-    "character": "char_01",
-    "rule": "dominant_stem_energy",
+    "character": "char_02",
+    "rule": "fingerprint_identity_correction",
     "stem_stats": {
      "char_02": {
       "energy": 20.777042606845498,
@@ -118,11 +130,23 @@
       "f0_hz": null
      }
     },
-    "source_f0_hz": 376.3,
+    "source_f0_hz": 274.7,
+    "character_before_fingerprint_check": "char_01",
+    "fingerprint_check": {
+     "cos_own": 0.351,
+     "best_other": "char_02",
+     "cos_best_other": 0.8
+    },
     "text": "What happened?",
     "emotion": {
+     "ledger_emotion_decision": "surprised",
+     "ledger_emotion_reason": "SenseVoice raw unknown; forced label 'neutral' ignored; text/scene context surprised, arousal 0.73",
+     "text_polarity": "neu",
+     "topic": false,
+     "dims_polarity": "pos",
+     "intensity_arousal": 0.732,
      "sensevoice_raw": "emo_unknown",
-     "sensevoice_ban_emo_unk": "surprised",
+     "sensevoice_ban_emo_unk": "neutral",
      "sensevoice_input": {
       "sr": 16000,
       "channels": 1,
@@ -132,14 +156,14 @@
       "ban_emo_unk": true
      },
      "dims": {
-      "arousal": 0.849,
-      "dominance": 0.782,
-      "valence": 0.537
+      "arousal": 0.732,
+      "dominance": 0.721,
+      "valence": 0.791
      },
      "text_scene": "surprised",
      "final": "surprised",
      "owner": "dims+text (SenseVoice raw unknown)",
-     "reason": "SenseVoice raw unknown; forced label 'surprised' ignored; text/scene context surprised, arousal 0.85"
+     "reason": "SenseVoice raw unknown; forced label 'neutral' ignored; text/scene context surprised, arousal 0.73"
     }
    },
    "bg_0005": {
@@ -168,6 +192,12 @@
     "source_f0_hz": 272.3,
     "text": "Snap",
     "emotion": {
+     "ledger_emotion_decision": "neutral",
+     "ledger_emotion_reason": "SenseVoice raw unknown; forced label 'neutral' ignored; moderate arousal 0.73, valence 0.80 -> neutral",
+     "text_polarity": "neu",
+     "topic": false,
+     "dims_polarity": "pos",
+     "intensity_arousal": 0.731,
      "sensevoice_raw": "emo_unknown",
      "sensevoice_ban_emo_unk": "neutral",
      "sensevoice_input": {
@@ -215,6 +245,12 @@
     "source_f0_hz": 327.6,
     "text": "Oh, snake! Snake! Snake! Snake!",
     "emotion": {
+     "ledger_emotion_decision": "happy",
+     "ledger_emotion_reason": "SenseVoice raw unknown; forced label 'happy' ignored; high arousal 0.89 + positive valence 0.82 -> happy",
+     "text_polarity": "neu",
+     "topic": false,
+     "dims_polarity": "pos",
+     "intensity_arousal": 0.888,
      "sensevoice_raw": "emo_unknown",
      "sensevoice_ban_emo_unk": "happy",
      "sensevoice_input": {
@@ -262,6 +298,12 @@
     "source_f0_hz": 316.4,
     "text": "You're so good at it, every Sunday night at 10 o'clock.",
     "emotion": {
+     "ledger_emotion_decision": "happy",
+     "ledger_emotion_reason": "SenseVoice raw unknown; forced label 'happy' ignored; high arousal 0.89 + positive valence 0.72 -> happy",
+     "text_polarity": "neu",
+     "topic": false,
+     "dims_polarity": "pos",
+     "intensity_arousal": 0.89,
      "sensevoice_raw": "emo_unknown",
      "sensevoice_ban_emo_unk": "happy",
      "sensevoice_input": {
@@ -309,6 +351,12 @@
     "source_f0_hz": 280.3,
     "text": "It's really crispy.",
     "emotion": {
+     "ledger_emotion_decision": "happy",
+     "ledger_emotion_reason": "SenseVoice raw unknown; forced label 'happy' ignored; high arousal 0.84 + positive valence 0.77 -> happy",
+     "text_polarity": "neu",
+     "topic": false,
+     "dims_polarity": "pos",
+     "intensity_arousal": 0.84,
      "sensevoice_raw": "emo_unknown",
      "sensevoice_ban_emo_unk": "happy",
      "sensevoice_input": {
@@ -338,16 +386,16 @@
      "bg_0002",
      "bg_0003",
      "bg_0004",
-     "party_0001",
-     "party_0002"
+     "party_0001"
     ],
-    "median_source_f0_hz": 352.0
+    "median_source_f0_hz": 327.6
    },
    "char_02": {
     "lines": [
-     "bg_0005"
+     "bg_0005",
+     "party_0002"
     ],
-    "median_source_f0_hz": 272.3
+    "median_source_f0_hz": 273.5
    }
   },
   "stems": [
@@ -415,6 +463,12 @@
     },
     "text": "Is she the daughter of Ume Hye-rin, the renowned actress?",
     "emotion": {
+     "ledger_emotion_decision": "surprised",
+     "ledger_emotion_reason": "SenseVoice raw unknown; forced label 'happy' ignored; high arousal 0.81 + positive valence 0.71 -> surprised; text used: meaning-gate correction 'Is she the daughter of Um Hye-rin?'",
+     "text_polarity": "neu",
+     "topic": false,
+     "dims_polarity": "pos",
+     "intensity_arousal": 0.815,
      "sensevoice_raw": "emo_unknown",
      "sensevoice_ban_emo_unk": "happy",
      "sensevoice_input": {
@@ -462,6 +516,12 @@
     "source_f0_hz": 337.2,
     "text": "Hey, why does he meet everyone?",
     "emotion": {
+     "ledger_emotion_decision": "surprised",
+     "ledger_emotion_reason": "SenseVoice raw unknown; forced label 'happy' ignored; high arousal 0.81 + positive valence 0.68 -> surprised",
+     "text_polarity": "neu",
+     "topic": false,
+     "dims_polarity": "pos",
+     "intensity_arousal": 0.814,
      "sensevoice_raw": "emo_unknown",
      "sensevoice_ban_emo_unk": "happy",
      "sensevoice_input": {
@@ -541,6 +601,12 @@
     },
     "text": "What's the relationship with Ume Hye-rin?",
     "emotion": {
+     "ledger_emotion_decision": "sad",
+     "ledger_emotion_reason": "SenseVoice raw unknown; forced label 'surprised' ignored; high arousal 0.83 + negative valence 0.45 -> angry (never happy); death/violence/accusation topic without angry wording: angry->sad; dims keep intensity; text used: meaning-gate correction 'What is the cause of Um Hye-rin's death?'",
+     "text_polarity": "neg",
+     "topic": true,
+     "dims_polarity": "neg",
+     "intensity_arousal": 0.832,
      "sensevoice_raw": "emo_unknown",
      "sensevoice_ban_emo_unk": "surprised",
      "sensevoice_input": {
@@ -557,7 +623,7 @@
       "valence": 0.451
      },
      "text_scene": "surprised",
-     "final": "angry",
+     "final": "sad",
      "owner": "dims+text (SenseVoice raw unknown)",
      "reason": "SenseVoice raw unknown; forced label 'surprised' ignored; high arousal 0.83 + negative valence 0.45 -> angry (never happy)"
     }
@@ -588,6 +654,12 @@
     "source_f0_hz": 309.2,
     "text": "Did Ume Hye-rin kill herself?",
     "emotion": {
+     "ledger_emotion_decision": "sad",
+     "ledger_emotion_reason": "SenseVoice raw unknown; forced label 'happy' ignored; high arousal 0.87 + positive valence 0.79 -> happy; dims valence 0.79 (pos) disagrees with text polarity neg: text+scene context wins category happy->sad; dims keep intensity",
+     "text_polarity": "neg",
+     "topic": true,
+     "dims_polarity": "pos",
+     "intensity_arousal": 0.866,
      "sensevoice_raw": "emo_unknown",
      "sensevoice_ban_emo_unk": "happy",
      "sensevoice_input": {
@@ -604,7 +676,7 @@
       "valence": 0.794
      },
      "text_scene": "sad",
-     "final": "happy",
+     "final": "sad",
      "owner": "dims+text (SenseVoice raw unknown)",
      "reason": "SenseVoice raw unknown; forced label 'happy' ignored; high arousal 0.87 + positive valence 0.79 -> happy"
     }
@@ -660,6 +732,12 @@
     },
     "text": "Step aside!",
     "emotion": {
+     "ledger_emotion_decision": "angry",
+     "ledger_emotion_reason": "SenseVoice raw unknown; forced label 'happy' ignored; text/scene context angry (arousal 0.85, valence 0.75)",
+     "text_polarity": "neu",
+     "topic": false,
+     "dims_polarity": "pos",
+     "intensity_arousal": 0.855,
      "sensevoice_raw": "emo_unknown",
      "sensevoice_ban_emo_unk": "happy",
      "sensevoice_input": {

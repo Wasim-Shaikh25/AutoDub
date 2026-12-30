@@ -13,11 +13,45 @@ def overlap(a, b, c, d):
 
 NA = "—"
 
+def nv_col(sc, i):
+    g = NV.get((sc, i))
+    if not g:
+        return NA
+    if g["nonverbal"]:
+        return f"{g['ledger_reason']}: kept original ({g['policy']}), no TTS words; scorecard PASS (preserved); evidence {', '.join(g['evidence'])}"
+    if g.get("mixed_words_and_vocalisation"):
+        return "mixed words + vocalisation: dub words only, keep vocalisation original"
+    return "verbal (dub)"
+
+def br_col(sc, i):
+    r = BR.get((sc, i))
+    if not r:
+        return NA
+    fp = "Y" if r["fingerprint_found"] else "N"
+    sim = r["similarity"] if r["similarity"] is not None else NA
+    return f"fingerprint {fp} ({r['dataset_character'] or NA}, cos {sim}); words {'Y' if r['has_words'] else 'N'}; {r['branch']}"
+
+NV, BR = {}, {}
+
 def build():
+    global NV, BR
     dry = load("dry_run_v353.json")
     proto = load("char_stems_proto.json")
     refs = load("voice_refs_v353.json")
     la = load("line_assignment_v353.json")
+    b = load("analysis_v353b.json")
+    for sc_, sd in b["scenes"].items():
+        for l_ in sd["lines"]:
+            NV[(sc_, l_["dialogue_id"])] = l_["nonverbal_gate"]
+    for r_ in b["voice_branch"]:
+        BR[(r_["scene"], r_["line"])] = r_
+    nv_idx = {}
+    br_idx = {}
+    for sc_, sd in b["scenes"].items():
+        for l_ in sd["lines"]:
+            nv_idx[(sc_, l_["dialogue_id"])] = l_["nonverbal_gate"]
+    for r_ in b["voice_branch"]:
+        br_idx[(r_["scene"], r_["line"])] = r_
     rows = []
     for sc in ("party", "dash"):
         old = load(f"../v352/layered_sync_report_mc352_{sc}.json")
@@ -110,6 +144,11 @@ def build():
             if ev:
                 dm = ev.get("dims") or {}
                 emotion = (f"SV raw {ev.get('sensevoice_raw')}; SV ban_emo_unk {ev.get('sensevoice_ban_emo_unk')}; "
+                           f"dims aro {dm.get('arousal')} val {dm.get('valence')}; text polarity {ev.get('text_polarity')}; "
+                           f"final {ev.get('final')}; ledger: {ev.get('ledger_emotion_reason')}")
+            elif False:
+                dm = ev.get("dims") or {}
+                emotion = (f"SV raw {ev.get('sensevoice_raw')}; SV ban_emo_unk {ev.get('sensevoice_ban_emo_unk')}; "
                            f"dims aro {dm.get('arousal')} val {dm.get('valence')} dom {dm.get('dominance')}; "
                            f"text {ev.get('text_scene') or NA}; final {ev.get('final')} ({ev.get('owner')})")
             else:
@@ -138,6 +177,8 @@ def build():
                 "source F0 vs reference F0 (semitones)": pitch,
                 "v3.5.2 level delta vs the v3.5.3 target": level,
                 "emotion (SenseVoice, fused)": emotion,
+                "non-verbal": nv_col(sc, i),
+                "voice branch": br_col(sc, i),
                 "name map": name,
                 "meaning gate": gate,
             })

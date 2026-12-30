@@ -255,6 +255,11 @@ def main():
                     default="dataset_or_clone",
                     help="dataset_or_clone (default): reuse per-show character voices or clone clean original speech; "
                          "synthetic: legacy ready-made voices, only for v3.2 reproduction")
+    ap.add_argument("--nonverbal-policy", dest="nonverbal_policy", choices=["keep_original", "mimic"],
+                    default="keep_original",
+                    help="v3.5.3: wordless vocalisations (laughs, screams, sighs...) are never dubbed with words; "
+                         "keep_original (default) keeps the original audio on the character's own stem at its "
+                         "original level and timestamp; mimic keeps the same original expression (never words)")
     ap.add_argument("--char-stems", dest="char_stems", action="store_true", default=False,
                     help="v3.5.3: per-character source stems (diarize + separate overlaps) and per-character dub stems")
     args = ap.parse_args()
@@ -506,6 +511,7 @@ def run_pipeline(args, shared_models: dict | None = None):
     _nv_enabled = cfg.baseline != "v3.2"
     v353_nv_bursts = []
     v353_nv_decisions = []
+    v353_gate = {}
     v34.nonverbal_translation_guard_v353 = _nv_enabled
     if args.dialogues:
         raw_dialogues = json.loads(Path(args.dialogues).read_text(encoding="utf-8"))
@@ -528,6 +534,19 @@ def run_pipeline(args, shared_models: dict | None = None):
             dialogues, _dec, _bursts = fx353.filter_nonverbal_lines_v353(dialogues, vocals_mono, orig_sr)
             v353_nv_decisions.extend(_dec)
             v353_nv_bursts.extend(_bursts)
+            import v353_nonverbal_gate as nvg353
+            _pol = getattr(args, "nonverbal_policy", "keep_original")
+            _prior = {d.get("dialogue_id"): d.get("reason", "") for d in _dec if d.get("nonverbal")}
+            for _d in dialogues:
+                _g = nvg353.classify({**_d, "src_asr": fx353.line_source_text_v353(_d) or _d.get("v353_intake_asr", "")},
+                                     sv_events=_d.get("nonverbal_events"), policy=_pol)
+                v353_gate[_d["dialogue_id"]] = _g
+            for _did, _why in _prior.items():
+                v353_gate[_did] = {"dialogue_id": _did, "nonverbal": True, "ledger_reason": "nonverbal:vocalisation",
+                                   "policy": _pol, "evidence": ["E6_prior_v353_nonverbal(" + str(_why) + ")"],
+                                   "scorecard": "PASS (preserved)", "has_words": False}
+            print(f"[NV-GATE] policy={_pol} foreground nonverbal="
+                  f"{sum(1 for g in v353_gate.values() if g.get('nonverbal'))}", flush=True)
         # Optional: discover unsubtitled background speech + non-verbal vocalizations
         v353_bg_decisions = []
         if args.discover_bg_speech or args.preserve_nonverbals:
@@ -551,6 +570,14 @@ def run_pipeline(args, shared_models: dict | None = None):
                         for _d in v353_bg_decisions:
                             if _nv_enabled and _d.get("nonverbal_burst"):
                                 v353_nv_bursts.append(_d["nonverbal_burst"])
+                        if _nv_enabled:
+                            import v353_nonverbal_gate as nvg353
+                            for _d in v353_bg_decisions:
+                                v353_gate[_d.get("dialogue_id")] = nvg353.classify(
+                                    _d, sv_events=_d.get("nonverbal_events"),
+                                    prior_nonverbal=bool(_d.get("nonverbal_burst")),
+                                    prior_reason=str(_d.get("reason", "")),
+                                    policy=getattr(args, "nonverbal_policy", "keep_original"))
                             print(f"[BG-FILTER] {_d['dialogue_id']} keep={_d['keep']} {_d['reason']} | {_d['src_asr']} -> {_d['text']}", flush=True)
                     if bg_lines:
                         dialogues.extend(bg_lines)
@@ -946,6 +973,86 @@ def run_pipeline(args, shared_models: dict | None = None):
                 }
                 print(f"[VOICE-SOURCE] {_ch} -> {_cid}: {_r['status']} duration={_r.get('duration_s', 0)}s "
                       f"F0={_r.get('f0_hz')} {_r.get('flag','')}", flush=True)
+            import v353_voice_fingerprint as vfp353
+            import v353_nonverbal_gate as nvg353
+            for _did in list(v353_gate):
+                v353_gate[_did] = nvg353.apply_recheck_override(v353_gate[_did], _did)
+            _v353_reg = vr353._registry(Path(show_ds.ds_dir)) if show_ds is not None else {}
+            _v353_reg_fps = vfp353.registry_voiceprints(_v353_reg)
+            _v353_lookup = {}
+            for _ch, _stem in (v353_char.get("stems") or {}).items():
+                _fp = vfp353.stem_fingerprint(_stem, orig_sr, v353_char["segments"].get(_ch, []), _vr_embed)
+                if _fp is None and (v353_char.get("fingerprints") or {}).get(_ch) is not None:
+                    _fp = vfp353.unit(v353_char["fingerprints"][_ch])
+                _g_ch = vfp353.character_gender(_vr_analysis.get(_ch))
+                _v353_lookup[_ch] = {**vfp353.lookup_dataset_fingerprint(_fp, _v353_reg_fps, _g_ch),
+                                     "fingerprint_source": "character_stem_segments"}
+                _l = _v353_lookup[_ch]
+                print(f"[FINGERPRINT] {_ch} gender={_g_ch} found={_l['fingerprint_found']} "
+                      f"dataset={_l['dataset_character']} best={_l['best_candidate']} cos={_l['similarity']}", flush=True)
+            (out_dir / f"voice_fingerprint_lookup_{prefix}.json").write_text(json.dumps(
+                {ch: {k: v for k, v in l.items()} for ch, l in _v353_lookup.items()}, indent=2, default=float))
+            for _it in snapped:
+                _ch = _it.get("v353_source_stem")
+                _r = v353_voice_refs.get(_ch, {}) if _ch else {}
+                _g = v353_gate.get(_it["dialogue_id"])
+                if _g is None:
+                    _g = nvg353.classify({**_it, "src_asr": fx353.line_source_text_v353(_it)},
+                                         policy=getattr(args, "nonverbal_policy", "keep_original"))
+                    _g = nvg353.apply_recheck_override(_g, _it["dialogue_id"])
+                    v353_gate[_it["dialogue_id"]] = _g
+                # Shared lookup (same function as the offline analysis): character stem fingerprint vs
+                # registry voiceprints, cosine >= 0.82, same gender.
+                _lk = _v353_lookup.get(_ch) if _ch else None
+                if _lk is None:
+                    _lk = {"fingerprint_found": False, "dataset_character": None, "similarity": None}
+                _found = bool(_lk.get("fingerprint_found"))
+                _br = vfp353.decide_line_voice(lookup=_lk, has_words=bool(_g.get("has_words")),
+                                               nonverbal=bool(_g.get("nonverbal")),
+                                               nonverbal_reason=_g.get("ledger_reason", ""),
+                                               policy=_g.get("policy", "keep_original"))
+                _it["v353_voice_branch"] = _br["branch"]
+                try:
+                    ledger.freeze(_it["dialogue_id"], "step_3b_voice_branch", {
+                        "character": _it.get("character_id"), "source_stem": _ch,
+                        "fingerprint_found": _found, "fingerprint_similarity": _br["fingerprint_similarity"],
+                        "dataset_character": _br["dataset_character"],
+                        "has_words": bool(_g.get("has_words")), "voice_branch": _br["branch"],
+                        "voice": _br["voice"], "reason": _br["reason"],
+                        "nonverbal": bool(_g.get("nonverbal")), "nonverbal_reason": _g.get("ledger_reason", ""),
+                        "nonverbal_evidence": _g.get("evidence", []),
+                    })
+                except Exception as _e:
+                    print(f"[VOICE-BRANCH] ledger write skipped for {_it['dialogue_id']}: {_e}", flush=True)
+            # Preserved non-verbal lines were removed from the dialogue list at intake; log their voice branch too.
+            _snapped_ids = {it["dialogue_id"] for it in snapped}
+            for _nv in nonverbal_bursts:
+                _did = _nv.get("dialogue_id")
+                if not _did or _did in _snapped_ids:
+                    continue
+                _g = nvg353.apply_recheck_override(v353_gate.get(_did) or {
+                    "dialogue_id": _did, "nonverbal": True, "has_words": False, "policy": getattr(args, "nonverbal_policy", "keep_original"),
+                    "ledger_reason": "nonverbal:vocalisation", "evidence": [str(_nv.get("reason", ""))]}, _did)
+                _i0 = max(0, int(round(float(_nv["start"]) * orig_sr)))
+                _i1 = min(n_samples, int(round(float(_nv["end"]) * orig_sr)))
+                _sts = v353_char.get("stems") or {}
+                _ch = max(_sts, key=lambda c: float(np.sum(np.asarray(_sts[c][_i0:_i1], dtype=np.float64) ** 2))) if _sts else None
+                _lk = _v353_lookup.get(_ch) if _ch else None
+                _lk = _lk or {"fingerprint_found": False, "dataset_character": None, "similarity": None}
+                _br = vfp353.decide_line_voice(lookup=_lk, has_words=False, nonverbal=True,
+                                               nonverbal_reason=_g.get("ledger_reason", ""),
+                                               policy=_g.get("policy", "keep_original"))
+                try:
+                    ledger.freeze(_did, "step_3b_voice_branch", {
+                        "character": _ch, "source_stem": _ch,
+                        "fingerprint_found": _br["fingerprint_found"], "fingerprint_similarity": _br["fingerprint_similarity"],
+                        "dataset_character": _br["dataset_character"], "has_words": False, "voice_branch": _br["branch"],
+                        "voice": _br["voice"], "reason": _br["reason"], "nonverbal": True,
+                        "nonverbal_reason": _g.get("ledger_reason", ""), "nonverbal_evidence": _g.get("evidence", []),
+                        "scorecard": "PASS (preserved)", "preserved_original": True,
+                    })
+                except Exception as _e:
+                    print(f"[VOICE-BRANCH] ledger write skipped for preserved {_did}: {_e}", flush=True)
             snapped[:], _dropped_bg = fx353.drop_bg_same_character(snapped)
             for _d in _dropped_bg:
                 print(f"[BG-FILTER] post-lock drop {_d}", flush=True)
@@ -981,6 +1088,35 @@ def run_pipeline(args, shared_models: dict | None = None):
                 _vb["anchor_pick_source"] = _pick["source"]
                 for it in _members:
                     it["locked_anchor"] = _pick["anchor"]
+            # Preserved non-verbal lines were removed from the dialogue list at intake; log their voice branch too.
+            _snapped_ids = {it["dialogue_id"] for it in snapped}
+            for _nv in nonverbal_bursts:
+                _did = _nv.get("dialogue_id")
+                if not _did or _did in _snapped_ids:
+                    continue
+                _g = nvg353.apply_recheck_override(v353_gate.get(_did) or {
+                    "dialogue_id": _did, "nonverbal": True, "has_words": False, "policy": getattr(args, "nonverbal_policy", "keep_original"),
+                    "ledger_reason": "nonverbal:vocalisation", "evidence": [str(_nv.get("reason", ""))]}, _did)
+                _i0 = max(0, int(round(float(_nv["start"]) * orig_sr)))
+                _i1 = min(n_samples, int(round(float(_nv["end"]) * orig_sr)))
+                _sts = v353_char.get("stems") or {}
+                _ch = max(_sts, key=lambda c: float(np.sum(np.asarray(_sts[c][_i0:_i1], dtype=np.float64) ** 2))) if _sts else None
+                _lk = _v353_lookup.get(_ch) if _ch else None
+                _lk = _lk or {"fingerprint_found": False, "dataset_character": None, "similarity": None}
+                _br = vfp353.decide_line_voice(lookup=_lk, has_words=False, nonverbal=True,
+                                               nonverbal_reason=_g.get("ledger_reason", ""),
+                                               policy=_g.get("policy", "keep_original"))
+                try:
+                    ledger.freeze(_did, "step_3b_voice_branch", {
+                        "character": _ch, "source_stem": _ch,
+                        "fingerprint_found": _br["fingerprint_found"], "fingerprint_similarity": _br["fingerprint_similarity"],
+                        "dataset_character": _br["dataset_character"], "has_words": False, "voice_branch": _br["branch"],
+                        "voice": _br["voice"], "reason": _br["reason"], "nonverbal": True,
+                        "nonverbal_reason": _g.get("ledger_reason", ""), "nonverbal_evidence": _g.get("evidence", []),
+                        "scorecard": "PASS (preserved)", "preserved_original": True,
+                    })
+                except Exception as _e:
+                    print(f"[VOICE-BRANCH] ledger write skipped for preserved {_did}: {_e}", flush=True)
             snapped[:], _dropped_bg = fx353.drop_bg_same_character(snapped)
             for _d in _dropped_bg:
                 print(f"[BG-FILTER] post-lock drop {_d}", flush=True)
@@ -1680,6 +1816,69 @@ def run_pipeline(args, shared_models: dict | None = None):
 
     # ==================== GLOBAL PHASE 11: Exact Timestamp Stacking + Additive Overlap Mixing + Non-verbals ====================
     with prof.track("mixing_and_export"):
+        v353_identity_gate = {}
+        if clone_voices and getattr(args, "char_stems", False) and v353_char is not None and spk_bundle[0] == "wavlm":
+            import v353_voice_fingerprint as vfp353
+            _stem_of = {it["dialogue_id"]: it.get("v353_source_stem") for it in snapped}
+            _fps = {ch: vfp353.unit(fp) for ch, fp in (v353_char.get("fingerprints") or {}).items() if fp is not None}
+            _row_of = {r["dialogue_id"]: r for r in report_rows}
+
+            def _emb(w, s_):
+                return v34.extract_speaker_embedding(spk_bundle, w, s_, device)
+
+            def _rms_db_gate(x):
+                x = np.asarray(x, dtype=np.float64)
+                return float(20.0 * np.log10(np.sqrt(float(np.mean(x ** 2))) + 1e-12))
+
+            def _make_rerender(pl):
+                """Re-synthesise this line with its character's cloned reference and a new deterministic seed."""
+                row = _row_of.get(pl["dialogue_id"], {})
+                text = row.get("tts_text") or ""
+                anchor_key = row.get("locked_anchor")
+                if not text or not anchor_key or anchor_key not in anchors or tts_model is None:
+                    return None
+
+                def _rerender(attempt: int):
+                    anch = anchors[anchor_key]
+                    prompt = anch.get("style_paths", {}).get(row.get("anchor_style") or "neutral", anch["path"])
+                    tts_in = v34.apply_name_respelling(text, name_map)
+                    seed = _det_seed(pl["dialogue_id"], "voice_identity_retry", attempt)
+                    with tts_lock:
+                        wav = rng_guard.run_seeded(seed, synth_tts_v35, tts_model, chosen_tts, tts_in, prompt,
+                                                   target_lang, 0.5 + 0.1 * attempt, 0.55, 0.45)
+                    wav = v34.trim_silence(wav, tts_sr, thresh_db=-42.0, pad_s=0.020)
+                    wav = v34.resample_audio(wav, tts_sr, orig_sr)
+                    wav = v34.apply_clarity_eq_and_compression_fast(wav, orig_sr)
+                    src_cat = np.concatenate([np.asarray(c, dtype=np.float32).reshape(-1) for c in pl["clips"]])
+                    if src_cat.size and wav.size:
+                        wav = v34.calibrate_loudness(wav, _rms_db_gate(src_cat))
+                    return np.asarray(wav, dtype=np.float32)
+                return _rerender
+
+            for pl in all_placements:
+                _ch = _stem_of.get(pl["dialogue_id"])
+                if not _ch or _ch not in _fps or not pl.get("clips"):
+                    continue
+                _wav = np.concatenate([np.asarray(c, dtype=np.float32).reshape(-1) for c in pl["clips"]])
+                _others = {c: f for c, f in _fps.items() if c != _ch}
+                _rr = _make_rerender(pl)
+                # bounded retries (max 2 re-syntheses); if still mismatched the line is flagged
+                _res = vfp353.tts_identity_gate(_emb, _wav, orig_sr, _fps[_ch], _others, rerender=_rr, max_retries=2)
+                if _res.get("replaced"):
+                    # the accepted re-render replaces the line's audio; it starts at the original placed start
+                    pl["clips"] = [np.asarray(_res["wav"], dtype=np.float32)]
+                    pl["starts"] = [pl["starts"][0]]
+                v353_identity_gate[pl["dialogue_id"]] = {"character": _ch, "status": _res["status"],
+                                                         "rerender_available": _rr is not None,
+                                                         "replaced": bool(_res.get("replaced")), **_res["ledger"]}
+                try:
+                    ledger.freeze(pl["dialogue_id"], "step_8b_voice_identity_gate",
+                                  {"character_stem": _ch, "rerender_available": _rr is not None,
+                                   "replaced": bool(_res.get("replaced")), **_res["ledger"]})
+                except Exception as _e:
+                    print(f"[VOICE-ID] ledger write skipped for {pl['dialogue_id']}: {_e}", flush=True)
+            _bad = [k for k, v in v353_identity_gate.items() if v["status"] == "FLAG"]
+            print(f"[VOICE-ID] checked {len(v353_identity_gate)} cloned lines before stacking; flagged={_bad}", flush=True)
         dubbed_fg = np.zeros_like(no_vocals, dtype=np.float32)
         v353_dub_stems = {}
         _char_of = {it["dialogue_id"]: it.get("character_id", "char_unknown") for it in snapped}
@@ -1702,7 +1901,8 @@ def run_pipeline(args, shared_models: dict | None = None):
             i0 = max(0, int(round(nv["start"] * orig_sr)))
             i1 = min(n_samples, int(round(nv["end"] * orig_sr)))
             if i1 > i0:
-                nv_seg = vocals_mono[i0:i1] * 0.85
+                # v3.5.3: keep the original audio at its original level (no 0.85 attenuation)
+                nv_seg = vocals_mono[i0:i1] * (1.0 if _nv_enabled else 0.85)
                 fade = min(int(0.015 * orig_sr), (i1 - i0) // 4)
                 if fade > 1:
                     nv_seg = nv_seg.copy()
@@ -1710,6 +1910,14 @@ def run_pipeline(args, shared_models: dict | None = None):
                     nv_seg[-fade:] *= np.linspace(1.0, 0.0, fade, dtype=np.float32)
                 dubbed_fg[i0:i1, 0] += nv_seg
                 dubbed_fg[i0:i1, 1] += nv_seg
+                if getattr(args, "char_stems", False) and v353_char is not None and v353_char.get("stems"):
+                    _nvs = v353_char["stems"]
+                    _best = max(_nvs, key=lambda c: float(np.sum(np.asarray(_nvs[c][i0:i1], dtype=np.float64) ** 2)))
+                    if _best not in v353_dub_stems:
+                        v353_dub_stems[_best] = np.zeros(n_samples, dtype=np.float32)
+                    _src = np.asarray(_nvs[_best][i0:i1], dtype=np.float32)
+                    if len(_src) == i1 - i0:
+                        v353_dub_stems[_best][i0:i1] += _src
 
         dubbed_fg = v34.selective_soft_limit(dubbed_fg, thresh=0.95)
         final_mix = v34.selective_soft_limit(no_vocals + dubbed_fg, thresh=0.96)

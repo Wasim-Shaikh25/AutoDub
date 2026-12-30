@@ -14,7 +14,9 @@
   "v353_emotion": "ok",
   "v353_fixes": "ok",
   "v353_line_assign": "ok",
+  "v353_nonverbal_gate": "ok",
   "v353_voice_fallback": "ok",
+  "v353_voice_fingerprint": "ok",
   "v353_voice_refs": "ok",
   "v35_baseline_compat": "ok",
   "v35_emotion_and_chunking": "ok",
@@ -26,10 +28,10 @@
  },
  "disk": {
   "out_dir": "/workspace/autodub-k2/user_5min/layer_test/runpod_layer_v35/out/v353_offline/preflight_tmp",
-  "out_free_gb": 33.16,
+  "out_free_gb": 33.15,
   "required_free_gb": 10.0,
   "hf_home": "/workspace/hf_cache_v353",
-  "hf_free_gb": 33.16,
+  "hf_free_gb": 33.15,
   "filesystem": {
    "mount": "/workspace",
    "type": "ext4",
@@ -159,7 +161,7 @@
    2.5,
    7.0
   ],
-  "seconds": 13.9,
+  "seconds": 15.1,
   "characters": [
    "char_01"
   ],
@@ -196,6 +198,140 @@
     "dub_lufs": -22.21
    }
   ]
+ },
+ "voice_fingerprints": {
+  "threshold": 0.82,
+  "references": [
+   {
+    "character": "party/char_02",
+    "reference": "show_char_001_F.wav",
+    "method": "a_episode_wavlm_sv",
+    "assigned_lines": [
+     "bg_0005",
+     "party_0002"
+    ],
+    "cos_own_stem": 0.898,
+    "best_other": "char_03",
+    "cos_best_other": 0.603,
+    "verdict": "PASS",
+    "threshold": 0.82
+   },
+   {
+    "character": "party/char_01",
+    "reference": "show_char_002_F.wav",
+    "method": "clean_scene_speech",
+    "assigned_lines": [
+     "bg_0001",
+     "bg_0002",
+     "bg_0003",
+     "bg_0004",
+     "party_0001"
+    ],
+    "cos_own_stem": 0.964,
+    "best_other": "char_02",
+    "cos_best_other": 0.521,
+    "verdict": "PASS",
+    "threshold": 0.82
+   },
+   {
+    "character": "party/char_03",
+    "status": "blocked_no_clean_reference",
+    "verdict": "no reference"
+   },
+   {
+    "character": "dash/char_01",
+    "reference": "show_char_001_F.wav",
+    "method": "a_episode_wavlm_sv",
+    "assigned_lines": [
+     "bg_0001",
+     "dash_0001_s1",
+     "dash_0002_s1",
+     "dash_0002_s2"
+    ],
+    "cos_own_stem": 0.839,
+    "best_other": "char_03",
+    "cos_best_other": 0.665,
+    "verdict": "PASS",
+    "threshold": 0.82
+   },
+   {
+    "character": "dash/char_03",
+    "reference": "show_char_003_F.wav",
+    "method": "clean_scene_speech",
+    "assigned_lines": [],
+    "cos_own_stem": 0.813,
+    "best_other": "char_01",
+    "cos_best_other": 0.556,
+    "verdict": "FLAG",
+    "threshold": 0.82,
+    "note": "flagged, but no dialogue line is assigned to this character"
+   },
+   {
+    "character": "dash/char_02",
+    "reference": "char_02_separated_stream_reference.wav",
+    "method": "b_denoised_separated",
+    "assigned_lines": [
+     "dash_0001_s2"
+    ],
+    "cos_own_stem": 1.0,
+    "best_other": "char_01",
+    "cos_best_other": 0.492,
+    "verdict": "PASS",
+    "threshold": 0.82
+   }
+  ],
+  "failed_references": [],
+  "collisions_within_scenes": [
+   {
+    "a": "dash/char_01",
+    "b": "party/char_02",
+    "cos": 0.846
+   }
+  ],
+  "decision_order_ok": true,
+  "pass": true
+ },
+ "nonverbal_gate": {
+  "policy_default": "keep_original",
+  "cases": [
+   {
+    "case": "scream",
+    "expected_nonverbal": true,
+    "got": true,
+    "reason": "nonverbal:scream",
+    "ok": true
+   },
+   {
+    "case": "laugh",
+    "expected_nonverbal": true,
+    "got": true,
+    "reason": "nonverbal:laughter",
+    "ok": true
+   },
+   {
+    "case": "hello",
+    "expected_nonverbal": false,
+    "got": false,
+    "reason": "",
+    "ok": true
+   },
+   {
+    "case": "love",
+    "expected_nonverbal": false,
+    "got": false,
+    "reason": "",
+    "ok": true
+   },
+   {
+    "case": "words",
+    "expected_nonverbal": false,
+    "got": false,
+    "reason": "",
+    "ok": true
+   }
+  ],
+  "mixed_case_ok": true,
+  "pass": true
  },
  "env": {
   "HF_HOME": "/workspace/hf_cache_v353",

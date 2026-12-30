@@ -362,6 +362,86 @@ def cpu_dry_run(party_vocals: Path, party_bg: Path, out_root: Path) -> dict:
                                           "f0_hz": r.get("f0_hz")} for ch, r in refs.items()},
                 "stacked_samples": int(len(fg)), "dub_stem_levels": level_checks}
 
+
+def check_voice_fingerprints() -> dict:
+    """Voice-fingerprint gate (CPU): every usable chosen reference must match its own character stem
+    (>= 0.82 and not closer to another character of the same scene); report collisions."""
+    import numpy as np
+    sys.path.insert(0, str(HERE))
+    import layer_dub_v34 as v34
+    import v35_emotion_and_chunking as ec
+    import v353_fixes as fx
+    import v353_voice_fingerprint as vfp
+    import soundfile as sf
+    base = HERE.parent
+    refs = json.loads((base / "voice_refs_v353.json").read_text())
+    la = json.loads((base / "line_assignment_v353.json").read_text())
+    spk = ec.load_speaker_embedder_v35("cpu")
+    if spk[0] != "wavlm":
+        return {"pass": False, "error": "WavLM-SV unavailable"}
+    def emb(w, sr):
+        return vfp.unit(v34.extract_speaker_embedding(spk, w, sr, "cpu"))
+    def load(pth):
+        y, sr = sf.read(str(pth), dtype="float32")
+        return (y.mean(1) if y.ndim > 1 else y), sr
+    rows, fails = [], []
+    fps = {}
+    for sc in ("party", "dash"):
+        meta = json.loads((base / "char_stems" / f"{sc}_segments.json").read_text())
+        for ch in meta["segments"]:
+            stem, sr = load(base / "char_stems" / f"{sc}_{ch}.wav")
+            parts = [fx.slice_t(stem, sr, float(x["start"]), float(x["end"])) for x in meta["segments"][ch]]
+            cat = np.concatenate(parts) if parts else np.zeros(0, np.float32)
+            if len(cat) > int(0.3 * sr):
+                fps[(sc, ch)] = emb(cat, sr)
+    for sc in ("party", "dash"):
+        for ch, r in refs["scenes"][sc]["references"].items():
+            if not r.get("usable") or not r.get("path") or (sc, ch) not in fps:
+                rows.append({"character": f"{sc}/{ch}", "status": r.get("status"), "verdict": "no reference"})
+                continue
+            w, sr = load(r["path"])
+            e = emb(w, sr)
+            others = {c: f for (s_, c), f in fps.items() if s_ == sc and c != ch}
+            chk = vfp.reference_check(e, fps[(sc, ch)], others)
+            assigned = la.get(sc, {}).get("characters", {}).get(ch, {}).get("lines", [])
+            row = {"character": f"{sc}/{ch}", "reference": Path(r["path"]).name, "method": r.get("reference_method"),
+                   "assigned_lines": assigned, **chk}
+            if chk["verdict"] != "PASS" and assigned:
+                fails.append(row["character"])
+            elif chk["verdict"] != "PASS":
+                row["note"] = "flagged, but no dialogue line is assigned to this character"
+            rows.append(row)
+    coll = vfp.collisions({f"{s_}/{c}": f for (s_, c), f in fps.items()})
+    # decision-order sanity: branch 2 for no fingerprint + no words, branch 3 for words, branch 1 when found
+    order_ok = (vfp.decide_voice_branch(fingerprint_found=True, similarity=0.9, has_words=True)["branch"].startswith("1")
+                and vfp.decide_voice_branch(fingerprint_found=False, similarity=None, has_words=False)["branch"].startswith("2")
+                and vfp.decide_voice_branch(fingerprint_found=False, similarity=None, has_words=True)["branch"].startswith("3"))
+    return {"threshold": vfp.MATCH_COS, "references": rows, "failed_references": fails,
+            "collisions_within_scenes": coll, "decision_order_ok": order_ok,
+            "pass": not fails and order_ok}
+
+def check_nonverbal_gate() -> dict:
+    import v353_nonverbal_gate as nvg
+    cases = [
+        ({"dialogue_id": "scream", "start": 0, "end": 3, "src_asr": "으아아아아아", "subtitle": "It's really crispy."}, True),
+        ({"dialogue_id": "laugh", "start": 0, "end": 1.5, "src_asr": "하하하하", "subtitle": ""}, True),
+        ({"dialogue_id": "hello", "start": 0, "end": 1.2, "src_asr": "여보세요?", "subtitle": "Hello?"}, False),
+        ({"dialogue_id": "love", "start": 0, "end": 0.7, "src_asr": "사랑해!", "subtitle": "Love you!"}, False),
+        ({"dialogue_id": "words", "start": 0, "end": 2, "src_asr": "샴페인 브레이브 러디", "subtitle": "Champagne for everybody!"}, False),
+    ]
+    res, ok = [], True
+    for line, expect in cases:
+        g = nvg.classify(line)
+        good = g["nonverbal"] == expect and (not g["nonverbal"] or g["tts_allowed"] is False)
+        ok = ok and good
+        res.append({"case": line["dialogue_id"], "expected_nonverbal": expect, "got": g["nonverbal"],
+                    "reason": g["ledger_reason"], "ok": good})
+    mixed = nvg.classify({"dialogue_id": "mixed", "start": 0, "end": 3, "src_asr": "안녕 하하하", "subtitle": "Hi"},
+                         sv_events=["laughter"])
+    mixed_ok = mixed["mixed_words_and_vocalisation"] and not mixed["nonverbal"]
+    return {"policy_default": nvg.DEFAULT_POLICY, "cases": res, "mixed_case_ok": mixed_ok,
+            "pass": ok and mixed_ok and nvg.DEFAULT_POLICY == "keep_original"}
+
 def main():
     ap = argparse.ArgumentParser()
     cfg = json.loads((HERE / "runtime_v353.json").read_text())
@@ -451,10 +531,13 @@ def main():
         run("caches", lambda: check_caches(hf, unique, conflicts))
         run("staggered_start", lambda: check_staggered(HERE / "runtime_v353.json", hf, a.instances))
         run("cpu_dry_run", lambda: cpu_dry_run(party, bg, Path(a.out_dir)))
+        run("voice_fingerprints", check_voice_fingerprints)
+        run("nonverbal_gate", check_nonverbal_gate)
         rep["env"] = {"HF_HOME": os.environ.get("HF_HOME"), "CUDA_VISIBLE_DEVICES": os.environ.get("CUDA_VISIBLE_DEVICES"),
                       "voice_source": a.voice_source, "python": sys.executable}
         rep["pass"] = (all(v == "ok" for v in rep["modules"].values()) and "error" not in rep["modules"]
-                       and all(rep[k].get("pass", False) for k in ("disk", "caches", "staggered_start", "cpu_dry_run")))
+                       and all(rep[k].get("pass", False) for k in ("disk", "caches", "staggered_start", "cpu_dry_run",
+                                                                     "voice_fingerprints", "nonverbal_gate")))
         Path(a.report).write_text(json.dumps(rep, indent=1, ensure_ascii=False, default=str))
         print(json.dumps(rep, indent=1, ensure_ascii=False, default=str))
         print("PREFLIGHT", "PASS" if rep["pass"] else "FAIL")

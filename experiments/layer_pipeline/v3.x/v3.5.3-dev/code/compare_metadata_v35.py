@@ -166,6 +166,19 @@ def evaluate(args):
             w.writeheader()
             w.writerows(rows)
 
+    # v3.5.3: preserved non-verbal lines (wordless vocalisations kept as the original audio) count as
+    # PASS (preserved), not as missing dubs. Source: layered report 'nonverbal_bursts_preserved'.
+    preserved_nv = []
+    _dubbed_ids = {r["line_id"] for r in rows}
+    for b in rep.get("nonverbal_bursts_preserved", []) or []:
+        if b.get("preserve_original", True) is False:
+            continue
+        _lid = b.get("dialogue_id") or f"nonverbal_{len(preserved_nv) + 1}"
+        if _lid in _dubbed_ids or any(x["line_id"] == _lid for x in preserved_nv):
+            continue
+        preserved_nv.append({"line_id": _lid, "start": b.get("start"), "end": b.get("end"),
+                             "reason": b.get("reason", "nonverbal"), "scorecard": "PASS (preserved)"})
+
     all_pass = sum(1 for r in rows if r["fails"] == "PASS")
     core_pass = sum(1 for r in rows if not any(x in r["fails"] for x in ("MEANING", "BACK_ASR", "GENDER", "TRUNC", "OVERLAP", "TIMING_LATE", "EARLY_ONSET", "INTERNAL_SILENCE")))
     timing_pass = sum(1 for r in rows if r["gate_timing"])
@@ -234,6 +247,10 @@ def evaluate(args):
 
     out_txt = Path(args.out_txt)
     out_txt.parent.mkdir(parents=True, exist_ok=True)
+    for x in preserved_nv:
+        lines_out.append(f"{x['line_id']:10s} {'nonverbal':12s} PASS (preserved): original audio kept ({x['reason']})")
+    if preserved_nv:
+        lines_out.append(f"Preserved non-verbal lines counted as PASS: {len(preserved_nv)}")
     out_txt.write_text("\n".join(lines_out) + "\n", encoding="utf-8")
     summ = {
         "label": args.label, "n": len(rows), "all_col_pass": all_pass, "core_pass": core_pass,
@@ -241,6 +258,10 @@ def evaluate(args):
         "within_150ms_strict": within150, "late_gt_150ms": late_cnt, "global_overlaps": len(global_overlaps),
         "unfilled_red_gaps": unfilled_cnt, "emo_pass": emo_ok, "leaks": len(leak_windows),
         "characters": rep.get("character_count"), "failing_cells": col_fail,
+        "nonverbal_preserved": len(preserved_nv),
+        "nonverbal_preserved_lines": preserved_nv,
+        "pass_including_preserved_nonverbal": all_pass + len(preserved_nv),
+        "lines_including_preserved_nonverbal": len(rows) + len(preserved_nv),
     }
     out_txt.with_suffix(".scorecard.json").write_text(json.dumps(summ, indent=2), encoding="utf-8")
 

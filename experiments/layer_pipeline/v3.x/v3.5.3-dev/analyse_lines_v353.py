@@ -15,6 +15,9 @@ import v353_line_assign as la
 import v353_emotion as em
 from v352_detectors import load_sensevoice, predict_sensevoice
 
+CORRECTED_TEXT = {"dash_0001_s2": "What is the cause of Um Hye-rin's death?",
+                  "dash_0001_s1": "Is she the daughter of Um Hye-rin?"}
+
 def load(p):
     y, sr = sf.read(str(p), dtype="float32")
     return (y.mean(1) if y.ndim > 1 else y), sr
@@ -45,6 +48,18 @@ for scene in ("party", "dash"):
                           "text": l.get("ref_text") or l.get("text") or ""})
             seen.add(l["dialogue_id"])
     asg = la.assign_lines(lines, stems, sr)
+    # Fingerprint identity correction (analysis_v353b): a line whose own-stem embedding barely matches its
+    # assigned stem but is far closer to another character's fingerprint moves to that character.
+    _b = HERE / "analysis_v353b.json"
+    if _b.exists():
+        for c in json.loads(_b.read_text()).get("assignment_corrections", []):
+            if c["scene"] == scene and c["line"] in asg:
+                r_ = asg[c["line"]]
+                r_["character_before_fingerprint_check"] = r_["character"]
+                r_["character"] = c["to"]
+                r_["rule"] = "fingerprint_identity_correction"
+                r_["fingerprint_check"] = {k: c[k] for k in ("cos_own", "best_other", "cos_best_other")}
+                r_["source_f0_hz"] = la.stem_window_stats({c["to"]: stems[c["to"]]}, sr, r_["start"], r_["end"])[c["to"]]["f0_hz"]
     text = {l["dialogue_id"]: l["text"] for l in lines}
     for lid, r in asg.items():
         ch = r["character"]
@@ -56,12 +71,19 @@ for scene in ("party", "dash"):
             d = ec.predict_emo_dim(dims_model[0], dims_model[1], w, sr, "cpu", v34.resample_audio)
             dims = {k: round(float(d[k]), 3) for k in ("arousal", "dominance", "valence")}
         dec = em.decide(svr, dims, text[lid])
+        corrected = CORRECTED_TEXT.get(lid)
+        dec = em.apply_text_override(dec, corrected or text[lid], "")
+        if corrected:
+            dec["ledger_emotion_reason"] += f"; text used: meaning-gate correction '{corrected}'"
         r["text"] = text[lid]
-        r["emotion"] = {"sensevoice_raw": svr.get("cat_raw"), "sensevoice_ban_emo_unk": svr.get("cat"),
+        r["emotion"] = {"ledger_emotion_decision": dec["emotion"], "ledger_emotion_reason": dec["ledger_emotion_reason"],
+                        "text_polarity": dec["text_polarity"], "topic": dec["topic_death_violence_accusation"],
+                        "dims_polarity": dec["dims_polarity"], "intensity_arousal": dec["intensity"],
+                        "sensevoice_raw": svr.get("cat_raw"), "sensevoice_ban_emo_unk": svr.get("cat"),
                         "sensevoice_input": svr["input"], "dims": dims, "text_scene": dec["votes"]["text_scene"],
                         "final": dec["emotion"], "owner": dec["owner"], "reason": dec["reason"]}
         print(f"{scene}/{lid}: {ch} ({r['rule']}) f0={r['source_f0_hz']} | SV raw={svr.get('cat_raw')} forced={svr.get('cat')} "
-              f"ctx={svr['input']['context_s']}s dims={dims} text={dec['votes']['text_scene']} -> {dec['emotion']}", flush=True)
+              f"ctx={svr['input']['context_s']}s dims={dims} text={dec['votes']['text_scene']} -> {dec['emotion']} | {dec['ledger_emotion_reason']}", flush=True)
     chars = {}
     for lid, r in asg.items():
         if r["character"]:

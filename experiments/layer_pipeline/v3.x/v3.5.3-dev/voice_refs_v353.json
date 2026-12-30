@@ -110,12 +110,13 @@
           "excluded_segments": [],
           "gender_resolution": null,
           "flag": "",
-          "lines_median_source_f0_hz": 272.3,
+          "lines_median_source_f0_hz": 273.5,
           "assigned_lines": [
-            "bg_0005"
+            "bg_0005",
+            "party_0002"
           ],
-          "reference_vs_lines_st": 2.2,
-          "reference_pitch_check": "PASS (+2.20 st)"
+          "reference_vs_lines_st": 2.12,
+          "reference_pitch_check": "PASS (+2.12 st)"
         },
         "char_01": {
           "character": "char_01",
@@ -284,17 +285,16 @@
           "excluded_segments": [],
           "gender_resolution": null,
           "flag": "",
-          "lines_median_source_f0_hz": 352.0,
+          "lines_median_source_f0_hz": 327.6,
           "assigned_lines": [
             "bg_0001",
             "bg_0002",
             "bg_0003",
             "bg_0004",
-            "party_0001",
-            "party_0002"
+            "party_0001"
           ],
-          "reference_vs_lines_st": -0.34,
-          "reference_pitch_check": "PASS (-0.34 st)"
+          "reference_vs_lines_st": 0.9,
+          "reference_pitch_check": "PASS (+0.90 st)"
         },
         "char_03": {
           "character": "char_03",
@@ -543,12 +543,12 @@
           "pitch_shift": false,
           "status": "separated_stream_fallback",
           "usable": true,
-          "path": "/workspace/autodub-k2/user_5min/layer_test/runpod_layer_v35/out/v353_offline/show_dataset_v353/dash/char_02_separated_stream_reference.wav",
-          "dataset_character": null,
-          "match_cos": null,
+          "path": "/workspace/autodub-k2/user_5min/layer_test/runpod_layer_v35/out/v353_offline/show_dataset_v353/voice_refs/show_char_004_F.wav",
+          "dataset_character": "show_char_004_F",
+          "match_cos": 1.0,
           "duration_s": 1.62,
           "f0_hz": 452.7,
-          "reference_status": "ok",
+          "reference_status": "short_reference",
           "selected": [
             {
               "start": 9.031,
@@ -581,7 +581,7 @@
           ],
           "excluded_segments": [],
           "gender_resolution": null,
-          "flag": "short reference (<6 s); provisional until a longer clean reference is available",
+          "flag": "short reference (<6 s); provisional until a longer clean reference is available; stored dataset audio replaced with own separated stream (old 222.5 Hz file backed up)",
           "lines_median_source_f0_hz": 461.9,
           "assigned_lines": [
             "dash_0001_s2"
@@ -593,7 +593,8 @@
             "f0_hz": 222.5,
             "semitones": -12.65
           },
-          "reference_pitch_check": "REJECTED a_episode_wavlm_sv 222.5 Hz (-12.65 st); fell back to own separated stream"
+          "reference_pitch_check": "REJECTED a_episode_wavlm_sv 222.5 Hz (-12.65 st); fell back to own separated stream",
+          "provisional": true
         }
       },
       "second_pass": {

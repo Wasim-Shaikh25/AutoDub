@@ -1,0 +1,910 @@
+{
+ "segments": {
+  "char_01": [
+   {
+    "char": 0.0,
+    "start": 1.18,
+    "end": 1.96,
+    "source": "single"
+   },
+   {
+    "char": 0.0,
+    "start": 2.56,
+    "end": 2.98,
+    "source": "single"
+   },
+   {
+    "char": 0.0,
+    "start": 2.974,
+    "end": 5.494,
+    "source": "overlap_unseparated",
+    "overlap_with": "speaker_change_in_line"
+   },
+   {
+    "char": 0.0,
+    "start": 7.35,
+    "end": 7.88,
+    "source": "single"
+   },
+   {
+    "char": 0.0,
+    "start": 9.9,
+    "end": 10.05,
+    "source": "single"
+   },
+   {
+    "char": 0.0,
+    "start": 10.942,
+    "end": 16.922,
+    "source": "separated",
+    "overlap_with": "speaker_change_in_line"
+   },
+   {
+    "char": 0.0,
+    "start": 16.8,
+    "end": 18.32,
+    "source": "single"
+   },
+   {
+    "char": 0.0,
+    "start": 20.78,
+    "end": 21.3,
+    "source": "single"
+   },
+   {
+    "char": 0.0,
+    "start": 21.6,
+    "end": 22.35,
+    "source": "single"
+   },
+   {
+    "char": 0.0,
+    "start": 22.8,
+    "end": 23.25,
+    "source": "single"
+   },
+   {
+    "char": 0.0,
+    "start": 23.7,
+    "end": 24.0,
+    "source": "single"
+   },
+   {
+    "char": 0.0,
+    "start": 23.742,
+    "end": 29.402,
+    "source": "separated",
+    "overlap_with": "speaker_change_in_line"
+   },
+   {
+    "char": 0.0,
+    "start": 29.25,
+    "end": 29.94,
+    "source": "single"
+   },
+   {
+    "char": 0.0,
+    "start": 32.1,
+    "end": 32.32,
+    "source": "single"
+   },
+   {
+    "char": 0.0,
+    "start": 32.54,
+    "end": 32.7,
+    "source": "single"
+   },
+   {
+    "char": 0.0,
+    "start": 34.06,
+    "end": 34.2,
+    "source": "single"
+   },
+   {
+    "char": 0.0,
+    "start": 34.35,
+    "end": 35.42,
+    "source": "single"
+   },
+   {
+    "char": 0.0,
+    "start": 36.5,
+    "end": 39.75,
+    "source": "single"
+   },
+   {
+    "char": 0.0,
+    "start": 40.05,
+    "end": 47.7,
+    "source": "single"
+   },
+   {
+    "char": 0.0,
+    "start": 47.55,
+    "end": 50.67,
+    "source": "separated",
+    "overlap_with": "speaker_change_in_line"
+   },
+   {
+    "char": 0.0,
+    "start": 50.79,
+    "end": 51.69,
+    "source": "separated",
+    "overlap_with": "speaker_change_in_line"
+   },
+   {
+    "char": 0.0,
+    "start": 51.45,
+    "end": 52.5,
+    "source": "single"
+   },
+   {
+    "char": 0.0,
+    "start": 52.286,
+    "end": 53.166,
+    "source": "separated",
+    "overlap_with": "speaker_change_in_line"
+   },
+   {
+    "char": 0.0,
+    "start": 52.95,
+    "end": 55.26,
+    "source": "single"
+   },
+   {
+    "char": 0.0,
+    "start": 56.638,
+    "end": 58.958,
+    "source": "overlap_unseparated",
+    "overlap_with": "speaker_change_in_line"
+   },
+   {
+    "char": 0.0,
+    "start": 59.4,
+    "end": 62.25,
+    "source": "single"
+   },
+   {
+    "char": 0.0,
+    "start": 62.85,
+    "end": 63.15,
+    "source": "single"
+   },
+   {
+    "char": 0.0,
+    "start": 63.3,
+    "end": 65.4,
+    "source": "single"
+   },
+   {
+    "char": 0.0,
+    "start": 66.3,
+    "end": 67.52,
+    "source": "single"
+   },
+   {
+    "char": 0.0,
+    "start": 67.72,
+    "end": 67.95,
+    "source": "single"
+   },
+   {
+    "char": 0.0,
+    "start": 69.15,
+    "end": 70.65,
+    "source": "single"
+   },
+   {
+    "char": 0.0,
+    "start": 70.494,
+    "end": 71.654,
+    "source": "overlap_unseparated",
+    "overlap_with": "speaker_change_in_line"
+   },
+   {
+    "char": 0.0,
+    "start": 71.4,
+    "end": 73.05,
+    "source": "single"
+   },
+   {
+    "char": 0.0,
+    "start": 77.1,
+    "end": 84.9,
+    "source": "single"
+   },
+   {
+    "char": 0.0,
+    "start": 84.694,
+    "end": 88.634,
+    "source": "separated",
+    "overlap_with": "speaker_change_in_line"
+   },
+   {
+    "char": 0.0,
+    "start": 88.65,
+    "end": 90.15,
+    "source": "single"
+   },
+   {
+    "char": 0.0,
+    "start": 90.6,
+    "end": 94.86,
+    "source": "single"
+   },
+   {
+    "char": 0.0,
+    "start": 95.26,
+    "end": 95.8,
+    "source": "single"
+   },
+   {
+    "char": 0.0,
+    "start": 98.74,
+    "end": 99.4,
+    "source": "single"
+   },
+   {
+    "char": 0.0,
+    "start": 100.18,
+    "end": 101.16,
+    "source": "single"
+   }
+  ],
+  "char_02": [
+   {
+    "char": 1.0,
+    "start": 7.1,
+    "end": 7.35,
+    "source": "single"
+   },
+   {
+    "char": 1.0,
+    "start": 9.18,
+    "end": 9.9,
+    "source": "single"
+   },
+   {
+    "char": 1.0,
+    "start": 10.942,
+    "end": 16.922,
+    "source": "separated",
+    "overlap_with": "speaker_change_in_line"
+   },
+   {
+    "char": 1.0,
+    "start": 16.65,
+    "end": 16.8,
+    "source": "single"
+   },
+   {
+    "char": 1.0,
+    "start": 21.3,
+    "end": 21.6,
+    "source": "single"
+   },
+   {
+    "char": 1.0,
+    "start": 22.35,
+    "end": 22.8,
+    "source": "single"
+   },
+   {
+    "char": 1.0,
+    "start": 23.25,
+    "end": 23.7,
+    "source": "single"
+   },
+   {
+    "char": 1.0,
+    "start": 23.742,
+    "end": 29.402,
+    "source": "separated",
+    "overlap_with": "speaker_change_in_line"
+   },
+   {
+    "char": 1.0,
+    "start": 30.238,
+    "end": 32.118,
+    "source": "overlap_unseparated",
+    "overlap_with": "speaker_change_in_line"
+   },
+   {
+    "char": 1.0,
+    "start": 31.95,
+    "end": 32.1,
+    "source": "single"
+   },
+   {
+    "char": 1.0,
+    "start": 34.2,
+    "end": 34.35,
+    "source": "single"
+   },
+   {
+    "char": 1.0,
+    "start": 39.75,
+    "end": 40.05,
+    "source": "single"
+   },
+   {
+    "char": 1.0,
+    "start": 47.55,
+    "end": 50.67,
+    "source": "separated",
+    "overlap_with": "speaker_change_in_line"
+   },
+   {
+    "char": 1.0,
+    "start": 50.4,
+    "end": 51.0,
+    "source": "single"
+   },
+   {
+    "char": 1.0,
+    "start": 58.8,
+    "end": 59.4,
+    "source": "single"
+   },
+   {
+    "char": 1.0,
+    "start": 61.982,
+    "end": 63.022,
+    "source": "overlap_unseparated",
+    "overlap_with": "speaker_change_in_line"
+   },
+   {
+    "char": 1.0,
+    "start": 63.15,
+    "end": 63.3,
+    "source": "single"
+   },
+   {
+    "char": 1.0,
+    "start": 65.15,
+    "end": 66.41,
+    "source": "separated",
+    "overlap_with": "speaker_change_in_line"
+   },
+   {
+    "char": 1.0,
+    "start": 66.15,
+    "end": 66.3,
+    "source": "single"
+   },
+   {
+    "char": 1.0,
+    "start": 67.95,
+    "end": 69.15,
+    "source": "single"
+   },
+   {
+    "char": 1.0,
+    "start": 72.798,
+    "end": 76.898,
+    "source": "separated",
+    "overlap_with": "speaker_change_in_line"
+   },
+   {
+    "char": 1.0,
+    "start": 76.65,
+    "end": 77.1,
+    "source": "single"
+   },
+   {
+    "char": 1.0,
+    "start": 84.694,
+    "end": 88.634,
+    "source": "separated",
+    "overlap_with": "speaker_change_in_line"
+   },
+   {
+    "char": 1.0,
+    "start": 88.5,
+    "end": 88.65,
+    "source": "single"
+   },
+   {
+    "char": 1.0,
+    "start": 90.15,
+    "end": 90.6,
+    "source": "single"
+   }
+  ],
+  "char_04": [
+   {
+    "char": 3.0,
+    "start": 65.15,
+    "end": 66.41,
+    "source": "separated",
+    "overlap_with": "speaker_change_in_line"
+   },
+   {
+    "char": 3.0,
+    "start": 72.798,
+    "end": 76.898,
+    "source": "separated",
+    "overlap_with": "speaker_change_in_line"
+   }
+  ],
+  "char_03": [
+   {
+    "char": 2.0,
+    "start": 50.79,
+    "end": 51.69,
+    "source": "separated",
+    "overlap_with": "speaker_change_in_line"
+   },
+   {
+    "char": 2.0,
+    "start": 52.286,
+    "end": 53.166,
+    "source": "separated",
+    "overlap_with": "speaker_change_in_line"
+   },
+   {
+    "char": 2.0,
+    "start": 88.35,
+    "end": 88.5,
+    "source": "single"
+   }
+  ]
+ },
+ "merges": [
+  {
+   "pair": [
+    0,
+    1
+   ],
+   "cos": 0.79,
+   "skipped": "separated co-speakers"
+  }
+ ],
+ "fragment_log": [],
+ "overlaps": [
+  {
+   "start": 2.974,
+   "end": 5.494,
+   "why": "speaker_change_in_line",
+   "streams": [
+    {
+     "stream": 0,
+     "rel_db": -2.6,
+     "sims": {
+      "0": 0.918,
+      "1": 0.831,
+      "3": 0.399,
+      "2": 0.336
+     },
+     "f0": 84.54718976254276,
+     "assigned": 0
+    },
+    {
+     "stream": 1,
+     "rel_db": -6.5,
+     "sims": {
+      "0": 0.652,
+      "1": 0.75,
+      "3": 0.34,
+      "2": 0.275
+     },
+     "f0": 76.41061390843457,
+     "assigned": 1
+    }
+   ],
+   "stream_cos": 0.819,
+   "stream_f0_semitones": 1.75,
+   "separation": "rejected: streams not distinct (cos=0.82)"
+  },
+  {
+   "start": 10.942,
+   "end": 16.922,
+   "why": "speaker_change_in_line",
+   "streams": [
+    {
+     "stream": 0,
+     "rel_db": -3.4,
+     "sims": {
+      "0": 0.699,
+      "1": 0.725,
+      "3": 0.474,
+      "2": 0.59
+     },
+     "f0": 207.55758045272898,
+     "assigned": 1
+    },
+    {
+     "stream": 1,
+     "rel_db": -4.9,
+     "sims": {
+      "0": 0.924,
+      "1": 0.835,
+      "3": 0.424,
+      "2": 0.398
+     },
+     "f0": 68.8651011333542,
+     "assigned": 0
+    }
+   ],
+   "stream_cos": 0.663,
+   "stream_f0_semitones": 19.1,
+   "separation": "accepted"
+  },
+  {
+   "start": 23.742,
+   "end": 29.402,
+   "why": "speaker_change_in_line",
+   "streams": [
+    {
+     "stream": 0,
+     "rel_db": -3.5,
+     "sims": {
+      "0": 0.709,
+      "1": 0.757,
+      "3": 0.435,
+      "2": 0.381
+     },
+     "f0": 269.16888019875813,
+     "assigned": 0,
+     "note": "reassigned by pitch split"
+    },
+    {
+     "stream": 1,
+     "rel_db": -2.9,
+     "sims": {
+      "0": 0.613,
+      "1": 0.758,
+      "3": 0.392,
+      "2": 0.49
+     },
+     "f0": 361.3787371590077,
+     "assigned": 1
+    }
+   ],
+   "stream_cos": 0.55,
+   "stream_f0_semitones": 5.1,
+   "separation_note": "same-character assignment overridden: stream F0 differ by 5.1 st",
+   "separation": "accepted"
+  },
+  {
+   "start": 30.238,
+   "end": 32.118,
+   "why": "speaker_change_in_line",
+   "streams": [
+    {
+     "stream": 0,
+     "rel_db": -21.3,
+     "sims": {
+      "0": 0.296,
+      "1": 0.527,
+      "3": 0.58,
+      "2": 0.807
+     },
+     "f0": 276.25826747841137,
+     "assigned": null,
+     "note": "near-silent stream (no second speaker)"
+    },
+    {
+     "stream": 1,
+     "rel_db": -0.6,
+     "sims": {
+      "0": 0.604,
+      "1": 0.801,
+      "3": 0.593,
+      "2": 0.591
+     },
+     "f0": 283.532010492967,
+     "assigned": 1
+    }
+   ],
+   "separation": "rejected: one stream carries no speech (single speaker in region)"
+  },
+  {
+   "start": 47.55,
+   "end": 50.67,
+   "why": "speaker_change_in_line",
+   "streams": [
+    {
+     "stream": 0,
+     "rel_db": -4.0,
+     "sims": {
+      "0": 0.654,
+      "1": 0.765,
+      "3": 0.527,
+      "2": 0.434
+     },
+     "f0": 307.41302436705854,
+     "assigned": 1
+    },
+    {
+     "stream": 1,
+     "rel_db": -2.8,
+     "sims": {
+      "0": 0.937,
+      "1": 0.783,
+      "3": 0.399,
+      "2": 0.205
+     },
+     "f0": 263.0210544784999,
+     "assigned": 0
+    }
+   ],
+   "stream_cos": 0.605,
+   "stream_f0_semitones": 2.7,
+   "separation": "accepted"
+  },
+  {
+   "start": 50.79,
+   "end": 51.69,
+   "why": "speaker_change_in_line",
+   "streams": [
+    {
+     "stream": 0,
+     "rel_db": -12.8,
+     "sims": {
+      "0": 0.715,
+      "1": 0.571,
+      "3": 0.448,
+      "2": 0.535
+     },
+     "f0": 82.84644077575204,
+     "assigned": 0
+    },
+    {
+     "stream": 1,
+     "rel_db": -0.5,
+     "sims": {
+      "0": 0.339,
+      "1": 0.593,
+      "3": 0.493,
+      "2": 0.697
+     },
+     "f0": 340.11382264639167,
+     "assigned": 2
+    }
+   ],
+   "stream_cos": 0.373,
+   "stream_f0_semitones": 24.45,
+   "separation": "accepted"
+  },
+  {
+   "start": 52.286,
+   "end": 53.166,
+   "why": "speaker_change_in_line",
+   "streams": [
+    {
+     "stream": 0,
+     "rel_db": -8.9,
+     "sims": {
+      "0": 0.898,
+      "1": 0.651,
+      "3": 0.3,
+      "2": 0.348
+     },
+     "f0": null,
+     "assigned": 0
+    },
+    {
+     "stream": 1,
+     "rel_db": -1.9,
+     "sims": {
+      "0": 0.256,
+      "1": 0.488,
+      "3": 0.509,
+      "2": 0.722
+     },
+     "f0": 407.9837309063103,
+     "assigned": 2
+    }
+   ],
+   "stream_cos": 0.266,
+   "stream_f0_semitones": 0.0,
+   "separation": "accepted"
+  },
+  {
+   "start": 56.638,
+   "end": 58.958,
+   "why": "speaker_change_in_line",
+   "streams": [
+    {
+     "stream": 0,
+     "rel_db": -7.5,
+     "sims": {
+      "0": 0.903,
+      "1": 0.813,
+      "3": 0.348,
+      "2": 0.389
+     },
+     "f0": 200.48740730303228,
+     "assigned": 0
+    },
+    {
+     "stream": 1,
+     "rel_db": -3.2,
+     "sims": {
+      "0": 0.861,
+      "1": 0.758,
+      "3": 0.36,
+      "2": 0.47
+     },
+     "f0": 195.90826859169485,
+     "assigned": 0
+    }
+   ],
+   "stream_cos": 0.886,
+   "stream_f0_semitones": 0.4,
+   "separation": "rejected: both streams assigned to the same character"
+  },
+  {
+   "start": 61.982,
+   "end": 63.022,
+   "why": "speaker_change_in_line",
+   "streams": [
+    {
+     "stream": 0,
+     "rel_db": -10.9,
+     "sims": {
+      "0": 0.644,
+      "1": 0.725,
+      "3": 0.639,
+      "2": 0.601
+     },
+     "f0": null,
+     "assigned": 1
+    },
+    {
+     "stream": 1,
+     "rel_db": -1.9,
+     "sims": {
+      "0": 0.36,
+      "1": 0.586,
+      "3": 0.368,
+      "2": 0.524
+     },
+     "f0": 275.4604045334168,
+     "assigned": 1
+    }
+   ],
+   "stream_cos": 0.433,
+   "stream_f0_semitones": 0.0,
+   "separation": "rejected: both streams assigned to the same character"
+  },
+  {
+   "start": 65.15,
+   "end": 66.41,
+   "why": "speaker_change_in_line",
+   "streams": [
+    {
+     "stream": 0,
+     "rel_db": -13.0,
+     "sims": {
+      "0": 0.572,
+      "1": 0.771,
+      "3": 0.561,
+      "2": 0.657
+     },
+     "f0": 65.0,
+     "assigned": 1
+    },
+    {
+     "stream": 1,
+     "rel_db": -0.9,
+     "sims": {
+      "0": 0.362,
+      "1": 0.629,
+      "3": 0.675,
+      "2": 0.606
+     },
+     "f0": 243.99387913449723,
+     "assigned": 3
+    }
+   ],
+   "stream_cos": 0.609,
+   "stream_f0_semitones": 22.9,
+   "separation": "accepted"
+  },
+  {
+   "start": 70.494,
+   "end": 71.654,
+   "why": "speaker_change_in_line",
+   "streams": [
+    {
+     "stream": 0,
+     "rel_db": -27.7,
+     "sims": {
+      "0": 0.248,
+      "1": 0.488,
+      "3": 0.555,
+      "2": 0.671
+     },
+     "f0": 65.0,
+     "assigned": null,
+     "note": "near-silent stream (no second speaker)"
+    },
+    {
+     "stream": 1,
+     "rel_db": -0.1,
+     "sims": {
+      "0": 0.697,
+      "1": 0.746,
+      "3": 0.445,
+      "2": 0.444
+     },
+     "f0": 65.0,
+     "assigned": 1
+    }
+   ],
+   "separation": "rejected: one stream carries no speech (single speaker in region)"
+  },
+  {
+   "start": 72.798,
+   "end": 76.898,
+   "why": "speaker_change_in_line",
+   "streams": [
+    {
+     "stream": 0,
+     "rel_db": -6.3,
+     "sims": {
+      "0": 0.705,
+      "1": 0.793,
+      "3": 0.425,
+      "2": 0.53
+     },
+     "f0": 234.3251202788159,
+     "assigned": 1
+    },
+    {
+     "stream": 1,
+     "rel_db": -1.5,
+     "sims": {
+      "0": 0.338,
+      "1": 0.645,
+      "3": 0.653,
+      "2": 0.538
+     },
+     "f0": 505.1966093998751,
+     "assigned": 3
+    }
+   ],
+   "stream_cos": 0.505,
+   "stream_f0_semitones": 13.3,
+   "separation": "accepted"
+  },
+  {
+   "start": 84.694,
+   "end": 88.634,
+   "why": "speaker_change_in_line",
+   "streams": [
+    {
+     "stream": 0,
+     "rel_db": -2.9,
+     "sims": {
+      "0": 0.638,
+      "1": 0.674,
+      "3": 0.389,
+      "2": 0.435
+     },
+     "f0": 382.8674351061366,
+     "assigned": 0,
+     "note": "reassigned by pitch split"
+    },
+    {
+     "stream": 1,
+     "rel_db": -5.6,
+     "sims": {
+      "0": 0.566,
+      "1": 0.675,
+      "3": 0.426,
+      "2": 0.372
+     },
+     "f0": 554.1122608468119,
+     "assigned": 1
+    }
+   ],
+   "stream_cos": 0.475,
+   "stream_f0_semitones": 6.4,
+   "separation_note": "same-character assignment overridden: stream F0 differ by 6.4 st",
+   "separation": "accepted"
+  }
+ ]
+}
