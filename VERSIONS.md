@@ -42,6 +42,20 @@ every version released from here on, each with one clear explanation.
 
 <!-- Newest first. Add new entries directly below this line, above 1.0.0. -->
 
+### 1.2.0 — 2026-12-30
+
+**What this is**: corresponds to old tag `v3.4` (commit `773ef3d`, "Merge v3.4 (PR #37)").
+Adds the `v3.4` experimental pipeline snapshot (`experiments/layer_pipeline/v3.4/`,
+`layer_dub_v34.py` and support files) on top of `1.1.0`.
+
+**Why MINOR**: another additive snapshot, same reasoning as `1.1.0` — no behavior change
+to anything earlier, `v3.2` reproducibility preserved.
+
+**Audit note**: this version's `layer_dub_v34.py` is an early ancestor of the file that,
+much later, ends up duplicated byte-for-byte between the `v3.5.3` and `v3.5.3-dev` trees
+— see `FINDINGS.md` §2 for why that duplication is flagged as a drift risk, not fixed in
+this backfill.
+
 ### 1.1.0 — 2026-12-30
 
 **What this is**: corresponds to old tag `v3.3` (commit `7fdba01`, "Merge v3.3 (PR #36)",
