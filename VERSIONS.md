@@ -10,6 +10,63 @@ and `NOTES.md`.
 of experimental, feature-by-feature work. This file starts a fresh, append-only ledger for
 every version released from here on, each with one clear explanation.
 
+### 1.10.0 — 2026-12-31
+
+**What this is**: ports the logic (not just the text diff) of 5 fix PRs that merged into
+`main` after this clean-versioning backfill chain was built, on top of the file renames
+from `refactor/naming-cleanup`, so this line does not fall further behind `main`'s proven
+fixes. Also merges `refactor/naming-cleanup` itself onto this branch's tip, resolving its
+conflicts with the already-synced 1.9.0 content.
+
+- **Renaming merge**: `refactor/naming-cleanup` (file/function renames for clarity, e.g.
+  `layer_dub_v35.py` -> `layer_dub_pipeline.py`, `v353_char_stems.py` -> `char_stems.py`)
+  merged onto this branch's tip. 3 conflicts (`HANDOFF.md`, `VERSION`, `test_late_line_fix.py`)
+  resolved by keeping the 1.9.0-synced content and updating it to the renamed file names.
+- **Item 24 (per-character stems)**: ported the structural additive-only fix — the
+  per-character-stems step now runs strictly after voice-lock (not merely after dialogue
+  discovery), on a `.copy()` of the vocals buffer, under an RNG snapshot/restore. New
+  `v3.5.3/char_stems.py`; `test_char_stems_additive_v36.py` passes (CPU, no GPU).
+- **Item 25 (robotic voice)**: capped Chatterbox `exaggeration<=0.75`/floored
+  `cfg_weight>=0.30` at the single `eval_candidate_v35` choke point (`emotion_and_chunking.py`
+  + `layer_dub_pipeline.py`, both M and D lines); fixed the pre-stacking gate so a take that
+  already failed the UTMOS naturalness check is pulled calmer instead of pushed further off;
+  added `estimate_snr_db`/stronger denoise/`noisy_reference` flag to
+  `voice_reference_resolver.py` (D only). `test_v353_robotic_fix.py` passes in both lines.
+- **Item 31 (overlapping-speaker split)**: new `v3.6/overlap_speaker_split.py` (standalone
+  SepFormer separation, reusing `char_stems.py`'s accept/reject logic without its full
+  clustering/VAD pipeline), wired into `layer_dub_pipeline.py` GLOBAL PHASE 5 behind
+  `--overlap-speaker-split` (default on except `--baseline v3.2`); analysis-only, never
+  touches timing/placement/mixing. `test_overlap_speaker_split.py` passes (CPU; the
+  SepFormer-backend-mocked tests skip cleanly where `speechbrain`/`torch`/`librosa` aren't
+  all installed, same as documented on `main`).
+- **Items 41/42 (voice order + fingerprint-gated retries)**: ported `voice_fingerprint_gate.py`
+  and `voice_reference_fallback.py` verbatim into `v3.5.3/`, and a trimmed
+  `voice_reference_resolver.py` (no `build_character_dub_stems`, needs item 24's full stems;
+  adds a `build_line_level_res` adapter so these items don't need them). Wired into
+  `layer_dub_pipeline.py` behind `--voice-source dataset_or_clone` (new default outside
+  `--baseline v3.2`): per-line voice-order decision frozen and enforced (not just logged) as
+  `step_3b_voice_branch`; post-TTS fingerprint identity gate bounded to 2 re-renders as
+  `step_8b_voice_identity_gate`, reusing `late_line_fix.identity_rerender_fits_window()` for
+  the timing check. Fixed a real bug while wiring this in: the WavLM speaker embedder is now
+  kept loaded (not freed for VRAM right after clustering) whenever voice-order cloning is
+  active, so the gate can actually run. `test_v353_voice_order.py` passes.
+- **Item 49 (IndexTTS-2.5 backend)**: new `v3.6/tts_backends.py` (`TTSBackend` interface,
+  `ChatterboxBackend` with zero behaviour change, `IndexTTS25Backend` dual-prompt call shape,
+  `select_best_of_n` 4-gate ranking, `energy_envelope_transfer`), wired into
+  `layer_dub_pipeline.py` behind `--tts-backend {chatterbox,indextts25}` (default
+  `chatterbox`, unchanged) plus `--indextts-emo-alpha`/`--rerank-n`/`--energy-transfer(-strength)`.
+  `test_tts_backends.py` passes, 22/22 on CPU (mocked dispatch + pure logic). Real
+  IndexTTS-2.5 inference needs a GPU and is not run here.
+
+**Not done in this port**: no CPU scorecard (real ChatterboxTTS) or GPU run for any of the
+5 items — every claim above is "CPU-structural / unit-tested", matching how each item is
+still described in `HANDOFF.md`. Item 24's own VAD regression (party/dash `bg_0001`/
+`party_0002`) is unchanged by this port; it is a structural fix, not a re-verified one.
+
+**Why MINOR**: all five items are additive/corrective behind their own flags (several
+default-on, matching `main`'s behavior) and none change `--baseline v3.2`'s reproduction
+path, which stays fully disabled for every one of them.
+
 ### 1.9.0 — 2026-12-31
 
 **What this is**: syncs in 7 commits (via a merge of `main`) that were real-GPU-verified
