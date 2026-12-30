@@ -24,6 +24,13 @@ import torch
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import layer_dub_base as v34
 import multi_character_fixes as fx353
+# v3.6 item 31: real SepFormer-based overlapping-speaker audio separation (analysis-only; does not
+# touch timing/placement/mixing, which were already correct -- see overlap_speaker_split.py docstring).
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "v3.6"))
+try:
+    import overlap_speaker_split as ovsplit
+except Exception:
+    ovsplit = None
 from pipeline_ledger import PipelineLedger
 from baseline_compat import (
     UnifiedRngGuard,
@@ -245,6 +252,9 @@ def main():
     ap.add_argument("--preserve-nonverbals", dest="preserve_nonverbals", action="store_true", default=None)
     ap.add_argument("--no-nonverbals", dest="preserve_nonverbals", action="store_false")
     ap.add_argument("--probe-indextts2", action="store_true", default=False)
+    ap.add_argument("--overlap-speaker-split", dest="overlap_speaker_split", action="store_true", default=None,
+                    help="v3.6 item 31: separate overlapping-speaker audio (SepFormer) before analysing each line; default on except under --baseline v3.2")
+    ap.add_argument("--no-overlap-speaker-split", dest="overlap_speaker_split", action="store_false")
     # v3.5.2 configurable detectors (None = fall back to <show_dataset>/show_config.json, then default)
     ap.add_argument("--emotion-model", dest="emotion_model", default=None,
                     choices=["auto", "wavlm-large-dim", "sensevoice", "emotion2vec", "audeering"])
@@ -525,6 +535,19 @@ def run_pipeline(args, shared_models: dict | None = None):
     with prof.track("anchor_load_and_analysis"):
         anchors = load_precached_anchors_v35(anchor_dir, asr_model, ag_proc, ag_mod, utmos_mod, device)
 
+    # ==================== v3.6 item 31: separate overlapping-speaker audio before analysis ====================
+    _ovsplit_on = bool(args.overlap_speaker_split) if args.overlap_speaker_split is not None else (cfg.baseline != "v3.2")
+    overlap_split_audio: dict = {}
+    if _ovsplit_on and ovsplit is not None and any(d.get("is_overlapping") for d in dialogues):
+        try:
+            overlap_split_audio = ovsplit.split_all_overlap_groups(
+                dialogues, vocals_mono, orig_sr, log=lambda m: print(m, flush=True))
+        except Exception as _e:
+            print(f"[OVERLAP-SPLIT] disabled for this run due to an error: {_e}", flush=True)
+            overlap_split_audio = {}
+    elif _ovsplit_on and ovsplit is None:
+        print("[OVERLAP-SPLIT] overlap_speaker_split module unavailable (v3.6 dir not importable) -- raw mixture kept for overlapping lines", flush=True)
+
     # ==================== GLOBAL PHASE 5: Source Line Voice + Emotion + Speaker Embedding Analysis ====================
     snapped = []
     with prof.track("voice_analysis_source"):
@@ -558,6 +581,13 @@ def run_pipeline(args, shared_models: dict | None = None):
                     seg_an = seg_v
             else:
                 seg_an = seg_v
+            # v3.6 item 31: if this line's analysis window overlaps a sibling speaker's, swap in the
+            # SepFormer-separated single-speaker stream for THIS line's analysis only (gender/age/
+            # emotion/speaker-embedding below). Timing (s0/s1, ko_st/ko_en, seg_v/seg_m) is untouched --
+            # the standing rule is never to change timing, only what we measure from the audio.
+            ov_res = overlap_split_audio.get(d.get("dialogue_id")) if d.get("is_overlapping") else None
+            if ov_res and ov_res.get("accepted") and ov_res.get("audio") is not None and ov_res["audio"].size >= int(0.18 * orig_sr):
+                seg_an = ov_res["audio"]
             feat = v34.analyze_voice_features(seg_an, orig_sr) if has_sp else {}
             ag = v34.predict_age_gender(ag_proc, ag_mod, seg_an, orig_sr, device) if has_sp else {}
             ser_emo, ser_conf = v34.predict_ser_emotion(ser_fe, ser_mod, seg_an, orig_sr, device) if has_sp else ("neu", 0.0)
@@ -597,6 +627,8 @@ def run_pipeline(args, shared_models: dict | None = None):
                 "is_bg_speech": bool(d.get("is_bg_speech", False)),
                 "is_overlapping": bool(d.get("is_overlapping", False)),
                 "overlap_scene_group": d.get("overlap_scene_group"),
+                "overlap_speaker_split_accepted": bool(ov_res.get("accepted")) if ov_res else False,
+                "overlap_speaker_split_reason": (ov_res.get("reason") if ov_res else None),
                 "orig_vocals_rms_db": round(v34.rms_db(seg_v), 2),
                 "orig_mix_rms_db": round(v34.rms_db(seg_m), 2),
                 "orig_gender": orig_g,
