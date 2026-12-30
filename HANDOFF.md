@@ -492,3 +492,20 @@ The user works on **Windows with PowerShell**, codes in **Cursor and VS Code**, 
 | 7 | Fix the s3tokenizer dtype issue and finish the R0–R5 ladder; trace K=4 startup; test batched TTS. |
 | 8 | Port proven features into `main` (CLI + web UI) as clean, separately versioned changes. Do not merge PR #32. |
 | 9 | Run a dialogue-heavy 10-minute check, then full K2 Episode 1, measuring against the 30-minute goal. |
+
+## 11. How audio is judged (no human listening)
+
+Grok Bot could not literally hear audio. Every "I checked the audio" meant measuring each dubbed line with scripts and comparing it with the source line and fixed thresholds. Claude should do the same, then ask the user to listen for anything the numbers can't show ("needs a listen" in section 6).
+
+| Check | Method | Where |
+|---|---|---|
+| Words / names (BACK_ASR) | Whisper transcribes the dub; word overlap ≥ 0.85 plus proper-noun check | `M/compare_metadata_v35.py`, `M/layer_dub_v34.py` (`check_proper_nouns_heard`) |
+| Robotic sound (ROBOTIC) | UTMOS naturalness MOS predictor (1–5) | `M/compare_metadata_v35.py` |
+| Same voice / identity | WavLM speaker embeddings, cosine vs the character fingerprint | `M/layer_dub_v35.py` (identity gate), show dataset |
+| Gender / age / pitch | F0 tracking (Hz, semitone distance to the original actor, gate ≤ 4 st) plus gender model (`w2v_gender_conf`) | `M/compare_metadata_v35.py`, `M/poc_detectors_v352.py` |
+| Timing | VAD on the source gives the active start/end; dub placed start/end must not be late (> +150 ms), overlap or start early | ledger + `layered_sync_report_*.json` |
+| Loudness | Per-stem level vs the original speaker | `M/layer_dub_v35.py` (v3.5.3.2) |
+| Emotion | SenseVoice / emotion2vec on source and dub, plus expression score (pitch range, energy dynamics) | `M/v35_emotion_and_chunking.py`, `LP/v3.x/tools/expression_metric.py` |
+| Non-verbal | Laughs/screams detected and verified to keep the original audio | `M/layer_dub_v35.py` (v3.5.3.5) |
+
+Run all of it per scene with `LP/v3.x/tools/cpu_scorecard.sh`; outputs are the per-line scorecard and ledger. When the user reports a problem, rerun the scorecard on that scene and read that line's row before changing anything.
