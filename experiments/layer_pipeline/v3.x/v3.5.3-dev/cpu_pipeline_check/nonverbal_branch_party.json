@@ -1,0 +1,66 @@
+[
+  {
+    "start": 2.2,
+    "end": 2.35,
+    "rms_db": -30.9,
+    "kind": "nonverbal"
+  },
+  {
+    "start": 4.7,
+    "end": 4.85,
+    "rms_db": -31.5,
+    "kind": "nonverbal"
+  },
+  {
+    "start": 5.7,
+    "end": 5.9,
+    "rms_db": -33.9,
+    "kind": "nonverbal"
+  },
+  {
+    "start": 6.05,
+    "end": 6.65,
+    "rms_db": -31.9,
+    "kind": "nonverbal"
+  },
+  {
+    "start": 7.45,
+    "end": 7.6,
+    "rms_db": -33.9,
+    "kind": "nonverbal"
+  },
+  {
+    "start": 12.8,
+    "end": 12.95,
+    "rms_db": -31.4,
+    "kind": "nonverbal"
+  },
+  {
+    "start": 14.15,
+    "end": 14.3,
+    "rms_db": -31.7,
+    "kind": "nonverbal"
+  },
+  {
+    "start": 14.45,
+    "end": 14.65,
+    "rms_db": -29.7,
+    "kind": "nonverbal"
+  },
+  {
+    "start": 15.15,
+    "end": 15.256,
+    "rms_db": -29.3,
+    "kind": "nonverbal"
+  },
+  {
+    "start": 15.256,
+    "end": 21.064,
+    "kind": "nonverbal",
+    "dialogue_id": "bg_0004",
+    "src_asr": "진짜 바삭해",
+    "reason": "nonverbal_vocalisation(scream_or_vocalisation_text; words=0; detector=yes): '으아아아아아'",
+    "preserve_original": true,
+    "rms_db": -33.5
+  }
+]

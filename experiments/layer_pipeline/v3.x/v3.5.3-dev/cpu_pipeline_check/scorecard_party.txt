@@ -1,0 +1,38 @@
+=== SIDE-BY-SIDE SOURCE vs TARGET METADATA REPORT (v3.5.3-dev party CPU pre-TTS non-verbal check only) ===
+Total lines: 0 | All-Column PASS (Wasim Timing Rule): 0/0 | Core PASS: 0/0 | Timing PASS (No Late/Overlap): 0/0
++/-150ms (Wasim rule: early end = PASS): 0/0 | Reference strict +/-150ms: 0/0 | Late (>150ms): 0 | Global Overlaps: 0 | [RED] UNFILLED Gaps (>150ms early): 0/0 | Median End Delta: +0 ms
+Emotion PASS: 0/0 | Emotion Cat Match: 0/0 | Intensity Match: 0/0 | Mean EmoCos: 0.000 | Mean dArousal: 0.000
+1s-Sweep Source Leaks: 0 | 1s-Sweep Silence Windows: 5 | Characters: None | Elapsed: Nones (L3=Nones)
+
+--- ISSUE TAXONOMY ---
+  NONE (100% CLEAN!)
+
+--- REMAINING FAILING CELLS PER COLUMN ---
+  MEANING       fail  0/0: -
+  BACK_ASR      fail  0/0: -
+  GENDER        fail  0/0: -
+  TRUNC         fail  0/0: -
+  OVERLAP       fail  0/0: -
+  TIMING_LATE   fail  0/0: -
+  PM150_WASIM   fail  0/0: -
+  PM150_STRICT  fail  0/0: -
+  EMOTION       fail  0/0: -
+  ROBOTIC       fail  0/0: -
+  AGE           fail  0/0: -
+  EARLY_ONSET   fail  0/0: -
+  INTERNAL_SILENCE fail  0/0: -
+  PITCH_DISTANCE fail  0/0: -
+
+--- PER-LINE TABLE ---
+ID         Char          EndMs GapFlag                     Ko->EnF0   G TargetEmo  SER      dAro   Cos UTMOS Calls Fails
+nonverbal_1 nonverbal    PASS (preserved): original audio kept (nonverbal)
+nonverbal_2 nonverbal    PASS (preserved): original audio kept (nonverbal)
+nonverbal_3 nonverbal    PASS (preserved): original audio kept (nonverbal)
+nonverbal_4 nonverbal    PASS (preserved): original audio kept (nonverbal)
+nonverbal_5 nonverbal    PASS (preserved): original audio kept (nonverbal)
+nonverbal_6 nonverbal    PASS (preserved): original audio kept (nonverbal)
+nonverbal_7 nonverbal    PASS (preserved): original audio kept (nonverbal)
+nonverbal_8 nonverbal    PASS (preserved): original audio kept (nonverbal)
+nonverbal_9 nonverbal    PASS (preserved): original audio kept (nonverbal)
+bg_0004    nonverbal    PASS (preserved): original audio kept (nonverbal:laughter/vocalization)
+Preserved non-verbal lines counted as PASS: 10

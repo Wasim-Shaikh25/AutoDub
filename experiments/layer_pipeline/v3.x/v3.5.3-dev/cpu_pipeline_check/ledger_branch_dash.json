@@ -1,0 +1,1270 @@
+{
+  "prefix": "cpu_dash",
+  "lines": {
+    "dash_0001_s1": {
+      "line_id": "dash_0001_s1",
+      "frozen_fields": {
+        "has_speech": {
+          "value": true,
+          "step": "step_1_speech_detect"
+        },
+        "decision": {
+          "value": "dub",
+          "step": "step_1_speech_detect"
+        },
+        "speech_evidence": {
+          "value": {
+            "vocals_db": -29.8,
+            "reason": "clear_vocals_energy"
+          },
+          "step": "step_1_speech_detect"
+        },
+        "ko_asr": {
+          "value": "안녕히계세요. 안녕히계세요. 안녕히계세요.",
+          "step": "step_2_source_asr"
+        },
+        "source_lang": {
+          "value": "ko",
+          "step": "step_2_source_asr"
+        },
+        "verified": {
+          "value": true,
+          "step": "step_2_source_asr"
+        },
+        "character": {
+          "value": "show_char_001_F",
+          "step": "step_3b_voice_branch"
+        },
+        "source_stem": {
+          "value": "char_01",
+          "step": "step_3b_voice_branch"
+        },
+        "fingerprint_found": {
+          "value": true,
+          "step": "step_3b_voice_branch"
+        },
+        "fingerprint_similarity": {
+          "value": 0.826,
+          "step": "step_3b_voice_branch"
+        },
+        "dataset_character": {
+          "value": "show_char_001_F",
+          "step": "step_3b_voice_branch"
+        },
+        "has_words": {
+          "value": true,
+          "step": "step_3b_voice_branch"
+        },
+        "voice_branch": {
+          "value": "1_dataset_fingerprint",
+          "step": "step_3b_voice_branch"
+        },
+        "voice": {
+          "value": "stored:show_char_001_F",
+          "step": "step_3b_voice_branch"
+        },
+        "reason": {
+          "value": "character fingerprint found in show dataset (show_char_001_F, cos 0.826)",
+          "step": "step_3b_voice_branch"
+        },
+        "nonverbal": {
+          "value": false,
+          "step": "step_3b_voice_branch"
+        },
+        "nonverbal_reason": {
+          "value": "",
+          "step": "step_3b_voice_branch"
+        },
+        "nonverbal_evidence": {
+          "value": [
+            "E4_repeated_token:안녕히계세요"
+          ],
+          "step": "step_3b_voice_branch"
+        },
+        "character_id": {
+          "value": "show_char_001_F",
+          "step": "step_3_voice_lock"
+        },
+        "orig_gender": {
+          "value": "F",
+          "step": "step_3_voice_lock"
+        },
+        "orig_age_band": {
+          "value": "adult",
+          "step": "step_3_voice_lock"
+        },
+        "locked_anchor": {
+          "value": "clone::show_char_001_F",
+          "step": "step_3_voice_lock"
+        },
+        "orig_f0_hz": {
+          "value": 337.2,
+          "step": "step_3_voice_lock"
+        },
+        "target_emo_cat": {
+          "value": "surprised",
+          "step": "step_4_emotion_target"
+        },
+        "target_intensity": {
+          "value": 0.416,
+          "step": "step_4_emotion_target"
+        },
+        "target_arousal": {
+          "value": 0.888,
+          "step": "step_4_emotion_target"
+        },
+        "target_valence": {
+          "value": 0.779,
+          "step": "step_4_emotion_target"
+        },
+        "ko_ser_emo": {
+          "value": "ang",
+          "step": "step_4_emotion_target"
+        },
+        "emotion_fusion": {
+          "value": {
+            "final_emotion": "surprised",
+            "final_polarity": "pos",
+            "final_intensity": 0.416,
+            "intensity_source": "wavlm-large-dim(arousal,dominance)",
+            "category_owner": "dims+text (SenseVoice raw unknown)",
+            "fusion_reason": "scene_polarity_agrees_or_neutral",
+            "raw_votes": {
+              "sensevoice": {
+                "cat": "happy",
+                "conf": 1.0,
+                "events": [
+                  "speech"
+                ]
+              },
+              "emotion2vec": null,
+              "dims": {
+                "arousal": 0.888,
+                "dominance": 0.753,
+                "valence": 0.779,
+                "aro_z": -0.30365075743722797,
+                "dom_z": -0.4071666024923167,
+                "val_z": 1.2217970551132573
+              },
+              "scene_text": {
+                "cat": "neutral"
+              },
+              "legacy": {
+                "cat": "ang"
+              }
+            },
+            "v353_emotion": {
+              "previous_pipeline_emotion": "happy",
+              "source_stem": "char_01",
+              "sensevoice_raw": "emo_unknown",
+              "sensevoice_forced": "happy",
+              "dims": {
+                "arousal": 0.815,
+                "dominance": 0.693,
+                "valence": 0.713
+              },
+              "text_polarity": "neu",
+              "topic_death_violence_accusation": false,
+              "reason": "SenseVoice raw unknown; forced label 'happy' ignored; high arousal 0.81 + positive valence 0.71 -> surprised"
+            }
+          },
+          "step": "step_4_emotion_target"
+        },
+        "ref_text": {
+          "value": "Is she the daughter of Ume Hye-rin?",
+          "step": "step_5_translate_meaning"
+        },
+        "target_lang": {
+          "value": "en",
+          "step": "step_5_translate_meaning"
+        }
+      },
+      "steps": {
+        "step_1_speech_detect": {
+          "frozen": true,
+          "ts": "07:18:04",
+          "data": {
+            "has_speech": true,
+            "decision": "dub",
+            "speech_evidence": {
+              "vocals_db": -29.8,
+              "reason": "clear_vocals_energy"
+            }
+          }
+        },
+        "step_2_source_asr": {
+          "frozen": true,
+          "ts": "07:18:04",
+          "data": {
+            "ko_asr": "안녕히계세요. 안녕히계세요. 안녕히계세요.",
+            "source_lang": "ko",
+            "verified": true
+          }
+        },
+        "step_3b_voice_branch": {
+          "frozen": true,
+          "ts": "07:18:25",
+          "data": {
+            "character": "show_char_001_F",
+            "source_stem": "char_01",
+            "fingerprint_found": true,
+            "fingerprint_similarity": 0.826,
+            "dataset_character": "show_char_001_F",
+            "has_words": true,
+            "voice_branch": "1_dataset_fingerprint",
+            "voice": "stored:show_char_001_F",
+            "reason": "character fingerprint found in show dataset (show_char_001_F, cos 0.826)",
+            "nonverbal": false,
+            "nonverbal_reason": "",
+            "nonverbal_evidence": [
+              "E4_repeated_token:안녕히계세요"
+            ]
+          }
+        },
+        "step_3_voice_lock": {
+          "frozen": true,
+          "ts": "07:18:26",
+          "data": {
+            "character_id": "show_char_001_F",
+            "orig_gender": "F",
+            "orig_age_band": "adult",
+            "locked_anchor": "clone::show_char_001_F",
+            "orig_f0_hz": 337.2
+          }
+        },
+        "step_4_emotion_target": {
+          "frozen": true,
+          "ts": "07:18:26",
+          "data": {
+            "target_emo_cat": "surprised",
+            "target_intensity": 0.416,
+            "target_arousal": 0.888,
+            "target_valence": 0.779,
+            "ko_ser_emo": "ang",
+            "emotion_fusion": {
+              "final_emotion": "surprised",
+              "final_polarity": "pos",
+              "final_intensity": 0.416,
+              "intensity_source": "wavlm-large-dim(arousal,dominance)",
+              "category_owner": "dims+text (SenseVoice raw unknown)",
+              "fusion_reason": "scene_polarity_agrees_or_neutral",
+              "raw_votes": {
+                "sensevoice": {
+                  "cat": "happy",
+                  "conf": 1.0,
+                  "events": [
+                    "speech"
+                  ]
+                },
+                "emotion2vec": null,
+                "dims": {
+                  "arousal": 0.888,
+                  "dominance": 0.753,
+                  "valence": 0.779,
+                  "aro_z": -0.30365075743722797,
+                  "dom_z": -0.4071666024923167,
+                  "val_z": 1.2217970551132573
+                },
+                "scene_text": {
+                  "cat": "neutral"
+                },
+                "legacy": {
+                  "cat": "ang"
+                }
+              },
+              "v353_emotion": {
+                "previous_pipeline_emotion": "happy",
+                "source_stem": "char_01",
+                "sensevoice_raw": "emo_unknown",
+                "sensevoice_forced": "happy",
+                "dims": {
+                  "arousal": 0.815,
+                  "dominance": 0.693,
+                  "valence": 0.713
+                },
+                "text_polarity": "neu",
+                "topic_death_violence_accusation": false,
+                "reason": "SenseVoice raw unknown; forced label 'happy' ignored; high arousal 0.81 + positive valence 0.71 -> surprised"
+              }
+            }
+          }
+        },
+        "step_5_translate_meaning": {
+          "frozen": true,
+          "ts": "07:18:26",
+          "data": {
+            "ref_text": "Is she the daughter of Ume Hye-rin?",
+            "target_lang": "en"
+          }
+        }
+      }
+    },
+    "dash_0001_s2": {
+      "line_id": "dash_0001_s2",
+      "frozen_fields": {
+        "has_speech": {
+          "value": true,
+          "step": "step_1_speech_detect"
+        },
+        "decision": {
+          "value": "dub",
+          "step": "step_1_speech_detect"
+        },
+        "speech_evidence": {
+          "value": {
+            "vocals_db": -29.7,
+            "reason": "clear_vocals_energy"
+          },
+          "step": "step_1_speech_detect"
+        },
+        "ko_asr": {
+          "value": "",
+          "step": "step_2_source_asr"
+        },
+        "source_lang": {
+          "value": "ko",
+          "step": "step_2_source_asr"
+        },
+        "verified": {
+          "value": true,
+          "step": "step_2_source_asr"
+        },
+        "character": {
+          "value": "show_char_004_F",
+          "step": "step_3b_voice_branch"
+        },
+        "source_stem": {
+          "value": "char_02",
+          "step": "step_3b_voice_branch"
+        },
+        "fingerprint_found": {
+          "value": true,
+          "step": "step_3b_voice_branch"
+        },
+        "fingerprint_similarity": {
+          "value": 1.0,
+          "step": "step_3b_voice_branch"
+        },
+        "dataset_character": {
+          "value": "show_char_004_F",
+          "step": "step_3b_voice_branch"
+        },
+        "has_words": {
+          "value": true,
+          "step": "step_3b_voice_branch"
+        },
+        "voice_branch": {
+          "value": "1_dataset_fingerprint",
+          "step": "step_3b_voice_branch"
+        },
+        "voice": {
+          "value": "stored:show_char_004_F",
+          "step": "step_3b_voice_branch"
+        },
+        "reason": {
+          "value": "character fingerprint found in show dataset (show_char_004_F, cos 1.0)",
+          "step": "step_3b_voice_branch"
+        },
+        "nonverbal": {
+          "value": false,
+          "step": "step_3b_voice_branch"
+        },
+        "nonverbal_reason": {
+          "value": "",
+          "step": "step_3b_voice_branch"
+        },
+        "nonverbal_evidence": {
+          "value": [],
+          "step": "step_3b_voice_branch"
+        },
+        "character_id": {
+          "value": "show_char_004_F",
+          "step": "step_3_voice_lock"
+        },
+        "orig_gender": {
+          "value": "F",
+          "step": "step_3_voice_lock"
+        },
+        "orig_age_band": {
+          "value": "adult",
+          "step": "step_3_voice_lock"
+        },
+        "locked_anchor": {
+          "value": "clone::show_char_004_F",
+          "step": "step_3_voice_lock"
+        },
+        "orig_f0_hz": {
+          "value": 481.0,
+          "step": "step_3_voice_lock"
+        },
+        "target_emo_cat": {
+          "value": "sad",
+          "step": "step_4_emotion_target"
+        },
+        "target_intensity": {
+          "value": 0.921,
+          "step": "step_4_emotion_target"
+        },
+        "target_arousal": {
+          "value": 0.963,
+          "step": "step_4_emotion_target"
+        },
+        "target_valence": {
+          "value": 0.251,
+          "step": "step_4_emotion_target"
+        },
+        "ko_ser_emo": {
+          "value": "hap",
+          "step": "step_4_emotion_target"
+        },
+        "emotion_fusion": {
+          "value": {
+            "final_emotion": "sad",
+            "final_polarity": "pos",
+            "final_intensity": 0.921,
+            "intensity_source": "wavlm-large-dim(arousal,dominance)",
+            "category_owner": "dims+text (SenseVoice raw unknown)",
+            "fusion_reason": "dims_polarity_disagree_logged:happy(pos) vs dims(neg); confident sensevoice kept; scene_polarity_agrees_or_neutral",
+            "raw_votes": {
+              "sensevoice": {
+                "cat": "happy",
+                "conf": 1.0,
+                "events": [
+                  "speech"
+                ]
+              },
+              "emotion2vec": null,
+              "dims": {
+                "arousal": 0.963,
+                "dominance": 0.823,
+                "valence": 0.251,
+                "aro_z": 1.676678134400831,
+                "dom_z": 1.704068229225009,
+                "val_z": -1.025968828712449
+              },
+              "scene_text": {
+                "cat": "happy"
+              },
+              "legacy": {
+                "cat": "hap"
+              }
+            },
+            "v353_emotion": {
+              "previous_pipeline_emotion": "happy",
+              "source_stem": "char_02",
+              "sensevoice_raw": "emo_unknown",
+              "sensevoice_forced": "surprised",
+              "dims": {
+                "arousal": 0.833,
+                "dominance": 0.716,
+                "valence": 0.449
+              },
+              "text_polarity": "neu",
+              "topic_death_violence_accusation": false,
+              "reason": "SenseVoice raw unknown; forced label 'surprised' ignored; high arousal 0.83 + negative valence 0.45 -> angry (never happy); nearby death-topic line(s) dash_0002_s1 with negative audio valence: angry->sad"
+            }
+          },
+          "step": "step_4_emotion_target"
+        },
+        "ref_text": {
+          "value": "What's the relationship with Ume Hye-rin?",
+          "step": "step_5_translate_meaning"
+        },
+        "target_lang": {
+          "value": "en",
+          "step": "step_5_translate_meaning"
+        }
+      },
+      "steps": {
+        "step_1_speech_detect": {
+          "frozen": true,
+          "ts": "07:18:04",
+          "data": {
+            "has_speech": true,
+            "decision": "dub",
+            "speech_evidence": {
+              "vocals_db": -29.7,
+              "reason": "clear_vocals_energy"
+            }
+          }
+        },
+        "step_2_source_asr": {
+          "frozen": true,
+          "ts": "07:18:04",
+          "data": {
+            "ko_asr": "",
+            "source_lang": "ko",
+            "verified": true
+          }
+        },
+        "step_3b_voice_branch": {
+          "frozen": true,
+          "ts": "07:18:25",
+          "data": {
+            "character": "show_char_004_F",
+            "source_stem": "char_02",
+            "fingerprint_found": true,
+            "fingerprint_similarity": 1.0,
+            "dataset_character": "show_char_004_F",
+            "has_words": true,
+            "voice_branch": "1_dataset_fingerprint",
+            "voice": "stored:show_char_004_F",
+            "reason": "character fingerprint found in show dataset (show_char_004_F, cos 1.0)",
+            "nonverbal": false,
+            "nonverbal_reason": "",
+            "nonverbal_evidence": []
+          }
+        },
+        "step_3_voice_lock": {
+          "frozen": true,
+          "ts": "07:18:26",
+          "data": {
+            "character_id": "show_char_004_F",
+            "orig_gender": "F",
+            "orig_age_band": "adult",
+            "locked_anchor": "clone::show_char_004_F",
+            "orig_f0_hz": 481.0
+          }
+        },
+        "step_4_emotion_target": {
+          "frozen": true,
+          "ts": "07:18:26",
+          "data": {
+            "target_emo_cat": "sad",
+            "target_intensity": 0.921,
+            "target_arousal": 0.963,
+            "target_valence": 0.251,
+            "ko_ser_emo": "hap",
+            "emotion_fusion": {
+              "final_emotion": "sad",
+              "final_polarity": "pos",
+              "final_intensity": 0.921,
+              "intensity_source": "wavlm-large-dim(arousal,dominance)",
+              "category_owner": "dims+text (SenseVoice raw unknown)",
+              "fusion_reason": "dims_polarity_disagree_logged:happy(pos) vs dims(neg); confident sensevoice kept; scene_polarity_agrees_or_neutral",
+              "raw_votes": {
+                "sensevoice": {
+                  "cat": "happy",
+                  "conf": 1.0,
+                  "events": [
+                    "speech"
+                  ]
+                },
+                "emotion2vec": null,
+                "dims": {
+                  "arousal": 0.963,
+                  "dominance": 0.823,
+                  "valence": 0.251,
+                  "aro_z": 1.676678134400831,
+                  "dom_z": 1.704068229225009,
+                  "val_z": -1.025968828712449
+                },
+                "scene_text": {
+                  "cat": "happy"
+                },
+                "legacy": {
+                  "cat": "hap"
+                }
+              },
+              "v353_emotion": {
+                "previous_pipeline_emotion": "happy",
+                "source_stem": "char_02",
+                "sensevoice_raw": "emo_unknown",
+                "sensevoice_forced": "surprised",
+                "dims": {
+                  "arousal": 0.833,
+                  "dominance": 0.716,
+                  "valence": 0.449
+                },
+                "text_polarity": "neu",
+                "topic_death_violence_accusation": false,
+                "reason": "SenseVoice raw unknown; forced label 'surprised' ignored; high arousal 0.83 + negative valence 0.45 -> angry (never happy); nearby death-topic line(s) dash_0002_s1 with negative audio valence: angry->sad"
+              }
+            }
+          }
+        },
+        "step_5_translate_meaning": {
+          "frozen": true,
+          "ts": "07:18:26",
+          "data": {
+            "ref_text": "What's the relationship with Ume Hye-rin?",
+            "target_lang": "en"
+          }
+        }
+      }
+    },
+    "dash_0002_s1": {
+      "line_id": "dash_0002_s1",
+      "frozen_fields": {
+        "has_speech": {
+          "value": true,
+          "step": "step_1_speech_detect"
+        },
+        "decision": {
+          "value": "dub",
+          "step": "step_1_speech_detect"
+        },
+        "speech_evidence": {
+          "value": {
+            "vocals_db": -27.5,
+            "reason": "clear_vocals_energy"
+          },
+          "step": "step_1_speech_detect"
+        },
+        "ko_asr": {
+          "value": "",
+          "step": "step_2_source_asr"
+        },
+        "source_lang": {
+          "value": "ko",
+          "step": "step_2_source_asr"
+        },
+        "verified": {
+          "value": true,
+          "step": "step_2_source_asr"
+        },
+        "character": {
+          "value": "show_char_001_F",
+          "step": "step_3b_voice_branch"
+        },
+        "source_stem": {
+          "value": "char_01",
+          "step": "step_3b_voice_branch"
+        },
+        "fingerprint_found": {
+          "value": true,
+          "step": "step_3b_voice_branch"
+        },
+        "fingerprint_similarity": {
+          "value": 0.826,
+          "step": "step_3b_voice_branch"
+        },
+        "dataset_character": {
+          "value": "show_char_001_F",
+          "step": "step_3b_voice_branch"
+        },
+        "has_words": {
+          "value": true,
+          "step": "step_3b_voice_branch"
+        },
+        "voice_branch": {
+          "value": "1_dataset_fingerprint",
+          "step": "step_3b_voice_branch"
+        },
+        "voice": {
+          "value": "stored:show_char_001_F",
+          "step": "step_3b_voice_branch"
+        },
+        "reason": {
+          "value": "character fingerprint found in show dataset (show_char_001_F, cos 0.826)",
+          "step": "step_3b_voice_branch"
+        },
+        "nonverbal": {
+          "value": false,
+          "step": "step_3b_voice_branch"
+        },
+        "nonverbal_reason": {
+          "value": "",
+          "step": "step_3b_voice_branch"
+        },
+        "nonverbal_evidence": {
+          "value": [],
+          "step": "step_3b_voice_branch"
+        },
+        "character_id": {
+          "value": "show_char_001_F",
+          "step": "step_3_voice_lock"
+        },
+        "orig_gender": {
+          "value": "F",
+          "step": "step_3_voice_lock"
+        },
+        "orig_age_band": {
+          "value": "adult",
+          "step": "step_3_voice_lock"
+        },
+        "locked_anchor": {
+          "value": "clone::show_char_001_F",
+          "step": "step_3_voice_lock"
+        },
+        "orig_f0_hz": {
+          "value": 309.2,
+          "step": "step_3_voice_lock"
+        },
+        "target_emo_cat": {
+          "value": "sad",
+          "step": "step_4_emotion_target"
+        },
+        "target_intensity": {
+          "value": 0.299,
+          "step": "step_4_emotion_target"
+        },
+        "target_arousal": {
+          "value": 0.863,
+          "step": "step_4_emotion_target"
+        },
+        "target_valence": {
+          "value": 0.27,
+          "step": "step_4_emotion_target"
+        },
+        "ko_ser_emo": {
+          "value": "hap",
+          "step": "step_4_emotion_target"
+        },
+        "emotion_fusion": {
+          "value": {
+            "final_emotion": "sad",
+            "final_polarity": "neg",
+            "final_intensity": 0.299,
+            "intensity_source": "wavlm-large-dim(arousal,dominance)",
+            "category_owner": "dims+text (SenseVoice raw unknown)",
+            "fusion_reason": "dims_polarity_disagree_logged:happy(pos) vs dims(neg); confident sensevoice kept; scene_polarity_disagree_logged:sad(neg) vs happy(pos); dims kept",
+            "raw_votes": {
+              "sensevoice": {
+                "cat": "happy",
+                "conf": 1.0,
+                "events": [
+                  "speech"
+                ]
+              },
+              "emotion2vec": null,
+              "dims": {
+                "arousal": 0.863,
+                "dominance": 0.752,
+                "valence": 0.27,
+                "aro_z": -0.9637603880499153,
+                "dom_z": -0.4373271000882785,
+                "val_z": -0.9450833139535695
+              },
+              "scene_text": {
+                "cat": "sad"
+              },
+              "legacy": {
+                "cat": "hap"
+              }
+            },
+            "v353_emotion": {
+              "previous_pipeline_emotion": "happy",
+              "source_stem": "char_01",
+              "sensevoice_raw": "emo_unknown",
+              "sensevoice_forced": "happy",
+              "dims": {
+                "arousal": 0.866,
+                "dominance": 0.779,
+                "valence": 0.795
+              },
+              "text_polarity": "neg",
+              "topic_death_violence_accusation": true,
+              "reason": "SenseVoice raw unknown; forced label 'happy' ignored; high arousal 0.87 + positive valence 0.80 -> happy; dims valence 0.80 (pos) disagrees with text polarity neg: text+scene context wins category happy->sad; dims keep intensity"
+            }
+          },
+          "step": "step_4_emotion_target"
+        },
+        "ref_text": {
+          "value": "Did Ume Hye-rin kill herself?",
+          "step": "step_5_translate_meaning"
+        },
+        "target_lang": {
+          "value": "en",
+          "step": "step_5_translate_meaning"
+        }
+      },
+      "steps": {
+        "step_1_speech_detect": {
+          "frozen": true,
+          "ts": "07:18:04",
+          "data": {
+            "has_speech": true,
+            "decision": "dub",
+            "speech_evidence": {
+              "vocals_db": -27.5,
+              "reason": "clear_vocals_energy"
+            }
+          }
+        },
+        "step_2_source_asr": {
+          "frozen": true,
+          "ts": "07:18:04",
+          "data": {
+            "ko_asr": "",
+            "source_lang": "ko",
+            "verified": true
+          }
+        },
+        "step_3b_voice_branch": {
+          "frozen": true,
+          "ts": "07:18:25",
+          "data": {
+            "character": "show_char_001_F",
+            "source_stem": "char_01",
+            "fingerprint_found": true,
+            "fingerprint_similarity": 0.826,
+            "dataset_character": "show_char_001_F",
+            "has_words": true,
+            "voice_branch": "1_dataset_fingerprint",
+            "voice": "stored:show_char_001_F",
+            "reason": "character fingerprint found in show dataset (show_char_001_F, cos 0.826)",
+            "nonverbal": false,
+            "nonverbal_reason": "",
+            "nonverbal_evidence": []
+          }
+        },
+        "step_3_voice_lock": {
+          "frozen": true,
+          "ts": "07:18:26",
+          "data": {
+            "character_id": "show_char_001_F",
+            "orig_gender": "F",
+            "orig_age_band": "adult",
+            "locked_anchor": "clone::show_char_001_F",
+            "orig_f0_hz": 309.2
+          }
+        },
+        "step_4_emotion_target": {
+          "frozen": true,
+          "ts": "07:18:26",
+          "data": {
+            "target_emo_cat": "sad",
+            "target_intensity": 0.299,
+            "target_arousal": 0.863,
+            "target_valence": 0.27,
+            "ko_ser_emo": "hap",
+            "emotion_fusion": {
+              "final_emotion": "sad",
+              "final_polarity": "neg",
+              "final_intensity": 0.299,
+              "intensity_source": "wavlm-large-dim(arousal,dominance)",
+              "category_owner": "dims+text (SenseVoice raw unknown)",
+              "fusion_reason": "dims_polarity_disagree_logged:happy(pos) vs dims(neg); confident sensevoice kept; scene_polarity_disagree_logged:sad(neg) vs happy(pos); dims kept",
+              "raw_votes": {
+                "sensevoice": {
+                  "cat": "happy",
+                  "conf": 1.0,
+                  "events": [
+                    "speech"
+                  ]
+                },
+                "emotion2vec": null,
+                "dims": {
+                  "arousal": 0.863,
+                  "dominance": 0.752,
+                  "valence": 0.27,
+                  "aro_z": -0.9637603880499153,
+                  "dom_z": -0.4373271000882785,
+                  "val_z": -0.9450833139535695
+                },
+                "scene_text": {
+                  "cat": "sad"
+                },
+                "legacy": {
+                  "cat": "hap"
+                }
+              },
+              "v353_emotion": {
+                "previous_pipeline_emotion": "happy",
+                "source_stem": "char_01",
+                "sensevoice_raw": "emo_unknown",
+                "sensevoice_forced": "happy",
+                "dims": {
+                  "arousal": 0.866,
+                  "dominance": 0.779,
+                  "valence": 0.795
+                },
+                "text_polarity": "neg",
+                "topic_death_violence_accusation": true,
+                "reason": "SenseVoice raw unknown; forced label 'happy' ignored; high arousal 0.87 + positive valence 0.80 -> happy; dims valence 0.80 (pos) disagrees with text polarity neg: text+scene context wins category happy->sad; dims keep intensity"
+              }
+            }
+          }
+        },
+        "step_5_translate_meaning": {
+          "frozen": true,
+          "ts": "07:18:26",
+          "data": {
+            "ref_text": "Did Ume Hye-rin kill herself?",
+            "target_lang": "en"
+          }
+        }
+      }
+    },
+    "dash_0002_s2": {
+      "line_id": "dash_0002_s2",
+      "frozen_fields": {
+        "has_speech": {
+          "value": true,
+          "step": "step_1_speech_detect"
+        },
+        "decision": {
+          "value": "dub",
+          "step": "step_1_speech_detect"
+        },
+        "speech_evidence": {
+          "value": {
+            "vocals_db": -28.8,
+            "reason": "clear_vocals_energy"
+          },
+          "step": "step_1_speech_detect"
+        },
+        "ko_asr": {
+          "value": "",
+          "step": "step_2_source_asr"
+        },
+        "source_lang": {
+          "value": "ko",
+          "step": "step_2_source_asr"
+        },
+        "verified": {
+          "value": true,
+          "step": "step_2_source_asr"
+        },
+        "character": {
+          "value": "show_char_001_F",
+          "step": "step_3b_voice_branch"
+        },
+        "source_stem": {
+          "value": "char_01",
+          "step": "step_3b_voice_branch"
+        },
+        "fingerprint_found": {
+          "value": true,
+          "step": "step_3b_voice_branch"
+        },
+        "fingerprint_similarity": {
+          "value": 0.826,
+          "step": "step_3b_voice_branch"
+        },
+        "dataset_character": {
+          "value": "show_char_001_F",
+          "step": "step_3b_voice_branch"
+        },
+        "has_words": {
+          "value": true,
+          "step": "step_3b_voice_branch"
+        },
+        "voice_branch": {
+          "value": "1_dataset_fingerprint",
+          "step": "step_3b_voice_branch"
+        },
+        "voice": {
+          "value": "stored:show_char_001_F",
+          "step": "step_3b_voice_branch"
+        },
+        "reason": {
+          "value": "character fingerprint found in show dataset (show_char_001_F, cos 0.826)",
+          "step": "step_3b_voice_branch"
+        },
+        "nonverbal": {
+          "value": false,
+          "step": "step_3b_voice_branch"
+        },
+        "nonverbal_reason": {
+          "value": "",
+          "step": "step_3b_voice_branch"
+        },
+        "nonverbal_evidence": {
+          "value": [],
+          "step": "step_3b_voice_branch"
+        },
+        "character_id": {
+          "value": "show_char_001_F",
+          "step": "step_3_voice_lock"
+        },
+        "orig_gender": {
+          "value": "F",
+          "step": "step_3_voice_lock"
+        },
+        "orig_age_band": {
+          "value": "adult",
+          "step": "step_3_voice_lock"
+        },
+        "locked_anchor": {
+          "value": "clone::show_char_001_F",
+          "step": "step_3_voice_lock"
+        },
+        "orig_f0_hz": {
+          "value": 325.7,
+          "step": "step_3_voice_lock"
+        },
+        "target_emo_cat": {
+          "value": "angry",
+          "step": "step_4_emotion_target"
+        },
+        "target_intensity": {
+          "value": 0.364,
+          "step": "step_4_emotion_target"
+        },
+        "target_arousal": {
+          "value": 0.884,
+          "step": "step_4_emotion_target"
+        },
+        "target_valence": {
+          "value": 0.668,
+          "step": "step_4_emotion_target"
+        },
+        "ko_ser_emo": {
+          "value": "hap",
+          "step": "step_4_emotion_target"
+        },
+        "emotion_fusion": {
+          "value": {
+            "final_emotion": "angry",
+            "final_polarity": "pos",
+            "final_intensity": 0.364,
+            "intensity_source": "wavlm-large-dim(arousal,dominance)",
+            "category_owner": "dims+text (SenseVoice raw unknown)",
+            "fusion_reason": "scene_polarity_agrees_or_neutral",
+            "raw_votes": {
+              "sensevoice": {
+                "cat": "surprised",
+                "conf": 1.0,
+                "events": [
+                  "speech"
+                ]
+              },
+              "emotion2vec": null,
+              "dims": {
+                "arousal": 0.884,
+                "dominance": 0.738,
+                "valence": 0.668,
+                "aro_z": -0.40926829833525796,
+                "dom_z": -0.8595740664317443,
+                "val_z": 0.7492553636271713
+              },
+              "scene_text": {
+                "cat": "shouting"
+              },
+              "legacy": {
+                "cat": "hap"
+              }
+            },
+            "v353_emotion": {
+              "previous_pipeline_emotion": "surprised",
+              "source_stem": "char_01",
+              "sensevoice_raw": "emo_unknown",
+              "sensevoice_forced": "happy",
+              "dims": {
+                "arousal": 0.855,
+                "dominance": 0.748,
+                "valence": 0.746
+              },
+              "text_polarity": "neu",
+              "topic_death_violence_accusation": false,
+              "reason": "SenseVoice raw unknown; forced label 'happy' ignored; text/scene context angry (arousal 0.85, valence 0.75)"
+            }
+          },
+          "step": "step_4_emotion_target"
+        },
+        "ref_text": {
+          "value": "Step aside!",
+          "step": "step_5_translate_meaning"
+        },
+        "target_lang": {
+          "value": "en",
+          "step": "step_5_translate_meaning"
+        }
+      },
+      "steps": {
+        "step_1_speech_detect": {
+          "frozen": true,
+          "ts": "07:18:04",
+          "data": {
+            "has_speech": true,
+            "decision": "dub",
+            "speech_evidence": {
+              "vocals_db": -28.8,
+              "reason": "clear_vocals_energy"
+            }
+          }
+        },
+        "step_2_source_asr": {
+          "frozen": true,
+          "ts": "07:18:04",
+          "data": {
+            "ko_asr": "",
+            "source_lang": "ko",
+            "verified": true
+          }
+        },
+        "step_3b_voice_branch": {
+          "frozen": true,
+          "ts": "07:18:25",
+          "data": {
+            "character": "show_char_001_F",
+            "source_stem": "char_01",
+            "fingerprint_found": true,
+            "fingerprint_similarity": 0.826,
+            "dataset_character": "show_char_001_F",
+            "has_words": true,
+            "voice_branch": "1_dataset_fingerprint",
+            "voice": "stored:show_char_001_F",
+            "reason": "character fingerprint found in show dataset (show_char_001_F, cos 0.826)",
+            "nonverbal": false,
+            "nonverbal_reason": "",
+            "nonverbal_evidence": []
+          }
+        },
+        "step_3_voice_lock": {
+          "frozen": true,
+          "ts": "07:18:26",
+          "data": {
+            "character_id": "show_char_001_F",
+            "orig_gender": "F",
+            "orig_age_band": "adult",
+            "locked_anchor": "clone::show_char_001_F",
+            "orig_f0_hz": 325.7
+          }
+        },
+        "step_4_emotion_target": {
+          "frozen": true,
+          "ts": "07:18:26",
+          "data": {
+            "target_emo_cat": "angry",
+            "target_intensity": 0.364,
+            "target_arousal": 0.884,
+            "target_valence": 0.668,
+            "ko_ser_emo": "hap",
+            "emotion_fusion": {
+              "final_emotion": "angry",
+              "final_polarity": "pos",
+              "final_intensity": 0.364,
+              "intensity_source": "wavlm-large-dim(arousal,dominance)",
+              "category_owner": "dims+text (SenseVoice raw unknown)",
+              "fusion_reason": "scene_polarity_agrees_or_neutral",
+              "raw_votes": {
+                "sensevoice": {
+                  "cat": "surprised",
+                  "conf": 1.0,
+                  "events": [
+                    "speech"
+                  ]
+                },
+                "emotion2vec": null,
+                "dims": {
+                  "arousal": 0.884,
+                  "dominance": 0.738,
+                  "valence": 0.668,
+                  "aro_z": -0.40926829833525796,
+                  "dom_z": -0.8595740664317443,
+                  "val_z": 0.7492553636271713
+                },
+                "scene_text": {
+                  "cat": "shouting"
+                },
+                "legacy": {
+                  "cat": "hap"
+                }
+              },
+              "v353_emotion": {
+                "previous_pipeline_emotion": "surprised",
+                "source_stem": "char_01",
+                "sensevoice_raw": "emo_unknown",
+                "sensevoice_forced": "happy",
+                "dims": {
+                  "arousal": 0.855,
+                  "dominance": 0.748,
+                  "valence": 0.746
+                },
+                "text_polarity": "neu",
+                "topic_death_violence_accusation": false,
+                "reason": "SenseVoice raw unknown; forced label 'happy' ignored; text/scene context angry (arousal 0.85, valence 0.75)"
+              }
+            }
+          }
+        },
+        "step_5_translate_meaning": {
+          "frozen": true,
+          "ts": "07:18:26",
+          "data": {
+            "ref_text": "Step aside!",
+            "target_lang": "en"
+          }
+        }
+      }
+    },
+    "bg_0001": {
+      "line_id": "bg_0001",
+      "frozen_fields": {
+        "character": {
+          "value": "char_01",
+          "step": "step_3b_voice_branch"
+        },
+        "source_stem": {
+          "value": "char_01",
+          "step": "step_3b_voice_branch"
+        },
+        "fingerprint_found": {
+          "value": true,
+          "step": "step_3b_voice_branch"
+        },
+        "fingerprint_similarity": {
+          "value": 0.826,
+          "step": "step_3b_voice_branch"
+        },
+        "dataset_character": {
+          "value": "show_char_001_F",
+          "step": "step_3b_voice_branch"
+        },
+        "has_words": {
+          "value": true,
+          "step": "step_3b_voice_branch"
+        },
+        "voice_branch": {
+          "value": "1_dataset_fingerprint",
+          "step": "step_3b_voice_branch"
+        },
+        "voice": {
+          "value": "stored:show_char_001_F",
+          "step": "step_3b_voice_branch"
+        },
+        "reason": {
+          "value": "character fingerprint found in show dataset (show_char_001_F, cos 0.826)",
+          "step": "step_3b_voice_branch"
+        },
+        "nonverbal": {
+          "value": false,
+          "step": "step_3b_voice_branch"
+        },
+        "nonverbal_reason": {
+          "value": "",
+          "step": "step_3b_voice_branch"
+        },
+        "nonverbal_evidence": {
+          "value": [],
+          "step": "step_3b_voice_branch"
+        },
+        "audit_only_dropped": {
+          "value": true,
+          "step": "step_3b_voice_branch"
+        },
+        "drop_reason": {
+          "value": "low_asr_confidence(no_speech_prob=0.50)",
+          "step": "step_3b_voice_branch"
+        }
+      },
+      "steps": {
+        "step_3b_voice_branch": {
+          "frozen": true,
+          "ts": "07:18:25",
+          "data": {
+            "character": "char_01",
+            "source_stem": "char_01",
+            "fingerprint_found": true,
+            "fingerprint_similarity": 0.826,
+            "dataset_character": "show_char_001_F",
+            "has_words": true,
+            "voice_branch": "1_dataset_fingerprint",
+            "voice": "stored:show_char_001_F",
+            "reason": "character fingerprint found in show dataset (show_char_001_F, cos 0.826)",
+            "nonverbal": false,
+            "nonverbal_reason": "",
+            "nonverbal_evidence": [],
+            "audit_only_dropped": true,
+            "drop_reason": "low_asr_confidence(no_speech_prob=0.50)"
+          }
+        }
+      }
+    }
+  },
+  "conflicts": [],
+  "global_checks": {}
+}

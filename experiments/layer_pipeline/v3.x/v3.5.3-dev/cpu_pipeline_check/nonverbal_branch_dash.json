@@ -1,0 +1,32 @@
+[
+  {
+    "start": 0.1,
+    "end": 0.25,
+    "rms_db": -32.4,
+    "kind": "nonverbal"
+  },
+  {
+    "start": 0.75,
+    "end": 0.9,
+    "rms_db": -27.7,
+    "kind": "nonverbal"
+  },
+  {
+    "start": 1.65,
+    "end": 1.8,
+    "rms_db": -26.9,
+    "kind": "nonverbal"
+  },
+  {
+    "start": 14.6,
+    "end": 14.9,
+    "rms_db": -32.8,
+    "kind": "nonverbal"
+  },
+  {
+    "start": 15.0,
+    "end": 15.15,
+    "rms_db": -34.1,
+    "kind": "nonverbal"
+  }
+]

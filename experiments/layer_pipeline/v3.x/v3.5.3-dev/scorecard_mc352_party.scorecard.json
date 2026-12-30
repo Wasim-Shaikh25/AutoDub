@@ -1,0 +1,47 @@
+{
+  "label": "mc352_party",
+  "n": 4,
+  "all_col_pass": 0,
+  "core_pass": 3,
+  "timing_pass_no_late_overlap": 4,
+  "within_150ms_wasim": 4,
+  "within_150ms_strict": 2,
+  "late_gt_150ms": 0,
+  "global_overlaps": 0,
+  "unfilled_red_gaps": 2,
+  "emo_pass": 1,
+  "leaks": 0,
+  "characters": 2,
+  "failing_cells": {
+    "MEANING": [],
+    "BACK_ASR": [
+      "bg_0005"
+    ],
+    "GENDER": [],
+    "TRUNC": [],
+    "OVERLAP": [],
+    "TIMING_LATE": [],
+    "PM150_WASIM": [],
+    "PM150_STRICT": [
+      "party_0001",
+      "party_0002"
+    ],
+    "EMOTION": [
+      "party_0001",
+      "bg_0002",
+      "party_0002"
+    ],
+    "ROBOTIC": [
+      "party_0002",
+      "bg_0005"
+    ],
+    "AGE": [],
+    "EARLY_ONSET": [],
+    "INTERNAL_SILENCE": [],
+    "PITCH_DISTANCE": [
+      "party_0001",
+      "bg_0002",
+      "bg_0005"
+    ]
+  }
+}

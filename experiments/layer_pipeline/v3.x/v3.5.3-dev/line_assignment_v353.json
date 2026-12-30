@@ -1,0 +1,786 @@
+{
+ "party": {
+  "lines": {
+   "party_0001": {
+    "dialogue_id": "party_0001",
+    "start": 2.967,
+    "end": 4.595,
+    "character": "char_01",
+    "rule": "dominant_stem_energy",
+    "stem_stats": {
+     "char_02": {
+      "energy": 22.23108518961817,
+      "energy_db": 13.47,
+      "f0_hz": 432.2
+     },
+     "char_01": {
+      "energy": 69.64765955600888,
+      "energy_db": 18.43,
+      "f0_hz": 378.5
+     },
+     "char_03": {
+      "energy": 0.0,
+      "energy_db": -120.0,
+      "f0_hz": null
+     }
+    },
+    "source_f0_hz": 378.5,
+    "text": "Champagne for everybody!",
+    "emotion": {
+     "ledger_emotion_decision": "happy",
+     "ledger_emotion_reason": "SenseVoice raw unknown; forced label 'happy' ignored; moderate arousal 0.70, valence 0.49 -> neutral; dims valence 0.49 (neg) disagrees with text polarity pos: text+scene context wins category neutral->happy; dims keep intensity",
+     "text_polarity": "pos",
+     "topic": false,
+     "dims_polarity": "neg",
+     "intensity_arousal": 0.698,
+     "sensevoice_raw": "emo_unknown",
+     "sensevoice_ban_emo_unk": "happy",
+     "sensevoice_input": {
+      "sr": 16000,
+      "channels": 1,
+      "context_start": 2.781,
+      "context_end": 4.781,
+      "context_s": 2.0,
+      "ban_emo_unk": true
+     },
+     "dims": {
+      "arousal": 0.698,
+      "dominance": 0.609,
+      "valence": 0.492
+     },
+     "text_scene": "happy",
+     "final": "happy",
+     "owner": "dims+text (SenseVoice raw unknown)",
+     "reason": "SenseVoice raw unknown; forced label 'happy' ignored; moderate arousal 0.70, valence 0.49 -> neutral"
+    }
+   },
+   "bg_0002": {
+    "dialogue_id": "bg_0002",
+    "start": 2.967,
+    "end": 4.595,
+    "character": "char_01",
+    "rule": "dominant_stem_energy",
+    "stem_stats": {
+     "char_02": {
+      "energy": 22.23108518961817,
+      "energy_db": 13.47,
+      "f0_hz": 432.2
+     },
+     "char_01": {
+      "energy": 69.64765955600888,
+      "energy_db": 18.43,
+      "f0_hz": 378.5
+     },
+     "char_03": {
+      "energy": 0.0,
+      "energy_db": -120.0,
+      "f0_hz": null
+     }
+    },
+    "source_f0_hz": 378.5,
+    "text": "Champagne for everyone",
+    "emotion": {
+     "ledger_emotion_decision": "happy",
+     "ledger_emotion_reason": "SenseVoice raw unknown; forced label 'happy' ignored; moderate arousal 0.70, valence 0.49 -> neutral; dims valence 0.49 (neg) disagrees with text polarity pos: text+scene context wins category neutral->happy; dims keep intensity",
+     "text_polarity": "pos",
+     "topic": false,
+     "dims_polarity": "neg",
+     "intensity_arousal": 0.698,
+     "sensevoice_raw": "emo_unknown",
+     "sensevoice_ban_emo_unk": "happy",
+     "sensevoice_input": {
+      "sr": 16000,
+      "channels": 1,
+      "context_start": 2.781,
+      "context_end": 4.781,
+      "context_s": 2.0,
+      "ban_emo_unk": true
+     },
+     "dims": {
+      "arousal": 0.698,
+      "dominance": 0.609,
+      "valence": 0.492
+     },
+     "text_scene": "happy",
+     "final": "happy",
+     "owner": "dims+text (SenseVoice raw unknown)",
+     "reason": "SenseVoice raw unknown; forced label 'happy' ignored; moderate arousal 0.70, valence 0.49 -> neutral"
+    }
+   },
+   "party_0002": {
+    "dialogue_id": "party_0002",
+    "start": 29.245,
+    "end": 30.125,
+    "character": "char_02",
+    "rule": "fingerprint_identity_correction",
+    "stem_stats": {
+     "char_02": {
+      "energy": 20.777042606845498,
+      "energy_db": 13.18,
+      "f0_hz": 274.7
+     },
+     "char_01": {
+      "energy": 43.36332149989903,
+      "energy_db": 16.37,
+      "f0_hz": 376.3
+     },
+     "char_03": {
+      "energy": 0.0,
+      "energy_db": -120.0,
+      "f0_hz": null
+     }
+    },
+    "source_f0_hz": 274.7,
+    "character_before_fingerprint_check": "char_01",
+    "fingerprint_check": {
+     "cos_own": 0.351,
+     "best_other": "char_02",
+     "cos_best_other": 0.8
+    },
+    "text": "What happened?",
+    "emotion": {
+     "ledger_emotion_decision": "surprised",
+     "ledger_emotion_reason": "SenseVoice raw unknown; forced label 'neutral' ignored; text/scene context surprised, arousal 0.73",
+     "text_polarity": "neu",
+     "topic": false,
+     "dims_polarity": "pos",
+     "intensity_arousal": 0.732,
+     "sensevoice_raw": "emo_unknown",
+     "sensevoice_ban_emo_unk": "neutral",
+     "sensevoice_input": {
+      "sr": 16000,
+      "channels": 1,
+      "context_start": 28.685,
+      "context_end": 30.685,
+      "context_s": 2.0,
+      "ban_emo_unk": true
+     },
+     "dims": {
+      "arousal": 0.732,
+      "dominance": 0.721,
+      "valence": 0.791
+     },
+     "text_scene": "surprised",
+     "final": "surprised",
+     "owner": "dims+text (SenseVoice raw unknown)",
+     "reason": "SenseVoice raw unknown; forced label 'neutral' ignored; text/scene context surprised, arousal 0.73"
+    }
+   },
+   "bg_0005": {
+    "dialogue_id": "bg_0005",
+    "start": 29.336,
+    "end": 30.116,
+    "character": "char_02",
+    "rule": "dominant_stem_energy",
+    "stem_stats": {
+     "char_02": {
+      "energy": 20.67952459678054,
+      "energy_db": 13.16,
+      "f0_hz": 272.3
+     },
+     "char_01": {
+      "energy": 2.5893988562747836,
+      "energy_db": 4.13,
+      "f0_hz": null
+     },
+     "char_03": {
+      "energy": 0.0,
+      "energy_db": -120.0,
+      "f0_hz": null
+     }
+    },
+    "source_f0_hz": 272.3,
+    "text": "Snap",
+    "emotion": {
+     "ledger_emotion_decision": "neutral",
+     "ledger_emotion_reason": "SenseVoice raw unknown; forced label 'neutral' ignored; moderate arousal 0.73, valence 0.80 -> neutral",
+     "text_polarity": "neu",
+     "topic": false,
+     "dims_polarity": "pos",
+     "intensity_arousal": 0.731,
+     "sensevoice_raw": "emo_unknown",
+     "sensevoice_ban_emo_unk": "neutral",
+     "sensevoice_input": {
+      "sr": 16000,
+      "channels": 1,
+      "context_start": 28.726,
+      "context_end": 30.726,
+      "context_s": 2.0,
+      "ban_emo_unk": true
+     },
+     "dims": {
+      "arousal": 0.731,
+      "dominance": 0.725,
+      "valence": 0.802
+     },
+     "text_scene": null,
+     "final": "neutral",
+     "owner": "dims+text (SenseVoice raw unknown)",
+     "reason": "SenseVoice raw unknown; forced label 'neutral' ignored; moderate arousal 0.73, valence 0.80 -> neutral"
+    }
+   },
+   "bg_0001": {
+    "dialogue_id": "bg_0001",
+    "start": 0.0,
+    "end": 1.48,
+    "character": "char_01",
+    "rule": "dominant_stem_energy",
+    "stem_stats": {
+     "char_02": {
+      "energy": 8.727780163288116,
+      "energy_db": 9.41,
+      "f0_hz": 297.8
+     },
+     "char_01": {
+      "energy": 44.32604416832328,
+      "energy_db": 16.47,
+      "f0_hz": 327.6
+     },
+     "char_03": {
+      "energy": 0.0,
+      "energy_db": -120.0,
+      "f0_hz": null
+     }
+    },
+    "source_f0_hz": 327.6,
+    "text": "Oh, snake! Snake! Snake! Snake!",
+    "emotion": {
+     "ledger_emotion_decision": "happy",
+     "ledger_emotion_reason": "SenseVoice raw unknown; forced label 'happy' ignored; high arousal 0.89 + positive valence 0.82 -> happy",
+     "text_polarity": "neu",
+     "topic": false,
+     "dims_polarity": "pos",
+     "intensity_arousal": 0.888,
+     "sensevoice_raw": "emo_unknown",
+     "sensevoice_ban_emo_unk": "happy",
+     "sensevoice_input": {
+      "sr": 16000,
+      "channels": 1,
+      "context_start": 0.0,
+      "context_end": 2.0,
+      "context_s": 2.0,
+      "ban_emo_unk": true
+     },
+     "dims": {
+      "arousal": 0.888,
+      "dominance": 0.841,
+      "valence": 0.819
+     },
+     "text_scene": null,
+     "final": "happy",
+     "owner": "dims+text (SenseVoice raw unknown)",
+     "reason": "SenseVoice raw unknown; forced label 'happy' ignored; high arousal 0.89 + positive valence 0.82 -> happy"
+    }
+   },
+   "bg_0003": {
+    "dialogue_id": "bg_0003",
+    "start": 8.216,
+    "end": 12.072,
+    "character": "char_01",
+    "rule": "dominant_stem_energy",
+    "stem_stats": {
+     "char_02": {
+      "energy": 44.99133012443781,
+      "energy_db": 16.53,
+      "f0_hz": 167.1
+     },
+     "char_01": {
+      "energy": 100.26497301831841,
+      "energy_db": 20.01,
+      "f0_hz": 316.4
+     },
+     "char_03": {
+      "energy": 7.329041348770261,
+      "energy_db": 8.65,
+      "f0_hz": 296.9
+     }
+    },
+    "source_f0_hz": 316.4,
+    "text": "You're so good at it, every Sunday night at 10 o'clock.",
+    "emotion": {
+     "ledger_emotion_decision": "happy",
+     "ledger_emotion_reason": "SenseVoice raw unknown; forced label 'happy' ignored; high arousal 0.89 + positive valence 0.72 -> happy",
+     "text_polarity": "neu",
+     "topic": false,
+     "dims_polarity": "pos",
+     "intensity_arousal": 0.89,
+     "sensevoice_raw": "emo_unknown",
+     "sensevoice_ban_emo_unk": "happy",
+     "sensevoice_input": {
+      "sr": 16000,
+      "channels": 1,
+      "context_start": 8.216,
+      "context_end": 12.072,
+      "context_s": 3.856,
+      "ban_emo_unk": true
+     },
+     "dims": {
+      "arousal": 0.89,
+      "dominance": 0.816,
+      "valence": 0.725
+     },
+     "text_scene": null,
+     "final": "happy",
+     "owner": "dims+text (SenseVoice raw unknown)",
+     "reason": "SenseVoice raw unknown; forced label 'happy' ignored; high arousal 0.89 + positive valence 0.72 -> happy"
+    }
+   },
+   "bg_0004": {
+    "dialogue_id": "bg_0004",
+    "start": 15.256,
+    "end": 21.064,
+    "character": "char_01",
+    "rule": "dominant_stem_energy",
+    "stem_stats": {
+     "char_02": {
+      "energy": 9.868843221105635,
+      "energy_db": 9.94,
+      "f0_hz": null
+     },
+     "char_01": {
+      "energy": 69.14137430861592,
+      "energy_db": 18.4,
+      "f0_hz": 280.3
+     },
+     "char_03": {
+      "energy": 35.99271254334599,
+      "energy_db": 15.56,
+      "f0_hz": 432.2
+     }
+    },
+    "source_f0_hz": 280.3,
+    "text": "It's really crispy.",
+    "emotion": {
+     "ledger_emotion_decision": "happy",
+     "ledger_emotion_reason": "SenseVoice raw unknown; forced label 'happy' ignored; high arousal 0.84 + positive valence 0.77 -> happy",
+     "text_polarity": "neu",
+     "topic": false,
+     "dims_polarity": "pos",
+     "intensity_arousal": 0.84,
+     "sensevoice_raw": "emo_unknown",
+     "sensevoice_ban_emo_unk": "happy",
+     "sensevoice_input": {
+      "sr": 16000,
+      "channels": 1,
+      "context_start": 15.256,
+      "context_end": 21.064,
+      "context_s": 5.808,
+      "ban_emo_unk": true
+     },
+     "dims": {
+      "arousal": 0.84,
+      "dominance": 0.792,
+      "valence": 0.772
+     },
+     "text_scene": null,
+     "final": "happy",
+     "owner": "dims+text (SenseVoice raw unknown)",
+     "reason": "SenseVoice raw unknown; forced label 'happy' ignored; high arousal 0.84 + positive valence 0.77 -> happy"
+    }
+   }
+  },
+  "characters": {
+   "char_01": {
+    "lines": [
+     "bg_0001",
+     "bg_0002",
+     "bg_0003",
+     "bg_0004",
+     "party_0001"
+    ],
+    "median_source_f0_hz": 327.6
+   },
+   "char_02": {
+    "lines": [
+     "bg_0005",
+     "party_0002"
+    ],
+    "median_source_f0_hz": 273.5
+   }
+  },
+  "stems": [
+   "char_01",
+   "char_02",
+   "char_03"
+  ]
+ },
+ "dash": {
+  "lines": {
+   "dash_0001_s1": {
+    "dialogue_id": "dash_0001_s1",
+    "start": 7.931,
+    "end": 10.551,
+    "character": "char_01",
+    "rule": "pair_s1_solo_part",
+    "stem_stats": {
+     "char_01": {
+      "energy": 100.94279752671719,
+      "energy_db": 20.04,
+      "f0_hz": 337.2
+     },
+     "char_03": {
+      "energy": 0.0,
+      "energy_db": -120.0,
+      "f0_hz": null
+     },
+     "char_02": {
+      "energy": 50.80330888368189,
+      "energy_db": 17.06,
+      "f0_hz": 444.9
+     }
+    },
+    "source_f0_hz": 337.2,
+    "pair": {
+     "overlap": [
+      9.131,
+      10.551
+     ],
+     "s1_solo_character": "char_01",
+     "overlap_stats": {
+      "char_01": {
+       "energy": 44.35199149977416,
+       "energy_db": 16.47,
+       "f0_hz": 335.2
+      },
+      "char_03": {
+       "energy": 0.0,
+       "energy_db": -120.0,
+       "f0_hz": null
+      },
+      "char_02": {
+       "energy": 49.77840895950794,
+       "energy_db": 16.97,
+       "f0_hz": 461.9
+      }
+     },
+     "other_stream": "char_02",
+     "overlap_f0": {
+      "char_01": 335.2,
+      "char_02": 461.9
+     },
+     "stream_f0_diff_st": 5.55,
+     "pair_note": "streams differ by 5.55 st >= 3.0: s1 -> char_01, s2 -> char_02"
+    },
+    "text": "Is she the daughter of Ume Hye-rin, the renowned actress?",
+    "emotion": {
+     "ledger_emotion_decision": "surprised",
+     "ledger_emotion_reason": "SenseVoice raw unknown; forced label 'happy' ignored; high arousal 0.81 + positive valence 0.71 -> surprised; text used: meaning-gate correction 'Is she the daughter of Um Hye-rin?'",
+     "text_polarity": "neu",
+     "topic": false,
+     "dims_polarity": "pos",
+     "intensity_arousal": 0.815,
+     "sensevoice_raw": "emo_unknown",
+     "sensevoice_ban_emo_unk": "happy",
+     "sensevoice_input": {
+      "sr": 16000,
+      "channels": 1,
+      "context_start": 7.931,
+      "context_end": 10.551,
+      "context_s": 2.62,
+      "ban_emo_unk": true
+     },
+     "dims": {
+      "arousal": 0.815,
+      "dominance": 0.693,
+      "valence": 0.713
+     },
+     "text_scene": "surprised",
+     "final": "surprised",
+     "owner": "dims+text (SenseVoice raw unknown)",
+     "reason": "SenseVoice raw unknown; forced label 'happy' ignored; high arousal 0.81 + positive valence 0.71 -> surprised"
+    }
+   },
+   "bg_0001": {
+    "dialogue_id": "bg_0001",
+    "start": 8.024,
+    "end": 10.551,
+    "character": "char_01",
+    "rule": "dominant_stem_energy",
+    "stem_stats": {
+     "char_01": {
+      "energy": 99.16016282979399,
+      "energy_db": 19.96,
+      "f0_hz": 337.2
+     },
+     "char_03": {
+      "energy": 0.0,
+      "energy_db": -120.0,
+      "f0_hz": null
+     },
+     "char_02": {
+      "energy": 50.80330888368189,
+      "energy_db": 17.06,
+      "f0_hz": 446.2
+     }
+    },
+    "source_f0_hz": 337.2,
+    "text": "Hey, why does he meet everyone?",
+    "emotion": {
+     "ledger_emotion_decision": "surprised",
+     "ledger_emotion_reason": "SenseVoice raw unknown; forced label 'happy' ignored; high arousal 0.81 + positive valence 0.68 -> surprised",
+     "text_polarity": "neu",
+     "topic": false,
+     "dims_polarity": "pos",
+     "intensity_arousal": 0.814,
+     "sensevoice_raw": "emo_unknown",
+     "sensevoice_ban_emo_unk": "happy",
+     "sensevoice_input": {
+      "sr": 16000,
+      "channels": 1,
+      "context_start": 8.024,
+      "context_end": 10.551,
+      "context_s": 2.527,
+      "ban_emo_unk": true
+     },
+     "dims": {
+      "arousal": 0.814,
+      "dominance": 0.683,
+      "valence": 0.68
+     },
+     "text_scene": "surprised",
+     "final": "surprised",
+     "owner": "dims+text (SenseVoice raw unknown)",
+     "reason": "SenseVoice raw unknown; forced label 'happy' ignored; high arousal 0.81 + positive valence 0.68 -> surprised"
+    }
+   },
+   "dash_0001_s2": {
+    "dialogue_id": "dash_0001_s2",
+    "start": 9.131,
+    "end": 11.271,
+    "character": "char_02",
+    "rule": "pair_s2_other_separated_stream",
+    "stem_stats": {
+     "char_01": {
+      "energy": 66.53494876716286,
+      "energy_db": 18.23,
+      "f0_hz": 437.3
+     },
+     "char_03": {
+      "energy": 25.773136094212532,
+      "energy_db": 14.11,
+      "f0_hz": 523.0
+     },
+     "char_02": {
+      "energy": 49.86902185995132,
+      "energy_db": 16.98,
+      "f0_hz": 481.0
+     }
+    },
+    "source_f0_hz": 461.9,
+    "dominant_before_pair_rule": "char_01",
+    "pair": {
+     "overlap": [
+      9.131,
+      10.551
+     ],
+     "s1_solo_character": "char_01",
+     "overlap_stats": {
+      "char_01": {
+       "energy": 44.35199149977416,
+       "energy_db": 16.47,
+       "f0_hz": 335.2
+      },
+      "char_03": {
+       "energy": 0.0,
+       "energy_db": -120.0,
+       "f0_hz": null
+      },
+      "char_02": {
+       "energy": 49.77840895950794,
+       "energy_db": 16.97,
+       "f0_hz": 461.9
+      }
+     },
+     "other_stream": "char_02",
+     "overlap_f0": {
+      "char_01": 335.2,
+      "char_02": 461.9
+     },
+     "stream_f0_diff_st": 5.55,
+     "pair_note": "streams differ by 5.55 st >= 3.0: s1 -> char_01, s2 -> char_02"
+    },
+    "text": "What's the relationship with Ume Hye-rin?",
+    "emotion": {
+     "ledger_emotion_decision": "sad",
+     "ledger_emotion_reason": "SenseVoice raw unknown; forced label 'surprised' ignored; high arousal 0.83 + negative valence 0.45 -> angry (never happy); death/violence/accusation topic without angry wording: angry->sad; dims keep intensity; text used: meaning-gate correction 'What is the cause of Um Hye-rin's death?'",
+     "text_polarity": "neg",
+     "topic": true,
+     "dims_polarity": "neg",
+     "intensity_arousal": 0.832,
+     "sensevoice_raw": "emo_unknown",
+     "sensevoice_ban_emo_unk": "surprised",
+     "sensevoice_input": {
+      "sr": 16000,
+      "channels": 1,
+      "context_start": 9.131,
+      "context_end": 11.271,
+      "context_s": 2.14,
+      "ban_emo_unk": true
+     },
+     "dims": {
+      "arousal": 0.832,
+      "dominance": 0.716,
+      "valence": 0.451
+     },
+     "text_scene": "surprised",
+     "final": "sad",
+     "owner": "dims+text (SenseVoice raw unknown)",
+     "reason": "SenseVoice raw unknown; forced label 'surprised' ignored; high arousal 0.83 + negative valence 0.45 -> angry (never happy)"
+    }
+   },
+   "dash_0002_s1": {
+    "dialogue_id": "dash_0002_s1",
+    "start": 11.583,
+    "end": 12.962,
+    "character": "char_01",
+    "rule": "dominant_stem_energy",
+    "stem_stats": {
+     "char_01": {
+      "energy": 126.27936234418303,
+      "energy_db": 21.01,
+      "f0_hz": 309.2
+     },
+     "char_03": {
+      "energy": 21.341024197638035,
+      "energy_db": 13.29,
+      "f0_hz": 372.0
+     },
+     "char_02": {
+      "energy": 0.0,
+      "energy_db": -120.0,
+      "f0_hz": null
+     }
+    },
+    "source_f0_hz": 309.2,
+    "text": "Did Ume Hye-rin kill herself?",
+    "emotion": {
+     "ledger_emotion_decision": "sad",
+     "ledger_emotion_reason": "SenseVoice raw unknown; forced label 'happy' ignored; high arousal 0.87 + positive valence 0.79 -> happy; dims valence 0.79 (pos) disagrees with text polarity neg: text+scene context wins category happy->sad; dims keep intensity",
+     "text_polarity": "neg",
+     "topic": true,
+     "dims_polarity": "pos",
+     "intensity_arousal": 0.866,
+     "sensevoice_raw": "emo_unknown",
+     "sensevoice_ban_emo_unk": "happy",
+     "sensevoice_input": {
+      "sr": 16000,
+      "channels": 1,
+      "context_start": 11.272,
+      "context_end": 13.272,
+      "context_s": 2.0,
+      "ban_emo_unk": true
+     },
+     "dims": {
+      "arousal": 0.866,
+      "dominance": 0.779,
+      "valence": 0.794
+     },
+     "text_scene": "sad",
+     "final": "sad",
+     "owner": "dims+text (SenseVoice raw unknown)",
+     "reason": "SenseVoice raw unknown; forced label 'happy' ignored; high arousal 0.87 + positive valence 0.79 -> happy"
+    }
+   },
+   "dash_0002_s2": {
+    "dialogue_id": "dash_0002_s2",
+    "start": 12.523,
+    "end": 13.356,
+    "character": "char_01",
+    "rule": "dominant_stem_energy",
+    "stem_stats": {
+     "char_01": {
+      "energy": 78.41355325188488,
+      "energy_db": 18.94,
+      "f0_hz": 325.7
+     },
+     "char_03": {
+      "energy": 0.0,
+      "energy_db": -120.0,
+      "f0_hz": null
+     },
+     "char_02": {
+      "energy": 0.0,
+      "energy_db": -120.0,
+      "f0_hz": null
+     }
+    },
+    "source_f0_hz": 325.7,
+    "pair": {
+     "overlap": [
+      12.523,
+      12.962
+     ],
+     "s1_solo_character": "char_01",
+     "overlap_stats": {
+      "char_01": {
+       "energy": 45.88383767940104,
+       "energy_db": 16.62,
+       "f0_hz": 590.5
+      },
+      "char_03": {
+       "energy": 0.0,
+       "energy_db": -120.0,
+       "f0_hz": null
+      },
+      "char_02": {
+       "energy": 0.0,
+       "energy_db": -120.0,
+       "f0_hz": null
+      }
+     },
+     "pair_note": "no second separated stream active in the overlap; s2 keeps dominant stem"
+    },
+    "text": "Step aside!",
+    "emotion": {
+     "ledger_emotion_decision": "angry",
+     "ledger_emotion_reason": "SenseVoice raw unknown; forced label 'happy' ignored; text/scene context angry (arousal 0.85, valence 0.75)",
+     "text_polarity": "neu",
+     "topic": false,
+     "dims_polarity": "pos",
+     "intensity_arousal": 0.855,
+     "sensevoice_raw": "emo_unknown",
+     "sensevoice_ban_emo_unk": "happy",
+     "sensevoice_input": {
+      "sr": 16000,
+      "channels": 1,
+      "context_start": 11.94,
+      "context_end": 13.94,
+      "context_s": 2.0,
+      "ban_emo_unk": true
+     },
+     "dims": {
+      "arousal": 0.855,
+      "dominance": 0.748,
+      "valence": 0.746
+     },
+     "text_scene": "angry",
+     "final": "angry",
+     "owner": "dims+text (SenseVoice raw unknown)",
+     "reason": "SenseVoice raw unknown; forced label 'happy' ignored; text/scene context angry (arousal 0.85, valence 0.75)"
+    }
+   }
+  },
+  "characters": {
+   "char_01": {
+    "lines": [
+     "bg_0001",
+     "dash_0001_s1",
+     "dash_0002_s1",
+     "dash_0002_s2"
+    ],
+    "median_source_f0_hz": 331.4
+   },
+   "char_02": {
+    "lines": [
+     "dash_0001_s2"
+    ],
+    "median_source_f0_hz": 461.9
+   }
+  },
+  "stems": [
+   "char_01",
+   "char_02",
+   "char_03"
+  ]
+ }
+}
