@@ -5,7 +5,7 @@
 | Item | Value |
 |---|---|
 | Repository | https://github.com/Wasim-Shaikh25/AutoDub (public) |
-| Active branch | `experiments/layer-pipeline` |
+| Active branch | `main` (versions tagged `v3.0` … `v3.6-rca`). `experiments/layer-pipeline` and the `release/*` branches were deleted on 2026-12-30 after merging; WIP lives on `wip/char-stems` and `wip/emotion-fusion`, each with `HANDOFF_WIP.md`. |
 | Local clone on the box | `/workspace/gitver/AutoDub` |
 | Product code | `main`, `src/autodub/` (CLI + web UI). The experimental layer pipeline has **not** been ported into it. |
 
