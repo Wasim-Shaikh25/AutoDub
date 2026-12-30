@@ -1,0 +1,40 @@
+# Fast feedback on a PR that bumps VERSION: catches problems before merge, not after.
+# Shares its checking logic with release-version.yml via scripts/version_lib.sh so the
+# two workflows can't drift apart on what counts as valid (see that file's header).
+name: Validate version bump
+
+on:
+  pull_request:
+    paths:
+      - VERSION
+      - VERSIONS.md
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check VERSION is valid semver, documented in VERSIONS.md, and newer than the latest release
+        run: |
+          source scripts/version_lib.sh
+          VERSION="$(read_version)"
+          echo "VERSION file: $VERSION"
+
+          extract_versions_md_section "$VERSION" > /tmp/section.txt
+          echo "Found matching VERSIONS.md section:"
+          cat /tmp/section.txt
+
+          LATEST="$(latest_tagged_version)"
+          echo "Latest released version: ${LATEST:-<none yet>}"
+          if ! version_is_greater "$VERSION" "$LATEST"; then
+            echo "::error::VERSION ($VERSION) must be strictly greater than the latest released version (${LATEST:-none}). Semver cannot go backward or repeat."
+            exit 1
+          fi
+
+          echo "VERSION bump to $VERSION is valid."
