@@ -42,6 +42,26 @@ every version released from here on, each with one clear explanation.
 
 <!-- Newest first. Add new entries directly below this line, above 1.0.0. -->
 
+### 1.8.1 — 2026-12-30
+
+**Status: current stable**
+
+**What this is**: corresponds to old tag `v3.6-rca` (commit `233babf`, "Merge v3.6-rca
+(PR #46)"): the `HANDOFF.md` document written for Claude's takeover of this project —
+docs only, no pipeline code change.
+
+**Why PATCH**: no behavior change at all (documentation-only), so PATCH is the most
+honest classification available under semver, even though a docs-only change arguably
+wouldn't need a version bump in a stricter scheme. It gets one here because this
+backfill's purpose is to give every historical checkpoint its own clean version, with a
+one-to-one mapping back to the old tag it replaces.
+
+**This completes the `v3.2`→`v3.6-rca` backfill.** `1.8.1` is the last historical step;
+it is marked current stable here. (Real, new work from here — items 24, 25, 28, 31, 41,
+42, 43, 49, and so on — targets `main` directly, per the separate "fixes go to main"
+decision; it is not part of this backfill chain and does not continue this `1.x`
+sequence on `feature/clean-versioning`.)
+
 ### 1.8.0 — 2026-12-30
 
 **What this is**: corresponds to old tag `v3.5.3.5` (commit `b388091`, "Merge v3.5.3.5
