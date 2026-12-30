@@ -22,6 +22,11 @@ import torch
 
 # Import battle-tested v3.4 DSP / ASR / LLM / Demucs / placement helpers
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+# v3.6: late_line_fix.py (hard late-line prevention, merged into main) lives one version directory over;
+# import it for identity_rerender_fits_window() rather than keeping a second, separately-drifting
+# "does this rerender fit the timing window" check in the step_8b voice-identity gate below.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "v3.6"))
+import late_line_fix
 import layer_dub_v34 as v34
 import v353_fixes as fx353
 from v35_ledger import PipelineLedger
@@ -803,6 +808,16 @@ def run_pipeline(args, shared_models: dict | None = None):
                                                    nonverbal_reason=_nv.get("reason", ""),
                                                    policy=getattr(args, "nonverbal_policy", "keep_original"))
                     it["v353_voice_branch"] = _br["branch"]
+                    # Enforce the decision, don't just log it (this used to be the critical gap: the
+                    # branch was computed and frozen to the ledger, but nothing downstream read it, so a
+                    # line classified "keep original" still went through full TTS synthesis, violating
+                    # HANDOFF.md standing rule 11). Reuses the same mechanism --preserve-nonverbals /
+                    # detect_nonverbal_bursts already uses (splice into `nonverbal_bursts` so GLOBAL PHASE
+                    # 11 restores vocals_mono[start:end], and flip has_speech so process_section's existing
+                    # has_speech-gated skip path never sends it through TTS) rather than inventing a new,
+                    # parallel "keep original" path.
+                    nonverbal_bursts, _enforced = fx353.enforce_keep_original_decision_v353(
+                        it, _br, nonverbal_bursts, vocals_mono, orig_sr)
                     try:
                         ledger.freeze(did, "step_3b_voice_branch", {
                             "character": cid, "fingerprint_found": _br["fingerprint_found"],
@@ -810,6 +825,7 @@ def run_pipeline(args, shared_models: dict | None = None):
                             "dataset_character": _br["dataset_character"], "has_words": _has_words,
                             "voice_branch": _br["branch"], "voice": _br["voice"], "reason": _br["reason"],
                             "nonverbal": bool(_nv["nonverbal"]), "nonverbal_reason": _nv.get("reason", ""),
+                            "keep_original_enforced": _enforced,
                         })
                     except Exception as _e:
                         print(f"[VOICE-ORDER] ledger write skipped for {did}: {_e}", flush=True)
@@ -1367,7 +1383,20 @@ def run_pipeline(args, shared_models: dict | None = None):
                 import v353_voice_fingerprint as vfp353
                 _own_fp = v353_char_fps.get(item["character_id"])
                 _other_fps = {k: v for k, v in v353_char_fps.items() if k != item["character_id"]}
-                if _own_fp is not None:
+                if _own_fp is None:
+                    # Fingerprinting failed for this character (e.g. < 0.3s of clean stem audio after
+                    # concatenation in stem_fingerprint()), so the gate cannot run at all. Distinct from
+                    # the "retries exhausted -> FLAG" case: that one IS recorded below. Without this
+                    # branch the gate silently no-ops with zero ledger trace, which looks identical to
+                    # "gate ran and passed" to anyone auditing the ledger later.
+                    print(f"[VOICE-ID] {did} ({item['character_id']}): identity gate skipped, no own "
+                          f"fingerprint could be computed for this character.", flush=True)
+                    ledger.freeze(did, "step_8b_voice_identity_gate", {
+                        "character_id": item["character_id"], "locked_anchor": locked_anch,
+                        "status": "not_measured", "reason": "no_own_fingerprint",
+                        "rerenders": 0, "max_retries": 2, "attempts": [],
+                    })
+                else:
                     _id_attempts = []
                     _id_rerenders = 0
                     _wav_emb = v34.extract_speaker_embedding(spk_bundle, best["wav_raw"], best["wav_sr"], device)
@@ -1384,7 +1413,20 @@ def run_pipeline(args, shared_models: dict | None = None):
                         )
                         # "must still fit the timing window": never accept a re-render that is cut, crosses
                         # into the next line, or ends more than 150ms late, no matter its identity check.
-                        _fits_window = bool(_rr["gate_cut"] and not _rr["crosses_next"] and _rr["late_ms"] <= 150)
+                        # v3.6: the late/hard_max_end part of this is late_line_fix.identity_rerender_fits_window()
+                        # (merged into main via the late-line-fix PR) -- call it directly instead of a second,
+                        # separately-drifting copy of the same bound; crosses_next stays an extra, independent
+                        # safety check this gate already had (identity_rerender_fits_window doesn't see the
+                        # next line's start at all, so it can't check that on its own).
+                        _fits_window = bool(
+                            not _rr["crosses_next"]
+                            and late_line_fix.identity_rerender_fits_window(
+                                wav_len_samples=len(np.asarray(_rr["wav_raw"]).reshape(-1)),
+                                sr=_rr["wav_sr"], placed_start=_rr["placed_start"],
+                                hard_max_end=hard_max_end, ko_active_end=item["ko_active_end"],
+                                timing_rule=cfg.timing_rule,
+                            )
+                        )
                         if not _fits_window:
                             _id_attempts.append({"attempt": _id_rerenders, "source": f"rerender_{_id_rerenders}",
                                                  "verdict": "rerender_rejected_window", "late_ms": _rr["late_ms"],

@@ -12,6 +12,7 @@ explicitly NOT claimed to be covered here.
 """
 import numpy as np
 
+import v353_fixes as fx353
 import v353_voice_fingerprint as vfp
 import v353_voice_refs as vr
 
@@ -126,12 +127,77 @@ def test_build_line_level_res_excludes_overlap_as_clone_material():
     print("build_line_level_res: PASS")
 
 
+def test_wordless_keep_original_is_actually_enforced_not_just_logged():
+    """End-to-end check for the critical gap this PR used to have: `decide_line_voice` classifying a
+    line "keep original" was only frozen to the ledger -- nothing downstream read it, so the line still
+    went through full TTS synthesis (violating HANDOFF.md standing rule 11). This drives the real
+    enforcement helper (enforce_keep_original_decision_v353, the one layer_dub_v35.py's voice-order block
+    actually calls) and checks both of its effects: has_speech flips to False (so process_section's
+    existing has_speech-gated skip path, `if not item.get("has_speech", True): continue`, is taken) AND
+    the line's interval lands in `nonverbal_bursts` (so GLOBAL PHASE 11 actually splices the original
+    vocals back in -- has_speech=False alone would just leave silence)."""
+    sr = 16000
+    vocals = np.linspace(-0.2, 0.2, sr * 2, dtype=np.float32)  # 2s of fake "vocals"
+
+    # Branch 2: no fingerprint, no words -> must be enforced exactly like a detected nonverbal burst.
+    it_b2 = {"dialogue_id": "d1", "start": 0.5, "end": 1.1, "character_id": "char_01_F",
+             "has_speech": True, "ref_text": ""}
+    lookup_no_fp = {"fingerprint_found": False, "dataset_character": None, "similarity": None}
+    br2 = vfp.decide_line_voice(lookup=lookup_no_fp, has_words=False, nonverbal=False)
+    assert br2["branch"] == "2_no_fingerprint_no_words_keep_original"
+    bursts, enforced = fx353.enforce_keep_original_decision_v353(it_b2, br2, [], vocals, sr)
+    assert enforced and it_b2["has_speech"] is False, "branch 2 must flip has_speech to False"
+    assert len(bursts) == 1 and bursts[0]["dialogue_id"] == "d1"
+    assert abs(bursts[0]["start"] - 0.5) < 1e-6 and abs(bursts[0]["end"] - 1.1) < 1e-6, \
+        "the spliced interval must match the line's own [start, end], not some other window"
+
+    # Nonverbal-gate branch: same enforcement, even though the character DOES have a fingerprint.
+    it_nv = {"dialogue_id": "d2", "start": 1.2, "end": 1.6, "character_id": "char_02_M",
+             "has_speech": True, "ref_text": "아악"}
+    lookup_fp = {"fingerprint_found": True, "dataset_character": "show_char_002_M", "similarity": 0.9}
+    br_nv = vfp.decide_line_voice(lookup=lookup_fp, has_words=False, nonverbal=True, nonverbal_reason="scream")
+    assert br_nv["branch"] == "nonverbal_gate_keep_original"
+    bursts, enforced = fx353.enforce_keep_original_decision_v353(it_nv, br_nv, bursts, vocals, sr)
+    assert enforced and it_nv["has_speech"] is False
+    assert {b["dialogue_id"] for b in bursts} == {"d1", "d2"}, "both keep-original lines must be spliced"
+
+    # Branch 3 (clone-and-register, has words): must NOT be touched by the enforcement helper -- this is
+    # exactly the line that still needs real TTS synthesis, so has_speech must be left alone.
+    it_b3 = {"dialogue_id": "d3", "start": 2.0, "end": 2.8, "character_id": "char_01_F",
+             "has_speech": True, "ref_text": "hello there"}
+    br3 = vfp.decide_line_voice(lookup=lookup_no_fp, has_words=True, nonverbal=False)
+    assert br3["branch"] == "3_no_fingerprint_words_clone_and_register"
+    bursts, enforced = fx353.enforce_keep_original_decision_v353(it_b3, br3, bursts, vocals, sr)
+    assert not enforced and it_b3["has_speech"] is True, "a line with words must still go through TTS"
+    assert {b["dialogue_id"] for b in bursts} == {"d1", "d2"}, "d3 must not be added to nonverbal_bursts"
+
+    # Branch 1 (dataset fingerprint found, has words): also untouched.
+    it_b1 = {"dialogue_id": "d4", "start": 3.0, "end": 3.5, "character_id": "char_02_M",
+             "has_speech": True, "ref_text": "I'm here"}
+    br1 = vfp.decide_line_voice(lookup=lookup_fp, has_words=True, nonverbal=False)
+    assert br1["branch"] == "1_dataset_fingerprint"
+    bursts, enforced = fx353.enforce_keep_original_decision_v353(it_b1, br1, bursts, vocals, sr)
+    assert not enforced and it_b1["has_speech"] is True
+
+    # Simulate the exact skip-path layer_dub_v35.py's process_section uses, to prove these two lines
+    # really would be skipped end-to-end, not just have a flag flipped that nothing reads.
+    snapped = [it_b2, it_nv, it_b3, it_b1]
+    skipped_ids = {it["dialogue_id"] for it in snapped if not it.get("has_speech", True)}
+    dubbed_ids = {it["dialogue_id"] for it in snapped if it.get("has_speech", True)}
+    assert skipped_ids == {"d1", "d2"}
+    assert dubbed_ids == {"d3", "d4"}
+    # And every skipped line has a matching nonverbal_bursts entry that would restore its original audio.
+    assert skipped_ids == {b["dialogue_id"] for b in bursts}
+    print("wordless/nonverbal keep-original enforcement (not just logged): PASS")
+
+
 def main():
     test_decide_voice_branch_order()
     test_decide_line_voice_nonverbal_always_wins()
     test_lookup_dataset_fingerprint_threshold_and_gender()
     test_tts_identity_gate_bounded_retries()
     test_build_line_level_res_excludes_overlap_as_clone_material()
+    test_wordless_keep_original_is_actually_enforced_not_just_logged()
     print("VOICE-ORDER TESTS PASS")
 
 
