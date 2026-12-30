@@ -144,3 +144,60 @@ Tag `exp-v3.5.3.6` once this is reviewed; items 48 and 30 can be marked "real-ru
 **What the live run proves the new fix actually adds**: `grep -c EMO-v353` is `0` in `pre_run.log` and `2` in `post_run.log`. In `post`, `[EMO-v353] d0001 happy -> sad` fired exactly as designed: `topic_death_violence_accusation` correctly read `True`, `text_polarity` read `neg`, and the category was forced from the acoustic vote's `happy` to the semantically correct `sad` (not the pre-fix run's topic-blind `fearful`). The second firing, on an unrelated ordinary line (`bg_0004`, "Clean it up!"), is the useful false-positive check: `topic_death_violence_accusation` correctly read `False` there, and the override only nudged `sad -> neutral` based on moderate dims — it did not force a death-adjacent category onto a non-death line. `global_overlap_count`/`global_late_count`/`ledger_conflict_count` all stayed `0` in both pre and post (also re-confirming items 48/30 didn't regress), and the overlapping-speaker branch (`is_overlapping=True`) was exercised live on real lines in both runs via a second synthetic dash-prefixed cue. The 4-bit Qwen load on `post` worked cleanly (13.5s). Full JSON reports and ledgers from both runs are saved under `v3.6/gpu_run_outputs/` (`pre_layered_sync_report_v35.json`, `pre_ledger_v35.json`, `post_layered_sync_report_v35.json`, `post_ledger_v35.json`); the actual dubbed `.wav`/`.srt` audio (~5.6MB each) could **not** be retrieved this round — no file-transfer tool was available in-session for files that size over the exec-pod text channel. Next time: serve the output directory with `python -m http.server` on the pod's exposed HTTP proxy port and fetch via the browser pane, rather than attempting base64 through `exec-pod`.
 
 **Decision**: **code fix wired and real-GPU-A/B-verified.** Not a byte-for-byte rescore against a naturally-occurring death line in the original source footage (none exists in the re-cut test clips, hence the synthetic test); the pre-existing `dims_polarity_override` mechanism means this specific test case was already partially protected before the fix, but the fix adds topic-aware, text-driven coverage independent of char-stems gating and demonstrably changes the resolved category (and its correctness) on the test line. Tagged together with items 48/30.
+
+## 6. Item 49 implementation status (2026-12-31, Claude, CPU-only, no GPU)
+
+**What was built** (`v3.6/tts_backends.py`, `v3.6/test_tts_backends.py`, plus the
+wiring in `v3.5.3/layer_dub_v35.py`):
+
+- A `TTSBackend` interface. `ChatterboxBackend` wraps the existing
+  `synth_tts_v35` call with **zero behaviour change** -- this is the "clean
+  abstraction instead of if/else everywhere" refactor; Chatterbox now goes
+  through the same interface a future engine would.
+- `IndexTTS25Backend`: the real dual-prompt (`spk_audio_prompt` /
+  `emo_audio_prompt` / `emo_alpha`) call shape from section 2.2 above, calling
+  `indextts.infer.IndexTTS`. **Not run here.** The `index-tts` package is not
+  on PyPI (`scripts/install_indextts2.sh` clones
+  https://github.com/index-tts/index-tts and downloads multi-GB weights from
+  `IndexTeam/IndexTTS-2` on the HF Hub); this box is CPU-only with no GPU and
+  was told not to request one for this task. `is_available()` honestly
+  returns `False` here, so every line falls back to Chatterbox with a single
+  logged reason per run, never silently.
+- `select_best_of_n`: the real 4-gate ranking algorithm from section 2 item 3
+  (timing -> back-ASR -> identity -> expression), as pure logic over metric
+  dicts. This is what `--rerank-n` drives once a backend other than the
+  unavailable real IndexTTS-2.5 exists.
+- `energy_envelope_transfer`: the real, runnable-on-CPU duration-preserving
+  RMS envelope match from section 2 item 4, behind `--energy-transfer`.
+- New CLI flags on `layer_dub_v35.py`: `--tts-backend {chatterbox,indextts25}`
+  (default `chatterbox`, unchanged), `--indextts-emo-alpha`, `--rerank-n`,
+  `--energy-transfer`, `--energy-transfer-strength`.
+- 22 unit tests, all passing on CPU, all either mocking the model call layer
+  (backend dispatch, dual-prompt call shape, fallback) or exercising real
+  numeric logic with no mocks (best-of-N gate ranking, energy transfer on
+  synthetic sine waves).
+
+**What was NOT done, and is still open for a GPU-equipped follow-up:**
+
+- IndexTTS-2.5 was never imported, loaded, or run. No audio was generated or
+  heard. The 54.19/100 expression score from the 2026-12-30 GPU comparison
+  (section 2 above) has **not** been reproduced or re-verified with this
+  integration -- that still needs a real GPU session: run
+  `scripts/install_indextts2.sh`, then
+  `--tts-backend indextts25 --rerank-n 3 --energy-transfer` on `party`/`dash`,
+  compare full scorecards against Chatterbox v3.5.3 and v3.5.2.
+  Do not claim this item delivers better dubs until that GPU run exists.
+- The per-candidate timing check inside `_synth_with_indextts25_or_fallback`
+  (`layer_dub_v35.py`) is a cheap duration-vs-window proxy for ranking *among
+  candidates only* -- the real, authoritative timing/placement gate
+  (`simulate_placement_with_natural_pause`) still runs once, afterwards, on
+  the chosen winner, unchanged from v3.5.3. This was a deliberate scope
+  choice to avoid re-deriving the full placement pipeline per candidate.
+- No real `spk_cos_to_ref` / `other_char_cos` / `expr_score` values are wired
+  into the per-line call yet (the WavLM fingerprint and
+  `expression_metric.py` models exist but were not plugged into
+  `_synth_with_indextts25_or_fallback`), so on a real GPU run Gate 3 and
+  Gate 4 will currently fall back to the back-ASR + fallback-ranking path
+  (`CandidateMetrics.spk_cos_to_ref`/`expr_score` left `None`). Wiring those
+  two in is the next concrete step before a GPU listen.
+- CosyVoice3's separate-venv plan (section 2 item 5, last line) is untouched.
