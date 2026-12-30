@@ -349,7 +349,7 @@ Status as of 2026-12-30 22:30 IST. "Dev only" means implemented in `D/code/` but
 | 22 | Model comparison | done | v3.5.2 detector benchmark. |
 | 23 | Preflight rule | done | `M/preflight_v353.py`. |
 | 24 | Per-character tracks | open | Done on CPU in dev (`--char-stems`); incremental merge blocked by the VAD regression. |
-| 25 | Machine-like sound | open | All 7 GPU v3.5.3-dev lines on party and dash were ROBOTIC. |
+| 25 | Machine-like sound | fix on CPU, GPU listen still needed | All 7 GPU v3.5.3-dev lines on party and dash were ROBOTIC (root cause: `v3.x/v3.6/NOTES.md` 1.3). Two CPU fixes in PR `fix/robotic-voice-item25`: (1) capped Chatterbox `exaggeration`<=0.75 / floored `cfg_weight`>=0.30 in `emotion_to_tts_controls_v35` (M and D), and fixed a bug where the pre-stacking gate raised exaggeration even further when a take had *already* failed the UTMOS naturalness gate -- it now pulls back instead; (2) added `estimate_snr_db` to `v353_voice_refs.py` (D only) so a clone reference's noise floor is checked even when its duration already clears `REF_MIN_S` (7.1-7.4 s refs still scored 0/4 and 0/3 ROBOTIC on GPU), with a second stronger denoise pass and a `noisy_reference` registry flag when SNR stays low. No GPU run was done (no GPU access for this task); UTMOS improvement is not measured, only reasoned from the root-cause doc and unit-tested with synthetic audio (`test_v353_robotic_fix.py` in both `M/` and `D/code/`). |
 | 26 | Flat emotion | open | IndexTTS-2.5 is the best so far; not integrated. |
 | 27 | Loudness per own track | done on CPU, needs a listen | Merged as `exp-v3.5.3.2`. |
 | 28 | Gender/pitch from own track | done on CPU, needs a listen | Dev only; depends on item 24. |

@@ -37,6 +37,8 @@ from v35_emotion_and_chunking import (
     EMO_TO_COARSE,
     EMO_TO_STYLE,
     EMOTION_TAXONOMY,
+    MAX_EXAG_ROBUST,
+    MIN_CFG_W_ROBUST,
     ShowDataset,
     build_silence_sections,
     classify_scene_emotions_batch,
@@ -1071,10 +1073,10 @@ def run_pipeline(args, shared_models: dict | None = None):
             _try_seed2 = _needs_retry and (abs(best["end_delta_ms"]) <= 350) and not (cfg.syllable_calibration and est_dur0 > target_dur0 + 0.35)
             if _try_seed2 and total_tts_calls < args.max_tts_calls:
                 total_tts_calls += 1
-                ex2 = min(0.88 if item["orig_gender"] == "M" else 1.15, base_exag + 0.06)
+                ex2 = min(MAX_EXAG_ROBUST, base_exag + 0.06)
                 cand1 = eval_candidate_v35(
                     ref_text, True, 1.0, "faithful", locked_anch, anch_style, 202,
-                    max(0.34, base_temp - 0.06), ex2, max(0.24, base_cfg - 0.05),
+                    max(0.34, base_temp - 0.06), ex2, max(MIN_CFG_W_ROBUST, base_cfg - 0.05),
                     item, hard_max_end, target_db, 0,
                     use_draft_turbo=use_hybrid, compute_full_emo=(not use_hybrid), next_boundary_s=next_s0
                 )
@@ -1218,10 +1220,18 @@ def run_pipeline(args, shared_models: dict | None = None):
             # ==================== MANDATORY PRE-STACKING VERIFICATION GATE ====================
             # If emotion or naturalness failed, run 1 targeted expressive fix pass BEFORE stacking!
             if (not best["gate_emo"] or not best["gate_nat"]) and chosen_tts != "ChatterboxTurboTTS":
-                m_cap = 0.90 if item["orig_gender"] == "M" else 1.20
-                boost_exag = min(m_cap, base_exag + 0.14) if item["target_arousal"] >= 0.45 else max(0.36, base_exag - 0.12)
-                boost_cfg = max(0.24, base_cfg - 0.06) if item["target_arousal"] >= 0.45 else min(0.62, base_cfg + 0.06)
-                boost_temp = min(0.76, base_temp + 0.06)
+                if not best["gate_nat"]:
+                    # Item 25 (robotic sound): the take already failed the UTMOS naturalness gate.
+                    # Raising exaggeration/lowering cfg_weight to chase emotion match only pushes
+                    # Chatterbox further from the reference and makes robotic output worse. Pull
+                    # back toward a calmer, better-conditioned rendering instead.
+                    boost_exag = max(0.40, base_exag - 0.12)
+                    boost_cfg = min(0.65, base_cfg + 0.10)
+                    boost_temp = max(0.35, base_temp - 0.05)
+                else:
+                    boost_exag = min(MAX_EXAG_ROBUST, base_exag + 0.14) if item["target_arousal"] >= 0.45 else max(0.36, base_exag - 0.12)
+                    boost_cfg = max(MIN_CFG_W_ROBUST, base_cfg - 0.06) if item["target_arousal"] >= 0.45 else min(0.62, base_cfg + 0.06)
+                    boost_temp = min(0.76, base_temp + 0.06)
                 total_tts_calls += 1
                 emo_c = eval_candidate_v35(
                     best["tts_text"], best["meaning_ok"], best["meaning_sim"], best["meaning_verdict"],

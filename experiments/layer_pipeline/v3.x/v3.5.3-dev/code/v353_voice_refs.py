@@ -22,6 +22,13 @@ MATCH_COS = 0.82
 # Conservative projection threshold: at most 10% of the reference energy may follow the background stem.
 MAX_BLEED_CORR = 0.316
 JOIN_S = 0.08
+# Item 25 (robotic sound) root cause #1: GPU v3.5.3-dev scored 0/4 and 0/3 ROBOTIC even on
+# 7.1-7.4 s references that cleared REF_MIN_S (see v3.x/v3.6/NOTES.md 1.3) -- duration alone did
+# not catch Demucs-separation noise/reverb riding along in the Korean stem. Below this frame-RMS
+# SNR estimate, a candidate is penalized hard (and the finished reference is flagged
+# "noisy_reference") even though it is long enough, so a cleaner segment is preferred when one
+# exists and the choice is visible to anyone reviewing the scorecard/registry.
+MIN_REF_SNR_DB = 18.0
 
 
 def resolve_voice_source(args) -> str:
@@ -67,8 +74,37 @@ def music_bleed_check(x, bg) -> dict:
             "background_minus_voice_db": round(fx.rms_db(bg) - fx.rms_db(x), 2)}
 
 
-def denoise(x: np.ndarray, sr: int, noise_profile=None) -> np.ndarray:
-    """Gentle CPU denoising: 70 Hz high-pass and smoothed spectral gain. No time or pitch change."""
+def estimate_snr_db(x: np.ndarray, sr: int, frame_s: float = 0.025) -> float | None:
+    """Rough frame-RMS SNR estimate: active-speech level minus the noise floor estimated from the
+    quietest non-silent frames. Duration alone (REF_MIN_S) did not catch Demucs-separation noise and
+    reverb riding along in a long-enough Korean stem (item 25, v3.x/v3.6/NOTES.md 1.3); this gives
+    select_reference and build_reference_audio a cheap, CPU-only way to tell a long-but-noisy
+    candidate from a genuinely clean one. Returns None when there isn't enough signal to estimate.
+    """
+    x = mono(x).astype(np.float64)
+    hop = max(1, int(round(frame_s * sr)))
+    if x.size < hop * 4:
+        return None
+    dbs = []
+    for i in range(0, x.size - hop + 1, hop):
+        d = fx.rms_db(x[i:i + hop])
+        if np.isfinite(d):
+            dbs.append(d)
+    if len(dbs) < 4:
+        return None
+    dbs = np.asarray(dbs, dtype=np.float64)
+    noise_db = float(np.percentile(dbs, 15))
+    active = dbs[dbs > noise_db + 3.0]
+    if active.size == 0:
+        active = dbs
+    signal_db = float(np.percentile(active, 75))
+    return round(signal_db - noise_db, 2)
+
+
+def denoise(x: np.ndarray, sr: int, noise_profile=None, strength: float = 0.8) -> np.ndarray:
+    """Gentle CPU denoising: 70 Hz high-pass and smoothed spectral gain. No time or pitch change.
+    `strength` (0-1) scales how aggressively the estimated noise floor is subtracted; callers raise
+    it for references that measure a low estimate_snr_db() even after one pass (item 25)."""
     x = mono(x).astype(np.float64)
     if x.size < 32:
         return x.astype(np.float32)
@@ -81,7 +117,9 @@ def denoise(x: np.ndarray, sr: int, noise_profile=None) -> np.ndarray:
         noise = noise_profile[:, None]
     else:
         noise = np.percentile(mag, 10, axis=1, keepdims=True)
-    gain = np.clip(1.0 - 0.8 * noise / mag, 0.35, 1.0)
+    strength = max(0.0, min(0.95, float(strength)))
+    gain_floor = max(0.15, 0.35 - 0.2 * (strength - 0.8))
+    gain = np.clip(1.0 - strength * noise / mag, gain_floor, 1.0)
     from scipy.ndimage import uniform_filter
     gain = uniform_filter(gain, size=(3, 3), mode="nearest")
     _, out = signal.istft(z * gain, fs=sr, nperseg=nper, noverlap=nper - max(1, nper // 4))
@@ -230,7 +268,13 @@ def select_reference(ch: str, res: dict, analysis: dict, sr: int, background=Non
                 ble = rec["music_bleed"].get("correlation", 0.0)
                 bg_pen = max(0.0, rec["music_bleed"].get("background_minus_voice_db", 0.0)) / 30.0
                 lexical_bonus = 1.0 if asr else 0.0
-                rec["score"] = round(min(dur, 3.0) + lexical_bonus - 4.0 * ble - bg_pen
+                # Item 25 (robotic sound): a long, low-noise-floor segment can still carry Demucs
+                # separation artifacts that duration/bleed checks miss. Penalize candidates below
+                # MIN_REF_SNR_DB so a cleaner, even if shorter, segment is preferred when available.
+                snr = estimate_snr_db(x, sr)
+                rec["snr_db"] = snr
+                snr_pen = max(0.0, (MIN_REF_SNR_DB - snr) / 6.0) if snr is not None else 0.0
+                rec["score"] = round(min(dur, 3.0) + lexical_bonus - 4.0 * ble - bg_pen - snr_pen
                                      + float(rec.get("speaker_cos", 0.0)), 4)
                 candidates.append(rec)
             pos = end
@@ -258,8 +302,15 @@ def build_reference_audio(stem, sr, selected) -> np.ndarray:
     prof = _noise_profile(stem, sr)
     out = []
     for c in selected:
-        y = denoise(fx.slice_t(mono(stem), sr, c["start"], c["end"]), sr,
-                    noise_profile=prof if len(fx.slice_t(mono(stem), sr, c["start"], c["end"])) >= 1024 else None)
+        seg = fx.slice_t(mono(stem), sr, c["start"], c["end"])
+        np_ = prof if len(seg) >= 1024 else None
+        y = denoise(seg, sr, noise_profile=np_)
+        # Item 25 (robotic sound): if this segment's SNR is still low after the normal pass
+        # (Demucs separation noise, not just a quiet recording), run a second, stronger pass
+        # rather than handing Chatterbox a noisy conditioning clip as-is.
+        snr_after = estimate_snr_db(y, sr)
+        if snr_after is not None and snr_after < MIN_REF_SNR_DB:
+            y = denoise(y, sr, noise_profile=np_, strength=0.92)
         if out:
             out.append(np.zeros(int(round(JOIN_S * sr)), dtype=np.float32))
         out.append(y)
@@ -457,16 +508,22 @@ def resolve_voice_references(res: dict, analysis: dict, sr: int, dataset_dir: Pa
                 if rec.get("reference_sha256") and _sha(p) != rec["reference_sha256"]:
                     raise RuntimeError(f"Stored voice reference changed for {matched[0]}: {p}")
                 stored, ssr = sf.read(str(p), dtype="float32")
-                provisional = rec.get("reference_status") == "short_reference"
+                # Item 25 (robotic sound): a stored reference flagged noisy (low estimate_snr_db(),
+                # even if long enough) is retried too, not just a short one -- duration alone was
+                # letting Demucs-noisy clone references through unchanged scene after scene.
+                provisional = rec.get("reference_status") in (
+                    "short_reference", "noisy_reference", "short_and_noisy_reference")
                 replacement = None
                 if provisional:
                     replacement = select_reference(ch, res, analysis, sr, background, nonverbal, embed_fn)
+                replacement_ok = bool(replacement) and replacement["duration_s"] >= REF_MIN_S
                 invalidated = contains_excluded(ch, rec)
-                if not invalidated and not (replacement and replacement["duration_s"] >= REF_MIN_S):
+                if not invalidated and not replacement_ok:
                     out[ch] = {**base, "status": "reused_dataset", "usable": True, "path": str(p),
                                "dataset_character": matched[0], "match_cos": round(matched[1], 3),
                                "duration_s": round(len(stored) / ssr, 3), "f0_hz": rec.get("reference_f0_hz"),
                                "reference_status": rec.get("reference_status"),
+                               "snr_db": rec.get("reference_snr_db"),
                                "selected": rec.get("reference_segments", []),
                                "source_scene": rec.get("reference_scene"),
                                "music_bleed": rec.get("music_bleed"),
@@ -545,7 +602,15 @@ def resolve_voice_references(res: dict, analysis: dict, sr: int, dataset_dir: Pa
         _write_wav(path, w, sr)
         f0 = fx.median_f0(w, sr)
         dur = round(len(w) / sr, 3)
+        snr_final = estimate_snr_db(w, sr)
+        noisy = snr_final is not None and snr_final < MIN_REF_SNR_DB
+        # Item 25 (robotic sound): duration alone (REF_MIN_S) let 7+ s Demucs-separated clone
+        # references through on the GPU run that still scored 0/4 and 0/3 ROBOTIC. Track the
+        # measured SNR and flag it explicitly, even when the reference is otherwise "ok", so the
+        # registry and scorecard both show which clone references remain suspect.
         status = "ok" if dur >= REF_MIN_S else "short_reference"
+        if noisy:
+            status = "noisy_reference" if status == "ok" else "short_and_noisy_reference"
         bleed = {"pass": True, "status": "pass",
                  "max_correlation": round(max(p.get("correlation", 0.0) for p in post), 4)}
         entry = dict(rec or {})
@@ -558,6 +623,7 @@ def resolve_voice_references(res: dict, analysis: dict, sr: int, dataset_dir: Pa
             "voice_source": DEFAULT_VOICE_SOURCE, "reference_path": rel,
             "reference_sha256": _sha(path), "reference_duration_s": dur,
             "reference_f0_hz": None if f0 is None else round(float(f0), 1),
+            "reference_snr_db": snr_final,
             "reference_status": status, "reference_segments": sel["selected"],
             "reference_scene": scene, "reference_stem": ch, "music_bleed": bleed,
             "reference_method": sel.get("reference_method", "clean_scene_speech"),
@@ -568,15 +634,22 @@ def resolve_voice_references(res: dict, analysis: dict, sr: int, dataset_dir: Pa
         })
         reg[cid] = entry
         _save_registry(dataset_dir, reg)
+        flags = []
+        if status in ("short_reference", "short_and_noisy_reference"):
+            flags.append("short reference (<6 s); provisional until a longer clean reference is available")
+        if noisy:
+            flags.append(f"low estimated SNR ({snr_final} dB < {MIN_REF_SNR_DB} dB) after denoising; "
+                         "Chatterbox conditioning on this clip is more likely to sound robotic -- "
+                         "needs a GPU listen")
         out[ch] = {**base, "status": "cloned_and_registered", "usable": True, "path": str(path),
                    "dataset_character": cid, "match_cos": round(matched[1], 3) if matched else None,
                    "duration_s": dur, "f0_hz": entry["reference_f0_hz"], "reference_status": status,
+                   "snr_db": snr_final,
                    "selected": sel["selected"], "rejected": sel["rejected"], "source_scene": scene,
                    "music_bleed": bleed, "reference_method": entry["reference_method"],
                    "fallback_attempts": entry["reference_fallbacks"],
                    "excluded_segments": exclusions[ch], "gender_resolution": gender_resolved.get(ch),
-                   "flag": "short reference (<6 s); provisional until a longer clean reference is available"
-                           if status == "short_reference" else ""}
+                   "flag": "; ".join(flags)}
     return out
 
 
