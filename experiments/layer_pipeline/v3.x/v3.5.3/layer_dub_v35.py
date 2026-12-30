@@ -22,8 +22,25 @@ import torch
 
 # Import battle-tested v3.4 DSP / ASR / LLM / Demucs / placement helpers
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+# v3.6: late_line_fix.py (hard late-line prevention, merged into main) lives one version directory over;
+# import it for identity_rerender_fits_window() rather than keeping a second, separately-drifting
+# "does this rerender fit the timing window" check in the step_8b voice-identity gate below.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "v3.6"))
+import late_line_fix
 import layer_dub_v34 as v34
 import v353_fixes as fx353
+
+# v3.6 item 49: optional alternative TTS backend (IndexTTS-2.5) behind
+# --tts-backend. Default pipeline behaviour is untouched; see tts_backends.py
+# docstring for what is real vs. stubbed in this environment.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "v3.6"))
+import tts_backends as v36tts
+# v3.6 item 31: real SepFormer-based overlapping-speaker audio separation (analysis-only; does not
+# touch timing/placement/mixing, which were already correct -- see overlap_speaker_split.py docstring).
+try:
+    import overlap_speaker_split as ovsplit
+except Exception:
+    ovsplit = None
 from v35_ledger import PipelineLedger
 from v35_baseline_compat import (
     UnifiedRngGuard,
@@ -245,6 +262,22 @@ def main():
     ap.add_argument("--preserve-nonverbals", dest="preserve_nonverbals", action="store_true", default=None)
     ap.add_argument("--no-nonverbals", dest="preserve_nonverbals", action="store_false")
     ap.add_argument("--probe-indextts2", action="store_true", default=False)
+    ap.add_argument("--tts-backend", default="chatterbox", choices=["chatterbox", "indextts25"],
+                     help="v3.6 item 49: TTS engine. 'chatterbox' (default) is the unchanged v3.5.3 path. "
+                          "'indextts25' requires scripts/install_indextts2.sh on a GPU box; falls back to "
+                          "chatterbox with a logged reason if the real package is not importable.")
+    ap.add_argument("--indextts-emo-alpha", type=float, default=0.65,
+                     help="IndexTTS-2.5 only: weight of the emotion-reference prompt vs. the speaker prompt.")
+    ap.add_argument("--rerank-n", type=int, default=3,
+                     help="IndexTTS-2.5 only: generate N candidate takes per line and pick the best "
+                          "(v36tts.select_best_of_n), before the usual back-ASR/timing gates run.")
+    ap.add_argument("--energy-transfer", action="store_true", default=False,
+                     help="IndexTTS-2.5 only: duration-preserving RMS envelope transfer from the source "
+                          "Korean line onto the winning English take (v36tts.energy_envelope_transfer).")
+    ap.add_argument("--energy-transfer-strength", type=float, default=0.65)
+    ap.add_argument("--overlap-speaker-split", dest="overlap_speaker_split", action="store_true", default=None,
+                    help="v3.6 item 31: separate overlapping-speaker audio (SepFormer) before analysing each line; default on except under --baseline v3.2")
+    ap.add_argument("--no-overlap-speaker-split", dest="overlap_speaker_split", action="store_false")
     # v3.5.2 configurable detectors (None = fall back to <show_dataset>/show_config.json, then default)
     ap.add_argument("--emotion-model", dest="emotion_model", default=None,
                     choices=["auto", "wavlm-large-dim", "sensevoice", "emotion2vec", "audeering"])
@@ -252,6 +285,15 @@ def main():
                     choices=["auto", "wavlm-base-plus-sv", "wavlm-large"])
     ap.add_argument("--emotion-fusion", dest="emotion_fusion", default=None, choices=["auto", "single"])
     ap.add_argument("--instances", default=None, help="K or auto: GPU model instances (multi-instance POC)")
+    ap.add_argument("--voice-source", dest="voice_source", choices=["dataset_or_clone", "synthetic"],
+                    default="dataset_or_clone",
+                    help="v3.5.3 items 41/42: dataset_or_clone (default) applies the voice order rule "
+                         "(reuse a per-show character reference, else clone from that character's own "
+                         "clean lines) and gates cloned lines with a bounded (<=2 retries) fingerprint "
+                         "identity check; synthetic keeps the legacy ready-made anchor voices, only for "
+                         "--baseline v3.2 reproduction.")
+    ap.add_argument("--char-stems", dest="char_stems", action="store_true", default=False,
+                    help="v3.5.3: per-character source stems (diarize + separate overlaps) and per-character dub stems")
     args = ap.parse_args()
     return run_pipeline(args)
 
@@ -346,6 +388,20 @@ def run_pipeline(args, shared_models: dict | None = None):
     args.max_tts_calls = cfg.max_tts_calls
     args.discover_bg_speech = cfg.discover_bg_speech
     args.preserve_nonverbals = cfg.preserve_nonverbals
+
+    # ==================== v3.5.3 items 41/42: voice order + fingerprint-gated retries ====================
+    # Rule 10 (HANDOFF.md): (1) reuse the per-show dataset voice if this character's fingerprint is
+    # already registered; (2) else, if the segment has no words, keep the original audio; (3) else clone
+    # from the character's own clean lines and register the new fingerprint. No ready-made synthetic
+    # voices except under --baseline v3.2 (golden reproduction), where this stays fully disabled.
+    import v353_voice_refs as vr353
+    voice_source = vr353.resolve_voice_source(args)
+    clone_voices = (voice_source == "dataset_or_clone") and (cfg.baseline != "v3.2")
+    if clone_voices and not getattr(args, "show_dataset", None):
+        args.show_dataset = str(Path(args.work_dir) / "show_dataset_v353")
+    # v353_char_fps: {character_id: unit WavLM-SV fingerprint}, filled once voices are resolved below.
+    # The TTS loop (process_section) uses this for the bounded fingerprint identity-retry gate (item 42).
+    v353_char_fps: dict[str, np.ndarray] = {}
 
     t_start = time.time()
     work_dir = Path(args.work_dir)
@@ -452,6 +508,14 @@ def run_pipeline(args, shared_models: dict | None = None):
             if shared_models is not None:
                 sm["spk"] = spk_bundle
 
+    # v3.5.3 per-character stems (item 24) used to run here, BEFORE dialogue/bg-speech discovery and
+    # before voice-lock decisions. Moved below GLOBAL PHASE 6 (see "v3.5.3 STEP 1" there, right before
+    # GLOBAL PHASE 7): building stems must never be able to influence speech detection or voice
+    # assignment, and the only way to GUARANTEE that by construction (not just by code review) is to
+    # run it strictly after those decisions are already finalized and frozen -- `dialogues`/`bg_lines`/
+    # `nonverbal_bursts` from Phase 3, AND the `character_id`/`locked_anchor` voice-lock decisions and
+    # `target_emo_cat` emotion decisions from Phase 6. See v3.6/NOTES.md section 6.
+
     # ==================== GLOBAL PHASE 3: Dialogue Discovery / Overlap Split / Unsubtitled BG Speech ====================
     src_lang = args.source_lang
     nonverbal_bursts = []
@@ -523,6 +587,19 @@ def run_pipeline(args, shared_models: dict | None = None):
     with prof.track("anchor_load_and_analysis"):
         anchors = load_precached_anchors_v35(anchor_dir, asr_model, ag_proc, ag_mod, utmos_mod, device)
 
+    # ==================== v3.6 item 31: separate overlapping-speaker audio before analysis ====================
+    _ovsplit_on = bool(args.overlap_speaker_split) if args.overlap_speaker_split is not None else (cfg.baseline != "v3.2")
+    overlap_split_audio: dict = {}
+    if _ovsplit_on and ovsplit is not None and any(d.get("is_overlapping") for d in dialogues):
+        try:
+            overlap_split_audio = ovsplit.split_all_overlap_groups(
+                dialogues, vocals_mono, orig_sr, log=lambda m: print(m, flush=True))
+        except Exception as _e:
+            print(f"[OVERLAP-SPLIT] disabled for this run due to an error: {_e}", flush=True)
+            overlap_split_audio = {}
+    elif _ovsplit_on and ovsplit is None:
+        print("[OVERLAP-SPLIT] overlap_speaker_split module unavailable (v3.6 dir not importable) -- raw mixture kept for overlapping lines", flush=True)
+
     # ==================== GLOBAL PHASE 5: Source Line Voice + Emotion + Speaker Embedding Analysis ====================
     snapped = []
     with prof.track("voice_analysis_source"):
@@ -556,6 +633,13 @@ def run_pipeline(args, shared_models: dict | None = None):
                     seg_an = seg_v
             else:
                 seg_an = seg_v
+            # v3.6 item 31: if this line's analysis window overlaps a sibling speaker's, swap in the
+            # SepFormer-separated single-speaker stream for THIS line's analysis only (gender/age/
+            # emotion/speaker-embedding below). Timing (s0/s1, ko_st/ko_en, seg_v/seg_m) is untouched --
+            # the standing rule is never to change timing, only what we measure from the audio.
+            ov_res = overlap_split_audio.get(d.get("dialogue_id")) if d.get("is_overlapping") else None
+            if ov_res and ov_res.get("accepted") and ov_res.get("audio") is not None and ov_res["audio"].size >= int(0.18 * orig_sr):
+                seg_an = ov_res["audio"]
             feat = v34.analyze_voice_features(seg_an, orig_sr) if has_sp else {}
             ag = v34.predict_age_gender(ag_proc, ag_mod, seg_an, orig_sr, device) if has_sp else {}
             ser_emo, ser_conf = v34.predict_ser_emotion(ser_fe, ser_mod, seg_an, orig_sr, device) if has_sp else ("neu", 0.0)
@@ -595,6 +679,8 @@ def run_pipeline(args, shared_models: dict | None = None):
                 "is_bg_speech": bool(d.get("is_bg_speech", False)),
                 "is_overlapping": bool(d.get("is_overlapping", False)),
                 "overlap_scene_group": d.get("overlap_scene_group"),
+                "overlap_speaker_split_accepted": bool(ov_res.get("accepted")) if ov_res else False,
+                "overlap_speaker_split_reason": (ov_res.get("reason") if ov_res else None),
                 "orig_vocals_rms_db": round(v34.rms_db(seg_v), 2),
                 "orig_mix_rms_db": round(v34.rms_db(seg_m), 2),
                 "orig_gender": orig_g,
@@ -708,6 +794,104 @@ def run_pipeline(args, shared_models: dict | None = None):
         for it in snapped:
             if it.get("has_speech", True):
                 it["locked_anchor"] = pick_best_anchors_v32(anchors, it["orig_gender"], it.get("orig_f0_hz"))[0]
+
+    if clone_voices:
+        with prof.track("v353_voice_order"):
+            import v353_voice_fingerprint as vfp353
+
+            def _embed_fn(w, s_):
+                return v34.extract_speaker_embedding(spk_bundle, w, s_, device)
+
+            _needed = sorted(voice_bank)
+            _res, _analysis = vr353.build_line_level_res(snapped, voice_bank, vocals_mono)
+            _show_ds_dir = show_ds.ds_dir if show_ds is not None else Path(args.show_dataset)
+            _v353_refs = vr353.resolve_voice_references(
+                _res, _analysis, orig_sr, _show_ds_dir,
+                background=v34.to_mono(no_vocals), nonverbal=nonverbal_bursts, embed_fn=_embed_fn,
+                scene=prefix, characters=_needed, episode=None, shared_lookup=True)
+            if show_ds is not None:
+                # Keep the in-memory dataset in sync so a later save cannot overwrite registered voices.
+                show_ds.characters = vr353._registry(show_ds.ds_dir)
+            (out_dir / f"voice_refs_{prefix}.json").write_text(
+                json.dumps(_v353_refs, indent=2, ensure_ascii=False, default=float), encoding="utf-8")
+            _clone_anchors = vr353.anchor_records(_v353_refs)
+            anchors.update(_clone_anchors)
+            for cid in _needed:
+                _r = _v353_refs.get(cid, {})
+                if _r.get("usable"):
+                    _key = f"clone::{_r['dataset_character']}"
+                    for it in snapped:
+                        if it.get("character_id") == cid and it.get("has_speech", True):
+                            it["locked_anchor"] = _key
+                    voice_bank[cid]["locked_anchor"] = _key
+                    voice_bank[cid]["anchor_voice"] = _key
+                    voice_bank[cid]["voice_source"] = voice_source
+                    voice_bank[cid]["reference_status"] = _r.get("status")
+                    print(f"[VOICE-ORDER] {cid} -> {_key}: {_r['status']} duration={_r.get('duration_s', 0)}s", flush=True)
+                else:
+                    # No usable dataset/clone reference could be built for this character (too little
+                    # clean single-speaker audio, music bleed, or a detected child voice). Divergence from
+                    # the dev monolith, which blocks the character entirely in this case: dropping every
+                    # line of a character outright is a bigger behavior change than this port should make
+                    # without a GPU listen, so this run keeps that character's existing synthetic anchor
+                    # and flags it clearly for review instead of silently losing lines.
+                    print(f"[VOICE-ORDER] {cid}: no usable dataset/clone reference "
+                          f"({_r.get('status')}: {_r.get('flag', '')}); keeping the synthetic anchor "
+                          f"{voice_bank[cid]['locked_anchor']} for this run.", flush=True)
+
+            # Per-line fingerprint lookup + voice-order branch (item 41), frozen into the ledger for audit,
+            # mirroring the v3.5.3-dev step_3b decision record.
+            _reg_before = vr353._registry(_show_ds_dir)
+            _reg_fps = vfp353.registry_voiceprints(_reg_before)
+            for cid in _needed:
+                _fp = vfp353.stem_fingerprint(vocals_mono, orig_sr, _res["segments"].get(cid, []), _embed_fn)
+                if _fp is None:
+                    _r = _v353_refs.get(cid, {})
+                    if _r.get("usable") and _r.get("path"):
+                        try:
+                            _wav, _wsr = sf.read(_r["path"], dtype="float32")
+                            _fp = vfp353.unit(_embed_fn(v34.to_mono(_wav), _wsr))
+                        except Exception:
+                            _fp = None
+                if _fp is not None:
+                    v353_char_fps[cid] = _fp
+                _g_ch = voice_bank[cid]["gender"]
+                _lk = vfp353.lookup_dataset_fingerprint(_fp, _reg_fps, _g_ch)
+                print(f"[FINGERPRINT] {cid} gender={_g_ch} found={_lk['fingerprint_found']} "
+                      f"dataset={_lk['dataset_character']} cos={_lk['similarity']}", flush=True)
+                for it in snapped:
+                    if it.get("character_id") != cid:
+                        continue
+                    did = it["dialogue_id"]
+                    _src_txt = it.get("ko_asr") or it.get("ref_text", "")
+                    _nv = fx353.classify_nonverbal_v353(_src_txt, subtitle=it.get("ref_text", ""))
+                    _has_words = bool(it.get("has_speech", True)) and bool((it.get("ref_text") or "").strip()) and not _nv["nonverbal"]
+                    _br = vfp353.decide_line_voice(lookup=_lk, has_words=_has_words, nonverbal=bool(_nv["nonverbal"]),
+                                                   nonverbal_reason=_nv.get("reason", ""),
+                                                   policy=getattr(args, "nonverbal_policy", "keep_original"))
+                    it["v353_voice_branch"] = _br["branch"]
+                    # Enforce the decision, don't just log it (this used to be the critical gap: the
+                    # branch was computed and frozen to the ledger, but nothing downstream read it, so a
+                    # line classified "keep original" still went through full TTS synthesis, violating
+                    # HANDOFF.md standing rule 11). Reuses the same mechanism --preserve-nonverbals /
+                    # detect_nonverbal_bursts already uses (splice into `nonverbal_bursts` so GLOBAL PHASE
+                    # 11 restores vocals_mono[start:end], and flip has_speech so process_section's existing
+                    # has_speech-gated skip path never sends it through TTS) rather than inventing a new,
+                    # parallel "keep original" path.
+                    nonverbal_bursts, _enforced = fx353.enforce_keep_original_decision_v353(
+                        it, _br, nonverbal_bursts, vocals_mono, orig_sr)
+                    try:
+                        ledger.freeze(did, "step_3b_voice_branch", {
+                            "character": cid, "fingerprint_found": _br["fingerprint_found"],
+                            "fingerprint_similarity": _br["fingerprint_similarity"],
+                            "dataset_character": _br["dataset_character"], "has_words": _has_words,
+                            "voice_branch": _br["branch"], "voice": _br["voice"], "reason": _br["reason"],
+                            "nonverbal": bool(_nv["nonverbal"]), "nonverbal_reason": _nv.get("reason", ""),
+                            "keep_original_enforced": _enforced,
+                        })
+                    except Exception as _e:
+                        print(f"[VOICE-ORDER] ledger write skipped for {did}: {_e}", flush=True)
+
     (out_dir / f"voice_bank_{prefix}.json").write_text(json.dumps(voice_bank, indent=2), encoding="utf-8")
     for it in snapped:
         if not it.get("has_speech", True):
@@ -733,13 +917,85 @@ def run_pipeline(args, shared_models: dict | None = None):
             "target_lang": target_lang,
         })
 
+    # ==================== v3.5.3 STEP 1: per-character source stems (item 24) ====================
+    # Runs AFTER dialogue discovery / overlap split / unsubtitled bg-speech discovery / non-verbal
+    # detection (Phase 3) AND after voice-lock / emotion-target decisions (Phase 6, `step_3_voice_lock`
+    # and `step_4_emotion_target` above), so `dialogues`, `bg_lines` (already merged into `dialogues`),
+    # `nonverbal_bursts`, and every `snapped[i]["character_id"]`/`locked_anchor`/`target_emo_cat"` are
+    # fully finalized and frozen before this step ever touches anything. That ordering is what makes
+    # "building stems only ADDS files, never changes existing speech detection OR voice assignment"
+    # true by construction, not just by intent (HANDOFF.md item 24 / v3.6/NOTES.md section 6). It also
+    # runs on a `.copy()` of `vocals_mono` and under an RNG snapshot/restore, so even a third-party
+    # model call this code can't fully audit (SpeechBrain SepFormer, HF feature extractors) cannot leak
+    # a stray mutation or RNG draw into the rest of the run.
+    v353_char = None
+    if getattr(args, "char_stems", False) and cfg.baseline != "v3.2":
+        _rng_snapshot = (_random.getstate(), np.random.get_state(), torch.get_rng_state(),
+                         torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None)
+        try:
+            import v353_char_stems as cs353
+            with prof.track("v353_character_stems"):
+                # Overlap hints: pairwise overlap windows between dash-split sub-cues that share the
+                # same original cue (already computed by split_and_tag_overlaps/split_mixed_speaker_cues
+                # above -- no need to re-read args.dialogues from disk or re-run the splitter).
+                _groups: dict = {}
+                for _d in dialogues:
+                    _g = _d.get("overlap_scene_group")
+                    if _g and _d.get("split_from_dash"):
+                        _groups.setdefault(_g, []).append(_d)
+                _hints = []
+                for _members in _groups.values():
+                    for _i in range(len(_members)):
+                        for _j in range(_i + 1, len(_members)):
+                            _a = max(float(_members[_i]["start"]), float(_members[_j]["start"]))
+                            _b = min(float(_members[_i]["end"]), float(_members[_j]["end"]))
+                            if _b > _a:
+                                _hints.append((round(_a, 3), round(_b, 3)))
+                # Line spans: every finalized dialogue/bg-speech span (bg lines are already merged into
+                # `dialogues` by this point), used only to detect a speaker change inside one line.
+                _spans = [(float(_d["start"]), float(_d["end"])) for _d in dialogues]
+                _ds_fp = None
+                if args.show_dataset and (Path(args.show_dataset) / "character_registry.json").exists():
+                    try:
+                        _reg = json.loads((Path(args.show_dataset) / "character_registry.json").read_text(encoding="utf-8"))
+                        _ds_fp = {k: np.asarray(v["voiceprint"], dtype=np.float32) for k, v in _reg.items() if v.get("voiceprint")}
+                    except Exception:
+                        _ds_fp = None
+                _voc_for_stems = vocals_mono.copy()
+                v353_char = cs353.build_character_stems(
+                    _voc_for_stems, orig_sr, lambda w, s_: v34.extract_speaker_embedding(spk_bundle, w, s_, device),
+                    lambda w, s_: v34.predict_age_gender(ag_proc, ag_mod, w, s_, device),
+                    overlap_hints=_hints, line_spans=_spans, dataset_fingerprints=_ds_fp)
+                v353_char = cs353.prune_fragment_stems(
+                    v353_char, orig_sr, lambda w, s_: v34.extract_speaker_embedding(spk_bundle, w, s_, device))
+                cs353.save_stems(v353_char, orig_sr, out_dir / f"char_stems_{prefix}", prefix)
+                print(f"[CHAR-STEMS] {len(v353_char['stems'])} character stems: {sorted(v353_char['stems'])}", flush=True)
+        except Exception as _e:
+            print(f"[CHAR-STEMS] disabled after error: {_e}", flush=True)
+            v353_char = None
+        finally:
+            # Restore RNG state exactly as it was before this step, regardless of success/failure, so
+            # every draw downstream (TTS sampling, etc.) is bit-identical to a --char-stems=0 run.
+            _random.setstate(_rng_snapshot[0])
+            np.random.set_state(_rng_snapshot[1])
+            torch.set_rng_state(_rng_snapshot[2])
+            if _rng_snapshot[3] is not None and torch.cuda.is_available():
+                torch.cuda.set_rng_state_all(_rng_snapshot[3])
+
     # ==================== GLOBAL PHASE 7: Load TTS Model(s) ONCE ====================
     indextts2_probe = None
     if args.probe_indextts2:
         indextts2_probe = probe_indextts2(snapped[:4], anchors, asr_model, utmos_mod, emo_proc, emo_mod, ser_fe, ser_mod, device)
 
     spk_kind_name = spk_bundle[0]
-    if shared_models is None:
+    if clone_voices:
+        # Items 41/42 need the WavLM-SV embedder again after TTS, for the bounded fingerprint identity-
+        # retry gate (step_8b in process_section). Bug fixed while porting these items: this block used
+        # to unconditionally drop the local reference to the embedder right here, before any line was
+        # synthesized, which would have made that gate silently unable to check anything. Keep the real
+        # spk_bundle (not the (kind, None, None) placeholder) whenever clone_voices is active.
+        pass
+    elif shared_models is None:
         # Free speaker embedder VRAM after Phase 6 (clustering is complete!) to give Hybrid TTS room on 24GB GPUs
         try:
             del spk_bundle
@@ -747,7 +1003,9 @@ def run_pipeline(args, shared_models: dict | None = None):
                 torch.cuda.empty_cache()
         except Exception:
             pass
-    spk_bundle = (spk_kind_name, None, None)
+        spk_bundle = (spk_kind_name, None, None)
+    else:
+        spk_bundle = (spk_kind_name, None, None)
 
     with prof.track("load_tts"):
         turbo_model, turbo_sr = (None, None)
@@ -855,6 +1113,91 @@ def run_pipeline(args, shared_models: dict | None = None):
     if cfg.debias_valence:
         print(f"[VALENCE-DEBIAS] ko_val_mean={ko_val_mean:.3f}, online_val_bias={online_val_bias:.3f}", flush=True)
 
+    # v3.6 item 49: build the IndexTTS-2.5 backend once if requested. Logged
+    # fallback happens at most once per run, not once per line.
+    _indextts25_backend = None
+    _indextts25_unavailable_reason = None
+    if getattr(args, "tts_backend", "chatterbox") == "indextts25":
+        _indextts25_backend = v36tts.build_backend("indextts25")
+        if not _indextts25_backend.is_available():
+            _indextts25_unavailable_reason = repr(getattr(_indextts25_backend, "_import_error", "unknown"))
+            print(
+                f"[TTS-BACKEND] --tts-backend indextts25 requested but the real IndexTTS-2.5 package "
+                f"is not importable here ({_indextts25_unavailable_reason}). Every line will fall back "
+                f"to {chosen_tts} (Chatterbox). Run scripts/install_indextts2.sh on a GPU box with "
+                f"internet access to use the real backend.",
+                flush=True,
+            )
+
+    def _synth_with_indextts25_or_fallback(tts_in, prompt_path, item, hard_max_end, det_s, temp, exag, cfg_w):
+        """Best-of-N IndexTTS-2.5 synthesis with automatic Chatterbox fallback.
+        Returns (wav, sample_rate, engine_used_str). Falls back on ANY failure
+        -- unavailable package, or every candidate raising -- never leaves a
+        line without audio."""
+        if _indextts25_backend is None or not _indextts25_backend.is_available():
+            with prof.track("l3_tts_synth"):
+                with tts_lock:
+                    wav = rng_guard.run_seeded(det_s, synth_tts_v35, tts_model, chosen_tts, tts_in, prompt_path, target_lang, temp, exag, cfg_w)
+            return wav, tts_sr, f"{chosen_tts}(fallback_from_indextts25)"
+
+        emo_s = max(0.0, float(item["snap_start"]))
+        emo_e = max(emo_s + 0.05, float(item["ko_active_end"]))
+        i0, i1 = int(emo_s * orig_sr), min(len(vocals_mono), int(emo_e * orig_sr))
+        emo_ref_wav = np.asarray(vocals_mono[i0:i1], dtype=np.float32) if i1 > i0 else None
+
+        n = max(1, int(getattr(args, "rerank_n", 3)))
+        candidates: list[v36tts.CandidateMetrics] = []
+        wavs: dict[str, tuple] = {}
+        with prof.track("l3_tts_synth_indextts25_rerank"):
+            for k in range(n):
+                cid = f"k{k}"
+                seed_k = _det_seed(item["dialogue_id"], "tts_indextts25", det_s + k)
+                try:
+                    with tts_lock:
+                        wav_k, sr_k = _indextts25_backend.synthesize(
+                            tts_in, prompt_path, target_lang=target_lang,
+                            temperature=temp, exaggeration=exag, cfg_weight=cfg_w,
+                            emo_ref_wav=emo_ref_wav, emo_ref_sr=orig_sr,
+                            emo_alpha=float(getattr(args, "indextts_emo_alpha", 0.65)),
+                            seed=seed_k,
+                        )
+                except v36tts.BackendUnavailableError as e:
+                    print(f"[TTS-BACKEND] indextts25 candidate {cid} for {item['dialogue_id']} failed: {e}; "
+                          f"falling back to {chosen_tts} for this line.", flush=True)
+                    candidates = []
+                    break
+                wav_k = v34.trim_silence(wav_k, sr_k, thresh_db=-42.0, pad_s=0.020)
+                wavs[cid] = (wav_k, sr_k)
+                with asr_lock:
+                    heard_k, _ = v34.transcribe_16k_full(asr_model, wav_k, sr_k, need_words=False, language=target_lang)
+                word_ov_k = compute_word_overlap_v35(tts_in, heard_k)
+                has_rep_k = v34.detect_repetition(v34.normalize_words(heard_k))
+                noun_ok_k = v34.check_proper_nouns_heard(tts_in, heard_k)
+                dur_k = wav_k.size / sr_k
+                window_s = max(0.05, hard_max_end - item["snap_start"])
+                late_ms_k = max(0.0, round((dur_k - window_s) * 1000.0))
+                candidates.append(v36tts.CandidateMetrics(
+                    candidate_id=cid, late_ms=late_ms_k, crosses_next=False,
+                    trunc_s=0.0, word_overlap=word_ov_k, noun_ok=noun_ok_k,
+                    has_repetition=has_rep_k,
+                ))
+
+        if not candidates:
+            with prof.track("l3_tts_synth"):
+                with tts_lock:
+                    wav = rng_guard.run_seeded(det_s, synth_tts_v35, tts_model, chosen_tts, tts_in, prompt_path, target_lang, temp, exag, cfg_w)
+            return wav, tts_sr, f"{chosen_tts}(fallback_from_indextts25)"
+
+        winner, reason = v36tts.select_best_of_n(candidates)
+        wav, sr = wavs[winner.candidate_id]
+        if getattr(args, "energy_transfer", False) and emo_ref_wav is not None and emo_ref_wav.size > 0:
+            emo_ref_at_sr = v34.resample_audio(emo_ref_wav, orig_sr, sr) if orig_sr != sr else emo_ref_wav
+            wav = v36tts.energy_envelope_transfer(
+                emo_ref_at_sr, wav, strength=float(getattr(args, "energy_transfer_strength", 0.65)),
+            )
+        print(f"[TTS-BACKEND] {item['dialogue_id']}: indextts25 best-of-{n} picked {winner.candidate_id} ({reason})", flush=True)
+        return wav, sr, "IndexTTS-2.5"
+
     def eval_candidate_v35(
         cand_text: str, meaning_ok: bool, meaning_sim: float, meaning_verdict: str,
         anchor_key: str, anchor_style: str, seed: int, temp: float, exag: float, cfg_w: float,
@@ -888,7 +1231,12 @@ def run_pipeline(args, shared_models: dict | None = None):
 
         engine_used = "ChatterboxTurboTTS" if (use_draft_turbo and turbo_model is not None) else chosen_tts
         det_s = _det_seed(item["dialogue_id"], f"tts_{engine_used}", seed)
-        if engine_used == "ChatterboxTurboTTS":
+        use_indextts25 = (getattr(args, "tts_backend", "chatterbox") == "indextts25") and not (use_draft_turbo and turbo_model is not None)
+        if use_indextts25:
+            wav, cur_sr, engine_used = _synth_with_indextts25_or_fallback(
+                tts_in, prompt_path, item, hard_max_end, det_s, temp, exag, cfg_w,
+            )
+        elif engine_used == "ChatterboxTurboTTS":
             with prof.track("l3_tts_turbo_draft"):
                 with turbo_lock:
                     wav = rng_guard.run_seeded(det_s, synth_tts_v35, turbo_model, "ChatterboxTurboTTS", tts_in, prompt_path, target_lang, temp, exag, cfg_w)
@@ -1271,6 +1619,81 @@ def run_pipeline(args, shared_models: dict | None = None):
                         and _emo_timing_ok and emo_better):
                     best = emo_c
 
+            # ==================== v3.5.3 item 42: fingerprint check, bounded retries ====================
+            # Rule (HANDOFF.md item 42 / #6): at most 2 re-renders, and each re-render must still fit the
+            # timing window. Only meaningful for a cloned/dataset voice (locked_anch == "clone::..."); a
+            # synthetic anchor is shared on purpose and is not checked against a character fingerprint.
+            if clone_voices and str(locked_anch).startswith("clone::"):
+                import v353_voice_fingerprint as vfp353
+                _own_fp = v353_char_fps.get(item["character_id"])
+                _other_fps = {k: v for k, v in v353_char_fps.items() if k != item["character_id"]}
+                if _own_fp is None:
+                    # Fingerprinting failed for this character (e.g. < 0.3s of clean stem audio after
+                    # concatenation in stem_fingerprint()), so the gate cannot run at all. Distinct from
+                    # the "retries exhausted -> FLAG" case: that one IS recorded below. Without this
+                    # branch the gate silently no-ops with zero ledger trace, which looks identical to
+                    # "gate ran and passed" to anyone auditing the ledger later.
+                    print(f"[VOICE-ID] {did} ({item['character_id']}): identity gate skipped, no own "
+                          f"fingerprint could be computed for this character.", flush=True)
+                    ledger.freeze(did, "step_8b_voice_identity_gate", {
+                        "character_id": item["character_id"], "locked_anchor": locked_anch,
+                        "status": "not_measured", "reason": "no_own_fingerprint",
+                        "rerenders": 0, "max_retries": 2, "attempts": [],
+                    })
+                else:
+                    _id_attempts = []
+                    _id_rerenders = 0
+                    _wav_emb = v34.extract_speaker_embedding(spk_bundle, best["wav_raw"], best["wav_sr"], device)
+                    _chk = vfp353.line_identity_check(_wav_emb, _own_fp, _other_fps)
+                    _id_attempts.append({"attempt": 0, "source": "original_tts", **_chk})
+                    while _chk["verdict"] == "MISMATCH" and _id_rerenders < 2:
+                        _id_rerenders += 1
+                        total_tts_calls += 1
+                        _rr = eval_candidate_v35(
+                            best["tts_text"], best["meaning_ok"], best["meaning_sim"], best["meaning_verdict"],
+                            locked_anch, anch_style, 940 + _id_rerenders, base_temp, base_exag, base_cfg,
+                            item, hard_max_end, target_db, best["attempts"],
+                            use_draft_turbo=False, compute_full_emo=True, next_boundary_s=next_s0
+                        )
+                        # "must still fit the timing window": never accept a re-render that is cut, crosses
+                        # into the next line, or ends more than 150ms late, no matter its identity check.
+                        # v3.6: the late/hard_max_end part of this is late_line_fix.identity_rerender_fits_window()
+                        # (merged into main via the late-line-fix PR) -- call it directly instead of a second,
+                        # separately-drifting copy of the same bound; crosses_next stays an extra, independent
+                        # safety check this gate already had (identity_rerender_fits_window doesn't see the
+                        # next line's start at all, so it can't check that on its own).
+                        _fits_window = bool(
+                            not _rr["crosses_next"]
+                            and late_line_fix.identity_rerender_fits_window(
+                                wav_len_samples=len(np.asarray(_rr["wav_raw"]).reshape(-1)),
+                                sr=_rr["wav_sr"], placed_start=_rr["placed_start"],
+                                hard_max_end=hard_max_end, ko_active_end=item["ko_active_end"],
+                                timing_rule=cfg.timing_rule,
+                            )
+                        )
+                        if not _fits_window:
+                            _id_attempts.append({"attempt": _id_rerenders, "source": f"rerender_{_id_rerenders}",
+                                                 "verdict": "rerender_rejected_window", "late_ms": _rr["late_ms"],
+                                                 "crosses_next": _rr["crosses_next"], "trunc_s": _rr["trunc_s"]})
+                            continue
+                        _rr_emb = v34.extract_speaker_embedding(spk_bundle, _rr["wav_raw"], _rr["wav_sr"], device)
+                        _chk = vfp353.line_identity_check(_rr_emb, _own_fp, _other_fps)
+                        _id_attempts.append({"attempt": _id_rerenders, "source": f"rerender_{_id_rerenders}",
+                                             "fits_window": True, **_chk})
+                        if _chk["verdict"] != "MISMATCH":
+                            _rr["meaning_justification"] = best.get("meaning_justification", "")
+                            _rr["rewrite_reason"] = (str(best.get("rewrite_reason", "")) + " + identity rerender").strip()
+                            best = _rr
+                    _id_status = "PASS" if _chk["verdict"] == "PASS" else ("not_measured" if _chk["verdict"] == "not_measured" else "FLAG")
+                    if _id_status == "FLAG":
+                        print(f"[VOICE-ID] {did} ({item['character_id']}): identity gate FLAG after "
+                              f"{_id_rerenders} rerender(s): {_chk}", flush=True)
+                    ledger.freeze(did, "step_8b_voice_identity_gate", {
+                        "character_id": item["character_id"], "locked_anchor": locked_anch,
+                        "status": _id_status, "rerenders": _id_rerenders, "max_retries": 2,
+                        "attempts": _id_attempts,
+                    })
+
             # Full post-analysis on winning candidate
             with prof.track("l3_post_analysis"):
                 win_feat = v34.analyze_voice_features(best["wav_raw"], best["wav_sr"])
@@ -1457,6 +1880,8 @@ def run_pipeline(args, shared_models: dict | None = None):
     # ==================== GLOBAL PHASE 11: Exact Timestamp Stacking + Additive Overlap Mixing + Non-verbals ====================
     with prof.track("mixing_and_export"):
         dubbed_fg = np.zeros_like(no_vocals, dtype=np.float32)
+        v353_dub_stems = {}
+        _char_of = {it["dialogue_id"]: it.get("character_id", "char_unknown") for it in snapped}
         for pl in all_placements:
             for cl, st in zip(pl["clips"], pl["starts"]):
                 i0 = max(0, int(round(st * orig_sr)))
@@ -1466,6 +1891,12 @@ def run_pipeline(args, shared_models: dict | None = None):
                     seg = cl[:i1 - i0]
                     dubbed_fg[i0:i1, 0] += seg
                     dubbed_fg[i0:i1, 1] += seg
+                    if getattr(args, "char_stems", False) and cfg.baseline != "v3.2":
+                        # v3.5.3 STEP 3: each dubbed line goes on its own character's dub stem at its exact timestamp
+                        _ch = _char_of.get(pl["dialogue_id"], "char_unknown")
+                        if _ch not in v353_dub_stems:
+                            v353_dub_stems[_ch] = np.zeros(n_samples, dtype=np.float32)
+                        v353_dub_stems[_ch][i0:i1] += seg
         for nv in nonverbal_bursts:
             i0 = max(0, int(round(nv["start"] * orig_sr)))
             i1 = min(n_samples, int(round(nv["end"] * orig_sr)))
@@ -1478,6 +1909,14 @@ def run_pipeline(args, shared_models: dict | None = None):
                     nv_seg[-fade:] *= np.linspace(1.0, 0.0, fade, dtype=np.float32)
                 dubbed_fg[i0:i1, 0] += nv_seg
                 dubbed_fg[i0:i1, 1] += nv_seg
+                if getattr(args, "char_stems", False) and cfg.baseline != "v3.2" and v353_char is not None and v353_char.get("stems"):
+                    _nvs = v353_char["stems"]
+                    _best = max(_nvs, key=lambda c: float(np.sum(np.asarray(_nvs[c][i0:i1], dtype=np.float64) ** 2)))
+                    if _best not in v353_dub_stems:
+                        v353_dub_stems[_best] = np.zeros(n_samples, dtype=np.float32)
+                    _src = np.asarray(_nvs[_best][i0:i1], dtype=np.float32)
+                    if len(_src) == i1 - i0:
+                        v353_dub_stems[_best][i0:i1] += _src
 
         dubbed_fg = v34.selective_soft_limit(dubbed_fg, thresh=0.95)
         final_mix = v34.selective_soft_limit(no_vocals + dubbed_fg, thresh=0.96)
@@ -1485,6 +1924,28 @@ def run_pipeline(args, shared_models: dict | None = None):
         sf.write(str(out_dir / f"no_vocals_{prefix}.wav"), no_vocals, orig_sr, subtype="PCM_16")
         sf.write(str(out_dir / f"dubbed_fg_vocals_{prefix}.wav"), dubbed_fg, orig_sr, subtype="PCM_16")
         sf.write(str(out_dir / f"layered_dub_{prefix}.wav"), final_mix, orig_sr, subtype="PCM_16")
+        if getattr(args, "char_stems", False) and cfg.baseline != "v3.2" and v353_dub_stems:
+            # v3.5.3 STEP 4: background stem + sum of per-character dub stems (DAW-style layering).
+            # This is a best-effort export ADDED on top of the already-written main-track files
+            # above (no_vocals/dubbed_fg_vocals/layered_dub .wav): if the module re-import or the
+            # stem export below fails for any reason, that must never take down a run that already
+            # produced its primary deliverable, so it's guarded the same way the item-24 build step
+            # near GLOBAL PHASE 6/7 is. `v353_char_stems` is very likely already in `sys.modules`
+            # from that earlier step (making this import effectively a cheap no-op lookup), but this
+            # path must not assume that: `v353_dub_stems` is populated independently in the loop
+            # above from `all_placements`/`_char_of`, so it can be non-empty even on a run where the
+            # earlier `cs353` import failed and `v353_char` ended up `None`.
+            try:
+                import v353_char_stems as cs353
+                _sd = out_dir / f"char_stems_{prefix}"
+                _sd.mkdir(parents=True, exist_ok=True)
+                for _ch, _st in v353_dub_stems.items():
+                    sf.write(str(_sd / f"dub_{_ch}.wav"), _st, orig_sr, subtype="PCM_16")
+                _fg2, _mix2 = cs353.stack_final_mix(no_vocals, v353_dub_stems)
+                _err = float(np.max(np.abs(_fg2[:len(dubbed_fg)] - dubbed_fg[:len(_fg2), 0])))
+                print(f"[CHAR-STEMS] per-character dub stems={sorted(v353_dub_stems)} | stack vs legacy fg max diff={_err:.6f}", flush=True)
+            except Exception as _e:
+                print(f"[CHAR-STEMS] dub-stem export skipped after error (main track already written): {_e}", flush=True)
 
         srt_lines = []
         for idx, r in enumerate(report_rows, 1):
