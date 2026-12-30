@@ -42,6 +42,17 @@ every version released from here on, each with one clear explanation.
 
 <!-- Newest first. Add new entries directly below this line, above 1.0.0. -->
 
+### 1.3.1 — 2026-12-30
+
+**What this is**: corresponds to old tag `v3.5.1` (commit `415e299`, "Merge v3.5.1
+(PR #39)"): the Wasim timing rule (the red-mark/early-end detection), directional
+debias, and a late-line correction, applied on top of `1.3.0`'s `v3.5` architecture.
+
+**Why PATCH**: these are corrections to `v3.5`'s own behavior (fixing how timing/debias
+is enforced), not a new capability surface — no new flag, mode, or pipeline stage is
+introduced, so this is a bugfix-class change under this scheme's convention (see
+`1.0.0`'s "How this works" note on PATCH vs. MINOR).
+
 ### 1.3.0 — 2026-12-30
 
 **What this is**: corresponds to old tag `v3.5` (commit `55886a4`, "Merge v3.5 (PR #38)",
