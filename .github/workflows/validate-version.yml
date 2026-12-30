@@ -1,15 +1,10 @@
 # Fast feedback on a PR that bumps VERSION: catches problems before merge, not after.
 # Shares its checking logic with release-version.yml via scripts/version_lib.sh so the
 # two workflows can't drift apart on what counts as valid (see that file's header).
-#
-# Scoped to PRs targeting feature/clean-versioning -- that branch is the persistent
-# integration branch for this versioning scheme; every fix/feature PR merges there, not
-# into main (see release-version.yml's header for why).
 name: Validate version bump
 
 on:
   pull_request:
-    branches: [feature/clean-versioning]
     paths:
       - VERSION
       - VERSIONS.md
