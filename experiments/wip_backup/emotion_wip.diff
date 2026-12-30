@@ -1,0 +1,147 @@
+diff --git a/experiments/layer_pipeline/v3.x/v3.5.3/layer_dub_v35.py b/experiments/layer_pipeline/v3.x/v3.5.3/layer_dub_v35.py
+index a22b41c..5098596 100644
+--- a/experiments/layer_pipeline/v3.x/v3.5.3/layer_dub_v35.py
++++ b/experiments/layer_pipeline/v3.x/v3.5.3/layer_dub_v35.py
+@@ -626,8 +626,32 @@ def run_pipeline(args, shared_models: dict | None = None):
+         })
+ 
+     # ==================== GLOBAL PHASE 6: Batched Scene-Context Emotion + WavLM Voice Lock + Show Dataset ====================
++    v353_sv_votes = {}
+     with prof.track("scene_emotion_batch"):
+         classify_scene_emotions_batch(snapped, llm_tok, llm_mod, v34.llm_chat)
++        if model_sel.get("emotion_fusion") == "auto" and cfg.baseline != "v3.2" and model_sel.get("sensevoice_native_language"):
++            try:
++                from v352_detectors import load_sensevoice, predict_sensevoice
++                import tempfile as _tf
++                _sv = sm.get("sensevoice") if isinstance(sm, dict) else None
++                if _sv is None:
++                    _sv = load_sensevoice(device)
++                    if isinstance(sm, dict):
++                        sm["sensevoice"] = _sv
++                for it in snapped:
++                    if not it.get("has_speech", True):
++                        continue
++                    _seg = v34.slice_time(vocals_mono, orig_sr, it["snap_start"], it["snap_end"])
++                    _w16 = v34.resample_audio(_seg, orig_sr, 16000) if orig_sr != 16000 else _seg
++                    with _tf.NamedTemporaryFile(suffix=".wav", delete=False) as _fh:
++                        sf.write(_fh.name, _w16, 16000)
++                        _p = _fh.name
++                    try:
++                        v353_sv_votes[it["dialogue_id"]] = predict_sensevoice(_sv, _p, src_lang)
++                    finally:
++                        os.unlink(_p)
++            except Exception as _e:
++                print(f"[SENSEVOICE] skipped: {_e}", flush=True)
+         if model_sel.get("emotion_fusion") == "auto" and cfg.baseline != "v3.2":
+             _aros = np.array([float(it.get("ko_arousal", 0.5)) for it in snapped if it.get("has_speech", True)], dtype=np.float32)
+             _doms = np.array([float(it.get("ko_dominance", 0.5)) for it in snapped if it.get("has_speech", True)], dtype=np.float32)
+@@ -677,6 +701,25 @@ def run_pipeline(args, shared_models: dict | None = None):
+             "locked_anchor": it["locked_anchor"],
+             "orig_f0_hz": it.get("orig_f0_hz"),
+         })
++        if cfg.baseline != "v3.2":
++            import v353_emotion as em353
++            _sv_vote = v353_sv_votes.get(did) or {}
++            _dims = {"arousal": float(it.get("target_arousal", 0.5)), "valence": float(it.get("target_valence", 0.5)), "dominance": float(it.get("ko_dominance", 0.5))}
++            _neighbors = []
++            for _o in snapped:
++                if _o["dialogue_id"] == did or not _o.get("has_speech", True):
++                    continue
++                _gap = max(0.0, float(_o["snap_start"]) - float(it["snap_end"]), float(it["snap_start"]) - float(_o["snap_end"]))
++                if _gap <= 5.0:
++                    _neighbors.append({"dialogue_id": _o["dialogue_id"], "text": _o.get("ref_text", ""), "source_text": _o.get("ko_asr", "")})
++            _dec = em353.pipeline_emotion(_sv_vote, _dims, it.get("ref_text", ""), it.get("ko_asr", ""), _neighbors)
++            _prev_emo = it.get("target_emo_cat")
++            it["target_emo_cat"] = _dec["emotion"]
++            it["is_emotional"] = _dec["emotion"] != "neutral" or float(it.get("target_intensity") or 0) >= 0.48
++            _fused = dict(it.get("emotion_fusion") or {})
++            _fused.update({"final_emotion": _dec["emotion"], "category_owner": _dec["owner"], "v353_emotion_reason": _dec["ledger_emotion_reason"]})
++            it["emotion_fusion"] = _fused
++            print(f"[EMO-v353] {did} {_prev_emo} -> {_dec['emotion']} | {_dec['ledger_emotion_reason']}", flush=True)
+         ledger.freeze(did, "step_4_emotion_target", {
+             "target_emo_cat": it["target_emo_cat"],
+             "target_intensity": it["target_intensity"],
+diff --git a/experiments/layer_pipeline/v3.x/v3.5.3/v352_detectors.py b/experiments/layer_pipeline/v3.x/v3.5.3/v352_detectors.py
+index 23a8bcd..ea72579 100644
+--- a/experiments/layer_pipeline/v3.x/v3.5.3/v352_detectors.py
++++ b/experiments/layer_pipeline/v3.x/v3.5.3/v352_detectors.py
+@@ -33,13 +33,32 @@ def predict_wavlm_large_dim(model, arr16k: np.ndarray, device="cuda") -> dict:
+ _SV_TAG = re.compile(r"<\|([^|]+)\|>")
+ 
+ def load_sensevoice(device="cuda"):
++    """v3.5.3: reuse ONE local copy of SenseVoiceSmall when present (HF cache or explicit dir) instead of a
++    second ModelScope download of the same 936 MB checkpoint."""
++    import os
+     from funasr import AutoModel
++    local = os.environ.get("SENSEVOICE_DIR")
++    if not local:
++        try:
++            from huggingface_hub import snapshot_download
++            cand = snapshot_download("FunAudioLLM/SenseVoiceSmall", local_files_only=True)
++            if os.path.exists(os.path.join(cand, "model.pt")):
++                local = cand
++        except Exception:
++            local = None
++    if local:
++        return AutoModel(model=local, trust_remote_code=False, device=device, disable_update=True)
+     return AutoModel(model="iic/SenseVoiceSmall", trust_remote_code=False, device=device, disable_update=True)
+ 
+ 
+ def predict_sensevoice(model, wav_path: str, lang: str = "ko") -> dict:
+-    res = model.generate(input=wav_path, cache={}, language=(lang if lang in ("zh", "en", "yue", "ja", "ko") else "auto"),
+-                         use_itn=False, ban_emo_unk=False)
++    # v3.5.3: ask for the best real emotion as well (ban_emo_unk=True). With ban_emo_unk=False this
++    # checkpoint answered <|EMO_UNKNOWN|> on every party/dash line AND on the angry anchor, which the
++    # fusion then flattened to neutral. The unconstrained tag is kept in "cat_raw" for the record.
++    lang_ = lang if lang in ("zh", "en", "yue", "ja", "ko") else "auto"
++    res0 = model.generate(input=wav_path, cache={}, language=lang_, use_itn=False, ban_emo_unk=False)
++    raw0 = res0[0]["text"] if res0 else ""
++    res = model.generate(input=wav_path, cache={}, language=lang_, use_itn=False, ban_emo_unk=True)
+     raw = res[0]["text"] if res else ""
+     tags = _SV_TAG.findall(raw)
+     emo = "unknown"
+@@ -51,7 +70,9 @@ def predict_sensevoice(model, wav_path: str, lang: str = "ko") -> dict:
+         elif tl in ("laughter", "cry", "sneeze", "breath", "cough", "applause", "bgm", "speech", "event_unk"):
+             events.append(tl)
+     conf = 1.0 if emo not in ("unknown", "emo_unknown") else 0.0
+-    return {"cat": emo, "conf": conf, "events": events, "raw": raw}
++    raw_tags = [t.lower() for t in _SV_TAG.findall(raw0)]
++    cat_raw = next((t for t in raw_tags if t in ("happy", "sad", "angry", "neutral", "fearful", "disgusted", "surprised", "emo_unknown")), "unknown")
++    return {"cat": emo, "conf": conf, "events": events, "raw": raw, "cat_raw": cat_raw, "raw_unconstrained": raw0}
+ 
+ 
+ # ---------------- emotion2vec+ large ----------------
+diff --git a/experiments/layer_pipeline/v3.x/v3.5.3/v352_emotion_fusion.py b/experiments/layer_pipeline/v3.x/v3.5.3/v352_emotion_fusion.py
+index ebfc343..6e4bab9 100644
+--- a/experiments/layer_pipeline/v3.x/v3.5.3/v352_emotion_fusion.py
++++ b/experiments/layer_pipeline/v3.x/v3.5.3/v352_emotion_fusion.py
+@@ -156,8 +156,9 @@ def fuse_emotion(votes: dict, lang: str = "ko", low_conf: float = 0.55) -> dict:
+     if sv_native and sv.get("cat") is not None:
+         cat, conf, owner = canon(sv["cat"]), float(sv.get("conf", 1.0)), "sensevoice"
+         if cat in ("unknown", "other"):
+-            reasons.append("sensevoice_unknown")
+-            conf = 0.0
++            # v3.5.3: SenseVoice 'unknown' is treated as neutral (it heard speech but no clear emotion)
++            reasons.append("sensevoice_unknown_as_neutral")
++            cat, conf = "neutral", 0.0
+     if cat is None:
+         if e2.get("cat") is not None:
+             cat, conf, owner = canon(e2["cat"]), float(e2.get("conf", 0.5)), "emotion2vec(no-sensevoice)"
+@@ -186,8 +187,15 @@ def fuse_emotion(votes: dict, lang: str = "ko", low_conf: float = 0.55) -> dict:
+         cp = polarity_of(cat)
+         if dp != "neu" and cp != "neu" and dp != cp:
+             new_cat = closest_category(dp, float(dm.get("val_z", 0.0)), float(dm.get("aro_z", 0.0)))
+-            reasons.append(f"dims_polarity_override:{cat}({cp})->{new_cat}({dp})")
+-            cat = new_cat
++            _inten_proxy = 0.5 + (0.7 * float(dm.get("aro_z", 0.0)) + 0.3 * float(dm.get("dom_z", 0.0))) / 4.0
++            if dp == "pos" and (cat in ("angry", "fearful", "disgusted") or _inten_proxy >= 0.75):
++                # v3.5.3: the dims override may never turn an angry / shouting / high-arousal negative line into happy
++                reasons.append(f"dims_polarity_override_blocked:{cat}({cp})->{new_cat}({dp})")
++            elif owner == "sensevoice" and conf >= low_conf:
++                reasons.append(f"dims_polarity_disagree_logged:{cat}({cp}) vs dims({dp}); confident sensevoice kept")
++            else:
++                reasons.append(f"dims_polarity_override:{cat}({cp})->{new_cat}({dp})")
++                cat = new_cat
+         elif dp != "neu" and cp == "neu" and owner != "sensevoice":
+             new_cat = closest_category(dp, float(dm.get("val_z", 0.0)), float(dm.get("aro_z", 0.0)))
+             reasons.append(f"dims_polarity_from_neutral:{cat}->{new_cat}")
