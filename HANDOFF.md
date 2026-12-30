@@ -377,6 +377,8 @@ Status as of 2026-12-30 22:30 IST. "Dev only" means implemented in `D/code/` but
 
 ## 7. Known bugs and open issues
 
+**Unmerged work-in-progress branches:** `wip/char-stems` (per-character tracks attempt) and `wip/emotion-fusion` (`experiments/wip_backup/`: `emotion_wip.diff`, `stems_wip.diff` and backup sources from `/workspace/v353_merge_backup/`). Both regressed in CPU tests and are not in `main`. PR #32 was closed unmerged on 2026-12-30.
+
 | # | Issue | Leads |
 |---|---|---|
 | 1 | **Dash late lines** | `dash_0001_s2` +330 ms and `dash_0002_s1` +321 ms on GPU; 5 TTS calls each. Also `dash_0001_s1` starts early. Only 3 dash lines were scored on GPU, versus 4 foreground lines in v3.5.2; check where "Step aside!" went. Inspect `B/out/v353_gpu/j1/ledger_v353_dash.json` and `layered_sync_report_v353_dash.json`. Fix by rewriting text, never by changing speed. |
