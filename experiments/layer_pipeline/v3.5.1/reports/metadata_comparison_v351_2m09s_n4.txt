@@ -1,0 +1,38 @@
+=== SIDE-BY-SIDE SOURCE vs TARGET METADATA REPORT (v3.5.1_2m09s_N4) ===
+Total lines: 24 | All-Column PASS (Wasim Timing Rule): 16/24 | Core PASS: 23/24 | Timing PASS (No Late/Overlap): 23/24
+Reference +/-150ms: 13/24 | Late (>150ms): 0 | Global Overlaps: 0 | [RED] UNFILLED Gaps (>150ms early): 11/24 | Median End Delta: -125 ms
+Emotion PASS: 19/24 | Emotion Cat Match: 12/24 | Intensity Match: 19/24 | Mean EmoCos: 0.775 | Mean dArousal: 0.122
+1s-Sweep Source Leaks: 0 | 1s-Sweep Silence Windows: 12 | Characters: 4 | Elapsed: 470.87s (L3=154.37s)
+
+--- ISSUE TAXONOMY ---
+  AGE          ( 1): 108.8s(sent_0024)
+  EMOTION      ( 5): 25.8s(sent_0007), 60.1s(sent_0013), 67.2s(sent_0014), 84.5s(sent_0019), 87.0s(sent_0020)
+  ROBOTIC      ( 1): 24.4s(sent_0006)
+  TRUNC        ( 1): 74.1s(sent_0016)
+
+--- PER-LINE TABLE ---
+ID         Char          EndMs GapFlag                     Ko->EnF0   G TargetEmo  SER      dAro   Cos UTMOS Calls Fails
+sent_0001  show_char_001_M     +0 OK                       119->  133Hz M>M angry      ang>ang  0.02  0.79 4.316     1 PASS
+sent_0002  show_char_001_M     +0 OK                       124->  135Hz M>M neutral    neu>ang  0.12  0.70 4.472     1 PASS
+sent_0003  show_char_003_F   -340 [RED:UNFILLED -340ms]    274->  280Hz F>F angry      ang>ang  0.01  0.91 4.141     1 PASS
+sent_0004  show_char_001_M     +0 OK                       114->  140Hz M>M angry      ang>ang  0.06  0.80 4.227     1 PASS
+sent_0005  show_char_002_M   -450 [RED:UNFILLED -450ms]    135->  166Hz M>M happy      hap>ang  0.01  0.84 4.321     1 PASS
+sent_0006  show_char_003_F   -400 [RED:UNFILLED -400ms]    254->  245Hz F>F angry      ang>hap  0.04  0.77  2.56     2 ROBOTIC
+sent_0007  show_char_001_M  -1035 [RED:UNFILLED -1035ms]   156->  115Hz M>M neutral    neu>neu  0.26  0.69 4.316     2 EMOTION
+sent_0008  show_char_004_F  -1035 [RED:UNFILLED -1035ms]   183->  212Hz F>F happy      hap>ang  0.08  0.81 4.503     1 PASS
+sent_0009  show_char_001_M  -1450 [RED:UNFILLED -1450ms]   156->  132Hz M>M neutral    neu>ang  0.20  0.81   4.4     2 PASS
+sent_0010  show_char_001_M  -1685 [RED:UNFILLED -1685ms]   148->  135Hz M>M neutral    neu>neu  0.17  0.74 4.422     1 PASS
+sent_0011  show_char_001_M   +115 OK                        98->  137Hz M>M angry      ang>ang  0.00  0.86 4.425     2 PASS
+sent_0012  show_char_001_M   +125 OK                       135->  123Hz M>M neutral    neu>neu  0.20  0.71 4.387     5 PASS
+sent_0013  show_char_001_M  -1520 [RED:UNFILLED -1520ms]   145->  128Hz M>M neutral    hap>neu  0.24  0.80 4.462     2 EMOTION
+sent_0014  show_char_004_F   -430 [RED:UNFILLED -430ms]    204->  210Hz F>F angry      ang>ang  0.27  0.72 4.382     2 EMOTION
+sent_0015  show_char_001_M    -15 OK                       160->  120Hz M>M sad        sad>ang  0.03  0.70  4.35     1 PASS
+sent_0016  show_char_001_M   +150 OK                       145->  127Hz M>M angry      ang>hap  0.12  0.79   4.0     5 TRUNC
+sent_0017  show_char_001_M   -100 OK                       148->  135Hz M>M happy      hap>ang  0.12  0.77   4.3     3 PASS
+sent_0018  show_char_001_M    +85 OK                       118->  127Hz M>M neutral    neu>ang  0.17  0.69 4.451     1 PASS
+sent_0019  show_char_001_M    -65 OK                       150->  121Hz M>M neutral    neu>neu  0.20  0.77 4.426     2 EMOTION
+sent_0020  show_char_001_M     +0 OK                       146->  126Hz M>M neutral    neu>neu  0.34  0.81 4.411     2 EMOTION
+sent_0021  show_char_001_M   -150 OK                       104->  123Hz M>M neutral    neu>ang  0.11  0.73 4.471     1 PASS
+sent_0022  show_char_002_M     +0 OK                       149->  147Hz M>M angry      ang>ang  0.03  0.81 4.285     1 PASS
+sent_0023  show_char_002_M   -340 [RED:UNFILLED -340ms]    118->  144Hz M>M neutral    neu>ang  0.01  0.77  4.25     1 PASS
+sent_0024  show_char_002_M   -155 [RED:UNFILLED -155ms]    141->  118Hz M>M sad        sad>ang  0.11  0.83 4.428     3 AGE
