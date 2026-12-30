@@ -926,17 +926,39 @@ def extract_proper_nouns(ref_text: str) -> list[str]:
             found.append(w)
     return list(dict.fromkeys(found))
 
-def check_proper_nouns_heard(cand_text: str, heard: str) -> bool:
-    """Generic proper-noun back-ASR check (replaces hardcoded 'burning sun')."""
+def check_proper_nouns_heard(cand_text: str, heard: str, known_names: set[str] | None = None) -> bool:
+    """Generic proper-noun back-ASR check (replaces hardcoded 'burning sun').
+
+    known_names: proper-noun phrases already locked by the show's name glossary (own spelling
+    probed and/or confirmed earlier, or merged in from a previous episode's saved dataset
+    glossary). HANDOFF.md item 30 & section 10 priority 2: "loosen the name check for known names" -- strict phonetic
+    back-ASR matching of a foreign name against Whisper's English ASR is unreliable even when
+    the spelling and the rest of the line are already correct. Observed on the v3.5.3-dev GPU
+    run (NOTES.md 1.2): 'Who is she to Ume Hye-rin?' heard as 'Who is she to Amély Hyren?' --
+    none of 'ume'/'hye'/'rin' survive even a short fuzzy prefix in 'am ly hyren'; 'Did Ume
+    Hye-rin pass away?' heard as 'Did you hear me? Here, ring, pass away.' -- a correct,
+    word_overlap=1.0 dub, rejected only because the foreign name itself transcribed as noise.
+    A known name's spelling has already been established (and, when needed, independently
+    re-derived from the Korean source -- see v353_fixes.build_name_map_v353's llm_fn), so we
+    trust it and skip the phonetic check for it entirely; an unknown proper noun still needs a
+    token (or its 4-char fuzzy prefix) to show up in what was heard. The line's overall quality
+    is still gated elsewhere by word_ov >= 0.85 and the other eval_candidate_v35 checks."""
     pns = extract_proper_nouns(cand_text)
     if not pns:
         return True
+    known_names = known_names or set()
     h_norm = re.sub(r"[^a-z0-9\s]", " ", heard.lower())
     for pn in pns:
+        # extract_proper_nouns can fragment a multi-word name into separate pieces when a
+        # sentence-initial stop word ("Did", "Who", ...) leads straight into it, e.g. "Did Ume
+        # Hye-rin" -> ["Ume", "Hye-rin"] rather than one "Ume Hye-rin" phrase; match a fragment
+        # against a known name too, not just an exact whole-phrase match.
+        if pn in known_names or any(pn in kn or kn in pn for kn in known_names):
+            continue
         toks = [t for t in re.split(r"[-\s]+", pn.lower()) if len(t) >= 3]
         if not toks:
             continue
-        # Require at least half of a multi-word proper noun's tokens (or fuzzy 4-char prefix) to appear
+        # Require at least one of a multi-word proper noun's tokens (or fuzzy 4-char prefix) to appear
         hits = sum(1 for t in toks if (t in h_norm or (len(t) >= 4 and t[:4] in h_norm)))
         if hits == 0:
             return False

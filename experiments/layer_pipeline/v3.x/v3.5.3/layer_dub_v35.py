@@ -733,15 +733,42 @@ def run_pipeline(args, shared_models: dict | None = None):
     with prof.track("name_pronunciation_map"):
         saved_glossary = dict(show_ds.translations.get("glossary", {})) if show_ds else {}
         if target_lang == "en":
+            _ref_texts = [it["ref_text"] for it in snapped if it["has_speech"]]
+            # v3.6: collapse same-name spelling drift across lines (e.g. a translation typo like
+            # "Ume Hye-rin" next to the correct "Um Hye-rin") BEFORE probing pronunciation, so
+            # every line probes/synthesizes one canonical spelling (HANDOFF.md item 30 & section 10 priority 2 / known
+            # bug #4). fx353.build_name_map_v353 already prefers "Um" over "Ume" when both
+            # spellings are seen; passing llm_fn also covers the case where the translation is
+            # *consistently* mis-romanized (no "Um Hye-rin" variant ever appears to prefer), by
+            # asking the already-loaded LLM for one Revised-Romanization spelling from the
+            # Korean source -- that fallback existed in v353_fixes.py but was never wired to an
+            # llm_fn, so it never ran.
+            v353_names = fx353.build_name_map_v353(
+                _ref_texts, [it.get("ko_asr", "") for it in snapped if it["has_speech"]],
+                glossary=saved_glossary,
+                llm_fn=lambda p: v34.llm_chat(llm_tok, llm_mod, p, max_new_tokens=40, do_sample=False),
+            )
+            for it in snapped:
+                it["ref_text"] = fx353.apply_name_map_v353(it["ref_text"], v353_names)
+            print(f"[NAME-MAP-v353] {json.dumps(v353_names['clusters'], ensure_ascii=False)}", flush=True)
+            _ref_texts = [it["ref_text"] for it in snapped if it["has_speech"]]
             name_map = v34.build_name_pronunciation_map(
-                [it["ref_text"] for it in snapped if it["has_speech"]],
+                _ref_texts,
                 llm_tok, llm_mod, tts_model, chosen_tts, tts_sr, asr_model, probe_anch,
                 strict_probe=cfg.strict_name_probe,
             )
+            for k, v in v353_names["canonical"].items():
+                name_map.setdefault(k, v)
+            for c, r in v353_names["tts"].items():
+                name_map[c] = r
             for k, v in saved_glossary.items():
                 name_map[k] = v  # dataset glossary wins for cross-episode consistency!
         else:
             name_map = saved_glossary
+    # v3.6: names already locked (by the v353 name-map clustering, the pronunciation probe, or a
+    # previous episode's saved dataset glossary) get a looser back-ASR match -- see
+    # check_proper_nouns_heard's docstring and HANDOFF.md item 30 & section 10 priority 2.
+    known_names = set(name_map.keys()) | set(name_map.values())
 
     # ==================== GLOBAL PHASE 9: Silence-Based Sectioning (Wasim's Chunking Formula) ====================
     sections = build_silence_sections(
@@ -818,7 +845,7 @@ def run_pipeline(args, shared_models: dict | None = None):
                 heard, w_words = v34.transcribe_16k_full(asr_model, wav, cur_sr, need_words=True, language=target_lang)
         word_ov = compute_word_overlap_v35(cand_text, heard)
         has_rep = v34.detect_repetition(v34.normalize_words(heard))
-        noun_ok = v34.check_proper_nouns_heard(cand_text, heard)
+        noun_ok = v34.check_proper_nouns_heard(cand_text, heard, known_names=known_names)
         gate_b = (word_ov >= 0.85) and (not has_rep) and noun_ok
 
         with prof.track("l3_voice_feat"):
