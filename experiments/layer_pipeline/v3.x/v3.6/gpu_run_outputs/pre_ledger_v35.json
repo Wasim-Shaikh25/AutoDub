@@ -1,0 +1,84 @@
+{
+  "prefix": "v35",
+  "ordered_steps": ["step_1_speech_detect","step_2_source_asr","step_3_voice_lock","step_4_emotion_target","step_5_translate_meaning","step_6_timing_fit","step_7_tts_select","step_8_metadata_check","step_9_stack","step_10_global_crosscheck"],
+  "line_count": 4,
+  "conflict_count": 0,
+  "global_checks": {
+    "step_10_global_crosscheck": {"frozen": true, "ts": "19:44:30", "data": {"dialogue_count": 3, "skipped_count": 1, "character_count": 2, "dataset_drift": [], "nonverbals_preserved": 11}}
+  },
+  "lines": {
+    "d0001": {
+      "line_id": "d0001",
+      "frozen_fields": {
+        "has_speech": {"value": true},
+        "decision": {"value": "dub"},
+        "speech_evidence": {"value": {"vocals_db": -28.9, "reason": "clear_vocals_energy"}},
+        "ko_asr": {"value": "샴페인 프리뷰하는"},
+        "character_id": {"value": "char_02_F"},
+        "locked_anchor": {"value": "female_libby"},
+        "orig_f0_hz": {"value": 374.1},
+        "target_emo_cat": {"value": "fearful"},
+        "target_intensity": {"value": 0.775},
+        "ko_ser_emo": {"value": "hap"},
+        "emotion_fusion": {
+          "value": {
+            "final_emotion": "fearful", "final_polarity": "neg", "final_intensity": 0.775,
+            "category_owner": "legacy",
+            "fusion_reason": "dims_polarity_override:happy(pos)->fearful(neg); scene_polarity_agrees_or_neutral",
+            "raw_votes": {"sensevoice": null, "emotion2vec": null, "dims": {"arousal": 0.919, "dominance": 0.879, "valence": 0.728}, "scene_text": {"cat": "sad"}, "legacy": {"cat": "hap"}}
+          }
+        },
+        "ref_text": {"value": "My brother died in the accident. I can't believe he's gone."},
+        "tts_text": {"value": "My brother died; can't believe he's gone."},
+        "rewritten": {"value": true},
+        "rewrite_reason": {"value": "faithful faster-seed retry (rw=3)"},
+        "placed_start": {"value": 2.78},
+        "placed_end": {"value": 4.99},
+        "end_delta_ms": {"value": 150},
+        "engine_used": {"value": "ChatterboxTurboTTS"},
+        "tts_calls": {"value": 7},
+        "emo_emb_cos": {"value": 0.734},
+        "emo_pass": {"value": false},
+        "stacked": {"value": true},
+        "is_overlapping": {"value": true}
+      },
+      "PRE_FIX_NOTE": "No v353_emotion key present anywhere in this line's emotion_fusion (confirms [EMO-v353] never ran in this pre-fix build, a8ceed7). The pre-existing dims_polarity_override mechanism independently flipped legacy's 'happy' call to 'fearful' here."
+    },
+    "bg_0002": {
+      "line_id": "bg_0002",
+      "frozen_fields": {
+        "has_speech": {"value": true}, "decision": {"value": "dub"},
+        "ko_asr": {"value": "그리고 우리 다리에이! 오늘 시작은 우리 다리에이!"},
+        "character_id": {"value": "char_01_F"}, "locked_anchor": {"value": "female_sonia"},
+        "target_emo_cat": {"value": "happy"}, "target_intensity": {"value": 0.552},
+        "emotion_fusion": {"value": {"final_emotion": "happy", "final_polarity": "pos", "fusion_reason": "scene_polarity_agrees_or_neutral"}},
+        "ref_text": {"value": "And let's do 우리 다리에이 today!"},
+        "placed_start": {"value": 7.932}, "placed_end": {"value": 9.727},
+        "engine_used": {"value": "ChatterboxTTS"}, "emo_emb_cos": {"value": 0.709}, "emo_pass": {"value": false},
+        "stacked": {"value": true}, "is_overlapping": {"value": false}
+      }
+    },
+    "d0002_s1": {
+      "line_id": "d0002_s1",
+      "frozen_fields": {
+        "has_speech": {"value": true}, "decision": {"value": "dub"},
+        "ko_asr": {"value": "미스터 봐비!"},
+        "character_id": {"value": "char_01_F"}, "locked_anchor": {"value": "female_sonia"},
+        "target_emo_cat": {"value": "sad"}, "target_intensity": {"value": 0.174},
+        "emotion_fusion": {"value": {"final_emotion": "sad", "final_polarity": "neg", "fusion_reason": "dims_polarity_override:happy(pos)->sad(neg); scene_polarity_agrees_or_neutral"}},
+        "ref_text": {"value": "Who is she to Ume Hye-rin?"},
+        "tts_text": {"value": "Who is she to Yi Hee-ryun?"},
+        "placed_start": {"value": 15.19}, "placed_end": {"value": 17.53},
+        "engine_used": {"value": "ChatterboxTTS"}, "emo_emb_cos": {"value": 0.75}, "emo_pass": {"value": false},
+        "stacked": {"value": true}, "is_overlapping": {"value": true}
+      }
+    },
+    "d0002_s2": {
+      "line_id": "d0002_s2",
+      "frozen_fields": {
+        "has_speech": {"value": false}, "decision": {"value": "skip"},
+        "speech_evidence": {"value": {"vocals_db": -35.0, "asr": "", "reason": "no_speech_in_vad"}}
+      }
+    }
+  }
+}

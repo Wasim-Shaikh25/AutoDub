@@ -964,7 +964,17 @@ def build_name_map_v353(texts: list[str], korean_texts: list[str] | None = None,
         for v in variants:
             canon_map[v] = canon
         respell = gloss.get(canon) if isinstance(gloss.get(canon), str) and gloss.get(canon) != canon else None
-        tts_map[canon] = respell or KNOWN_NAME_RESPELL.get(canon, canon)
+        if respell is None:
+            # Exact match first; fall back to a fuzzy match so an LLM-derived canonical
+            # spelling that differs only in casing/spacing/hyphenation from a curated entry
+            # (e.g. "Um Hyerin" vs "Um Hye-rin") still finds its respelling.
+            respell = KNOWN_NAME_RESPELL.get(canon)
+            if respell is None:
+                for _k, _v in KNOWN_NAME_RESPELL.items():
+                    if _similar(canon, _k):
+                        respell = _v
+                        break
+        tts_map[canon] = respell or canon
         info.append({"variants": variants, "counts": counts, "canonical": canon, "tts": tts_map[canon]})
     return {"canonical": canon_map, "tts": tts_map, "clusters": info}
 
