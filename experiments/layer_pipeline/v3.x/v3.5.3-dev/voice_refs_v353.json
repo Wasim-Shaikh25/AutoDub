@@ -1,0 +1,684 @@
+{
+  "voice_source": "dataset_or_clone",
+  "scenes": {
+    "party": {
+      "references": {
+        "char_02": {
+          "character": "char_02",
+          "gender": "F",
+          "age_band": "adult",
+          "pitch_shift": false,
+          "status": "cloned_and_registered",
+          "usable": true,
+          "path": "/workspace/autodub-k2/user_5min/layer_test/runpod_layer_v35/out/v353_offline/show_dataset_v353/voice_refs/show_char_001_F.wav",
+          "dataset_character": "show_char_001_F",
+          "match_cos": null,
+          "duration_s": 7.105,
+          "f0_hz": 309.2,
+          "reference_status": "ok",
+          "selected": [
+            {
+              "start": 10.78,
+              "end": 14.16,
+              "asr": "",
+              "f0_hz": 328.5,
+              "speaker_cos": 0.881,
+              "music_bleed": {
+                "pass": true,
+                "status": "pass",
+                "correlation": 0.1158,
+                "projection_db": -18.73,
+                "background_minus_voice_db": -8.67
+              },
+              "stability": {
+                "stable": true,
+                "f0_hz": 328.5,
+                "voiced_fraction": 0.513,
+                "iqr_semitones": 2.68
+              },
+              "source_name": "dash",
+              "source_type": "episode_clean",
+              "episode_start": 138.78
+            },
+            {
+              "start": 47.515,
+              "end": 51.16,
+              "asr": "",
+              "f0_hz": 293.5,
+              "speaker_cos": 0.871,
+              "music_bleed": {
+                "pass": true,
+                "status": "pass",
+                "correlation": 0.1454,
+                "projection_db": -16.75,
+                "background_minus_voice_db": 2.48
+              },
+              "stability": {
+                "stable": true,
+                "f0_hz": 293.5,
+                "voiced_fraction": 0.605,
+                "iqr_semitones": 4.5
+              },
+              "source_name": "clip3_44k",
+              "source_type": "episode_clean",
+              "episode_start": 535.215
+            }
+          ],
+          "rejected": [
+            {
+              "start": 2.827,
+              "end": 4.695,
+              "reason": "overlapping_or_separated"
+            },
+            {
+              "start": 8.1,
+              "end": 9.0,
+              "reason": "conflicting_speaker_gender"
+            },
+            {
+              "start": 29.145,
+              "end": 30.471,
+              "reason": "overlapping_or_separated"
+            },
+            {
+              "start": 0.0,
+              "end": 0.15,
+              "reason": "too_short"
+            },
+            {
+              "start": 7.44,
+              "end": 7.65,
+              "reason": "too_short"
+            }
+          ],
+          "source_scene": "party",
+          "music_bleed": {
+            "pass": true,
+            "status": "pass",
+            "max_correlation": 0.11
+          },
+          "reference_method": "a_episode_wavlm_sv",
+          "fallback_attempts": [
+            {
+              "step": "a",
+              "status": "matched",
+              "windows_searched": 218,
+              "matched_s": 7.025,
+              "threshold_cos": 0.82
+            }
+          ],
+          "excluded_segments": [],
+          "gender_resolution": null,
+          "flag": ""
+        },
+        "char_01": {
+          "character": "char_01",
+          "gender": "F",
+          "age_band": "adult",
+          "pitch_shift": false,
+          "status": "cloned_and_registered",
+          "usable": true,
+          "path": "/workspace/autodub-k2/user_5min/layer_test/runpod_layer_v35/out/v353_offline/show_dataset_v353/voice_refs/show_char_002_F.wav",
+          "dataset_character": "show_char_002_F",
+          "match_cos": null,
+          "duration_s": 7.423,
+          "f0_hz": 345.1,
+          "reference_status": "ok",
+          "selected": [
+            {
+              "start": 0.15,
+              "end": 1.42,
+              "asr": "",
+              "music_bleed": {
+                "pass": true,
+                "status": "pass",
+                "correlation": 0.1376,
+                "projection_db": -17.23,
+                "background_minus_voice_db": -2.0
+              },
+              "f0_hz": 327.6,
+              "speaker_cos": 0.652,
+              "score": 1.3716
+            },
+            {
+              "start": 2.16,
+              "end": 2.827,
+              "asr": "",
+              "music_bleed": {
+                "pass": true,
+                "status": "pass",
+                "correlation": 0.1271,
+                "projection_db": -17.92,
+                "background_minus_voice_db": -5.37
+              },
+              "f0_hz": 590.5,
+              "speaker_cos": 0.74,
+              "score": 0.8986
+            },
+            {
+              "start": 9.15,
+              "end": 11.78,
+              "asr": "네, 감사합니다.",
+              "music_bleed": {
+                "pass": true,
+                "status": "pass",
+                "correlation": 0.0766,
+                "projection_db": -22.32,
+                "background_minus_voice_db": -1.24
+              },
+              "f0_hz": 285.2,
+              "speaker_cos": 0.945,
+              "score": 4.2686
+            },
+            {
+              "start": 21.064,
+              "end": 21.48,
+              "asr": "",
+              "music_bleed": {
+                "pass": true,
+                "status": "pass",
+                "correlation": 0.2663,
+                "projection_db": -11.49,
+                "background_minus_voice_db": 13.97
+              },
+              "f0_hz": 380.7,
+              "score": -1.1149
+            },
+            {
+              "start": 23.26,
+              "end": 24.3,
+              "asr": "",
+              "music_bleed": {
+                "pass": true,
+                "status": "pass",
+                "correlation": 0.2798,
+                "projection_db": -11.06,
+                "background_minus_voice_db": 2.14
+              },
+              "f0_hz": 396.4,
+              "speaker_cos": 0.604,
+              "score": 0.4535
+            },
+            {
+              "start": 26.32,
+              "end": 27.32,
+              "asr": "",
+              "music_bleed": {
+                "pass": true,
+                "status": "pass",
+                "correlation": 0.0404,
+                "projection_db": -27.87,
+                "background_minus_voice_db": 3.66
+              },
+              "f0_hz": 357.3,
+              "speaker_cos": 0.629,
+              "score": 1.3454
+            }
+          ],
+          "rejected": [
+            {
+              "start": 2.827,
+              "end": 4.695,
+              "reason": "overlapping_or_separated"
+            },
+            {
+              "start": 29.145,
+              "end": 30.471,
+              "reason": "overlapping_or_separated"
+            },
+            {
+              "start": 4.695,
+              "end": 4.88,
+              "reason": "too_short"
+            },
+            {
+              "start": 5.7,
+              "end": 7.24,
+              "reason": "music_bleed_fail"
+            },
+            {
+              "start": 7.65,
+              "end": 8.1,
+              "reason": "music_bleed_fail"
+            },
+            {
+              "start": 14.14,
+              "end": 15.256,
+              "reason": "no_voiced_speech"
+            },
+            {
+              "start": 21.9,
+              "end": 22.26,
+              "reason": "too_short"
+            },
+            {
+              "start": 27.98,
+              "end": 28.36,
+              "reason": "too_short"
+            },
+            {
+              "start": 28.82,
+              "end": 29.145,
+              "reason": "too_short"
+            },
+            {
+              "start": 31.4,
+              "end": 31.8,
+              "reason": "no_voiced_speech"
+            }
+          ],
+          "source_scene": "party",
+          "music_bleed": {
+            "pass": true,
+            "status": "pass",
+            "max_correlation": 0.2649
+          },
+          "reference_method": "clean_scene_speech",
+          "fallback_attempts": [],
+          "excluded_segments": [],
+          "gender_resolution": null,
+          "flag": ""
+        },
+        "char_03": {
+          "character": "char_03",
+          "gender": "F",
+          "age_band": "adult",
+          "pitch_shift": false,
+          "status": "blocked_no_clean_reference",
+          "usable": false,
+          "path": null,
+          "duration_s": 0.0,
+          "f0_hz": null,
+          "selected": [],
+          "rejected": [
+            {
+              "start": 24.3,
+              "end": 26.08,
+              "reason": "likely_misassignment_excluded"
+            },
+            {
+              "start": 9.0,
+              "end": 9.15,
+              "reason": "too_short"
+            }
+          ],
+          "fallback_attempts": [
+            {
+              "step": "a",
+              "status": "insufficient",
+              "windows_searched": 218,
+              "matched_s": 0.0,
+              "threshold_cos": 0.82
+            },
+            {
+              "step": "b",
+              "status": "insufficient",
+              "longest_separated_s": 0,
+              "total_separated_s": 0.0
+            },
+            {
+              "step": "c",
+              "status": "insufficient",
+              "available_s": 0.15,
+              "combined_with_separated_s": 0.15
+            }
+          ],
+          "excluded_segments": [
+            {
+              "start": 24.3,
+              "end": 26.08,
+              "f0_hz": 90.3,
+              "reason": "likely mis-assignment: 90.3 Hz vs 296.1, 434.7 Hz in this character's other segments",
+              "action": "excluded_from_voice_reference"
+            }
+          ],
+          "dataset_character": null,
+          "flag": "no voice reference of at least 3 s after all fallbacks; synthetic fallback disabled"
+        }
+      },
+      "second_pass": {
+        "char_02": "reused_dataset",
+        "char_01": "reused_dataset",
+        "char_03": "blocked_no_clean_reference"
+      }
+    },
+    "dash": {
+      "references": {
+        "char_01": {
+          "character": "char_01",
+          "gender": "F",
+          "age_band": "adult",
+          "pitch_shift": false,
+          "status": "reused_dataset",
+          "usable": true,
+          "path": "/workspace/autodub-k2/user_5min/layer_test/runpod_layer_v35/out/v353_offline/show_dataset_v353/voice_refs/show_char_001_F.wav",
+          "dataset_character": "show_char_001_F",
+          "match_cos": 0.832,
+          "duration_s": 7.105,
+          "f0_hz": 309.2,
+          "reference_status": "ok",
+          "selected": [
+            {
+              "start": 10.78,
+              "end": 14.16,
+              "asr": "",
+              "f0_hz": 328.5,
+              "speaker_cos": 0.881,
+              "music_bleed": {
+                "pass": true,
+                "status": "pass",
+                "correlation": 0.1158,
+                "projection_db": -18.73,
+                "background_minus_voice_db": -8.67
+              },
+              "stability": {
+                "stable": true,
+                "f0_hz": 328.5,
+                "voiced_fraction": 0.513,
+                "iqr_semitones": 2.68
+              },
+              "source_name": "dash",
+              "source_type": "episode_clean",
+              "episode_start": 138.78
+            },
+            {
+              "start": 47.515,
+              "end": 51.16,
+              "asr": "",
+              "f0_hz": 293.5,
+              "speaker_cos": 0.871,
+              "music_bleed": {
+                "pass": true,
+                "status": "pass",
+                "correlation": 0.1454,
+                "projection_db": -16.75,
+                "background_minus_voice_db": 2.48
+              },
+              "stability": {
+                "stable": true,
+                "f0_hz": 293.5,
+                "voiced_fraction": 0.605,
+                "iqr_semitones": 4.5
+              },
+              "source_name": "clip3_44k",
+              "source_type": "episode_clean",
+              "episode_start": 535.215
+            }
+          ],
+          "source_scene": "party",
+          "music_bleed": {
+            "pass": true,
+            "status": "pass",
+            "max_correlation": 0.11
+          },
+          "reference_method": "a_episode_wavlm_sv",
+          "stored_gender": "F",
+          "fallback_attempts": [
+            {
+              "step": "a",
+              "status": "matched",
+              "windows_searched": 218,
+              "matched_s": 7.025,
+              "threshold_cos": 0.82
+            }
+          ],
+          "excluded_segments": [],
+          "gender_resolution": null,
+          "flag": ""
+        },
+        "char_03": {
+          "character": "char_03",
+          "gender": "F",
+          "age_band": "adult",
+          "pitch_shift": false,
+          "status": "cloned_and_registered",
+          "usable": true,
+          "path": "/workspace/autodub-k2/user_5min/layer_test/runpod_layer_v35/out/v353_offline/show_dataset_v353/voice_refs/show_char_003_F.wav",
+          "dataset_character": "show_char_003_F",
+          "match_cos": null,
+          "duration_s": 0.8,
+          "f0_hz": 307.4,
+          "reference_status": "short_reference",
+          "selected": [
+            {
+              "start": 11.05,
+              "end": 11.85,
+              "asr": "",
+              "music_bleed": {
+                "pass": true,
+                "status": "pass",
+                "correlation": 0.1339,
+                "projection_db": -17.46,
+                "background_minus_voice_db": -7.44
+              },
+              "f0_hz": 302.1,
+              "speaker_cos": 0.768,
+              "score": 1.0324
+            }
+          ],
+          "rejected": [
+            {
+              "start": 13.95,
+              "end": 14.25,
+              "reason": "too_short"
+            },
+            {
+              "start": 15.15,
+              "end": 15.3,
+              "reason": "too_short"
+            }
+          ],
+          "source_scene": "dash",
+          "music_bleed": {
+            "pass": true,
+            "status": "pass",
+            "max_correlation": 0.1128
+          },
+          "reference_method": "clean_scene_speech",
+          "fallback_attempts": [
+            {
+              "step": "a",
+              "status": "insufficient",
+              "windows_searched": 218,
+              "matched_s": 1.44,
+              "threshold_cos": 0.82
+            },
+            {
+              "step": "b",
+              "status": "insufficient",
+              "longest_separated_s": 0,
+              "total_separated_s": 0.0
+            },
+            {
+              "step": "c",
+              "status": "insufficient",
+              "available_s": 1.44,
+              "combined_with_separated_s": 1.44
+            }
+          ],
+          "excluded_segments": [],
+          "gender_resolution": {
+            "gender": "F",
+            "speaker_cos": 0.886,
+            "reason": "gender disagreement; strong WavLM-SV match; majority across segments"
+          },
+          "flag": "short reference (<6 s); provisional until a longer clean reference is available"
+        },
+        "char_02": {
+          "character": "char_02",
+          "gender": "F",
+          "age_band": "adult",
+          "pitch_shift": false,
+          "status": "cloned_and_registered",
+          "usable": true,
+          "path": "/workspace/autodub-k2/user_5min/layer_test/runpod_layer_v35/out/v353_offline/show_dataset_v353/voice_refs/show_char_004_F.wav",
+          "dataset_character": "show_char_004_F",
+          "match_cos": null,
+          "duration_s": 7.74,
+          "f0_hz": 222.5,
+          "reference_status": "ok",
+          "selected": [
+            {
+              "start": 1.9,
+              "end": 4.88,
+              "asr": "",
+              "f0_hz": 396.4,
+              "speaker_cos": 0.824,
+              "music_bleed": {
+                "pass": true,
+                "status": "pass",
+                "correlation": 0.1283,
+                "projection_db": -17.83,
+                "background_minus_voice_db": -4.22
+              },
+              "stability": {
+                "stable": true,
+                "f0_hz": 396.4,
+                "voiced_fraction": 0.625,
+                "iqr_semitones": 4.35
+              },
+              "source_name": "party",
+              "source_type": "episode_clean",
+              "episode_start": 85.9
+            },
+            {
+              "start": 277.62,
+              "end": 280.06,
+              "asr": "",
+              "f0_hz": 213.6,
+              "speaker_cos": 0.827,
+              "music_bleed": {
+                "pass": true,
+                "status": "pass",
+                "correlation": 0.0539,
+                "projection_db": -25.37,
+                "background_minus_voice_db": -15.21
+              },
+              "stability": {
+                "stable": true,
+                "f0_hz": 213.6,
+                "voiced_fraction": 0.576,
+                "iqr_semitones": 3.1
+              },
+              "source_name": "ep10m",
+              "source_type": "episode_clean",
+              "episode_start": 877.62
+            },
+            {
+              "start": 185.34,
+              "end": 186.34,
+              "asr": "",
+              "f0_hz": 170.5,
+              "speaker_cos": 0.828,
+              "music_bleed": {
+                "pass": true,
+                "status": "pass",
+                "correlation": 0.0842,
+                "projection_db": -21.49,
+                "background_minus_voice_db": -8.74
+              },
+              "stability": {
+                "stable": true,
+                "f0_hz": 170.5,
+                "voiced_fraction": 0.525,
+                "iqr_semitones": 1.5
+              },
+              "source_name": "ep10m",
+              "source_type": "episode_clean",
+              "episode_start": 785.34
+            },
+            {
+              "start": 193.08,
+              "end": 194.16,
+              "asr": "",
+              "f0_hz": 163.8,
+              "speaker_cos": 0.824,
+              "music_bleed": {
+                "pass": true,
+                "status": "pass",
+                "correlation": 0.1883,
+                "projection_db": -14.5,
+                "background_minus_voice_db": -31.65
+              },
+              "stability": {
+                "stable": true,
+                "f0_hz": 163.8,
+                "voiced_fraction": 0.917,
+                "iqr_semitones": 4.8
+              },
+              "source_name": "ep10m",
+              "source_type": "episode_clean",
+              "episode_start": 793.08
+            }
+          ],
+          "rejected": [
+            {
+              "start": 9.031,
+              "end": 10.651,
+              "reason": "overlapping_or_separated"
+            }
+          ],
+          "source_scene": "dash",
+          "music_bleed": {
+            "pass": true,
+            "status": "pass",
+            "max_correlation": 0.17
+          },
+          "reference_method": "a_episode_wavlm_sv",
+          "fallback_attempts": [
+            {
+              "step": "a",
+              "status": "matched",
+              "windows_searched": 218,
+              "matched_s": 7.5,
+              "threshold_cos": 0.82
+            }
+          ],
+          "excluded_segments": [],
+          "gender_resolution": null,
+          "flag": ""
+        }
+      },
+      "second_pass": {
+        "char_01": "reused_dataset",
+        "char_03": "reused_dataset",
+        "char_02": "reused_dataset"
+      }
+    }
+  },
+  "episode_search": {
+    "full_episode_vocals_available": false,
+    "sources": [
+      {
+        "name": "party",
+        "vocals": "/workspace/autodub-k2/user_5min/layer_test/runpod_layer_v35/out/v352/demucs_party/vocals.wav",
+        "offset_s": 84.0,
+        "duration_s": 32.0
+      },
+      {
+        "name": "dash",
+        "vocals": "/workspace/autodub-k2/user_5min/layer_test/runpod_layer_v35/out/v352/demucs_dash/vocals.wav",
+        "offset_s": 128.0,
+        "duration_s": 22.0
+      },
+      {
+        "name": "ep10m",
+        "vocals": "/workspace/autodub-k2/user_5min/layer_test/runpod_layer_v35/demucs_reuse/htdemucs/ep10m/vocals.wav",
+        "offset_s": 600.0,
+        "duration_s": 600.0
+      },
+      {
+        "name": "clip3_44k",
+        "vocals": "/workspace/autodub-k2/user_5min/layer_test/runpod_layer_v35/demucs_reuse/htdemucs/clip3_44k/vocals.wav",
+        "offset_s": 487.7,
+        "duration_s": 117.63
+      },
+      {
+        "name": "new_clip_2m09s",
+        "vocals": "/workspace/autodub-k2/user_5min/layer_test/runpod_layer_v35/demucs_reuse/htdemucs/new_clip_2m09s/vocals.wav",
+        "offset_s": 2131.02,
+        "duration_s": 128.85
+      }
+    ]
+  }
+}
