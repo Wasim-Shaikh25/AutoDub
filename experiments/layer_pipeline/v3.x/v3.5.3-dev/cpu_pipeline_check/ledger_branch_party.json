@@ -1,0 +1,785 @@
+{
+  "prefix": "cpu_party",
+  "lines": {
+    "bg_0001": {
+      "line_id": "bg_0001",
+      "frozen_fields": {
+        "has_speech": {
+          "value": true,
+          "step": "step_1_speech_detect"
+        },
+        "decision": {
+          "value": "dub",
+          "step": "step_1_speech_detect"
+        },
+        "speech_evidence": {
+          "value": {
+            "vocals_db": -30.9,
+            "asr": "아, 뱀다 뱀다 뱀다 뱀다 뱀다 뱀다!",
+            "reason": "vad_speech_confirmed"
+          },
+          "step": "step_1_speech_detect"
+        },
+        "ko_asr": {
+          "value": "아 뭐야 뭐야.",
+          "step": "step_2_source_asr"
+        },
+        "source_lang": {
+          "value": "ko",
+          "step": "step_2_source_asr"
+        },
+        "verified": {
+          "value": true,
+          "step": "step_2_source_asr"
+        },
+        "character": {
+          "value": "show_char_002_F",
+          "step": "step_3b_voice_branch"
+        },
+        "source_stem": {
+          "value": "char_01",
+          "step": "step_3b_voice_branch"
+        },
+        "fingerprint_found": {
+          "value": true,
+          "step": "step_3b_voice_branch"
+        },
+        "fingerprint_similarity": {
+          "value": 0.993,
+          "step": "step_3b_voice_branch"
+        },
+        "dataset_character": {
+          "value": "show_char_002_F",
+          "step": "step_3b_voice_branch"
+        },
+        "has_words": {
+          "value": true,
+          "step": "step_3b_voice_branch"
+        },
+        "voice_branch": {
+          "value": "1_dataset_fingerprint",
+          "step": "step_3b_voice_branch"
+        },
+        "voice": {
+          "value": "stored:show_char_002_F",
+          "step": "step_3b_voice_branch"
+        },
+        "reason": {
+          "value": "character fingerprint found in show dataset (show_char_002_F, cos 0.993)",
+          "step": "step_3b_voice_branch"
+        },
+        "nonverbal": {
+          "value": false,
+          "step": "step_3b_voice_branch"
+        },
+        "nonverbal_reason": {
+          "value": "",
+          "step": "step_3b_voice_branch"
+        },
+        "nonverbal_evidence": {
+          "value": [],
+          "step": "step_3b_voice_branch"
+        },
+        "character_id": {
+          "value": "show_char_002_F",
+          "step": "step_3_voice_lock"
+        },
+        "orig_gender": {
+          "value": "F",
+          "step": "step_3_voice_lock"
+        },
+        "orig_age_band": {
+          "value": "adult",
+          "step": "step_3_voice_lock"
+        },
+        "locked_anchor": {
+          "value": "clone::show_char_002_F",
+          "step": "step_3_voice_lock"
+        },
+        "orig_f0_hz": {
+          "value": 327.6,
+          "step": "step_3_voice_lock"
+        }
+      },
+      "steps": {
+        "step_1_speech_detect": {
+          "frozen": true,
+          "ts": "07:12:15",
+          "data": {
+            "has_speech": true,
+            "decision": "dub",
+            "speech_evidence": {
+              "vocals_db": -30.9,
+              "asr": "아, 뱀다 뱀다 뱀다 뱀다 뱀다 뱀다!",
+              "reason": "vad_speech_confirmed"
+            }
+          }
+        },
+        "step_2_source_asr": {
+          "frozen": true,
+          "ts": "07:12:15",
+          "data": {
+            "ko_asr": "아 뭐야 뭐야.",
+            "source_lang": "ko",
+            "verified": true
+          }
+        },
+        "step_3b_voice_branch": {
+          "frozen": true,
+          "ts": "07:12:39",
+          "data": {
+            "character": "show_char_002_F",
+            "source_stem": "char_01",
+            "fingerprint_found": true,
+            "fingerprint_similarity": 0.993,
+            "dataset_character": "show_char_002_F",
+            "has_words": true,
+            "voice_branch": "1_dataset_fingerprint",
+            "voice": "stored:show_char_002_F",
+            "reason": "character fingerprint found in show dataset (show_char_002_F, cos 0.993)",
+            "nonverbal": false,
+            "nonverbal_reason": "",
+            "nonverbal_evidence": []
+          }
+        },
+        "step_3_voice_lock": {
+          "frozen": true,
+          "ts": "07:12:39",
+          "data": {
+            "character_id": "show_char_002_F",
+            "orig_gender": "F",
+            "orig_age_band": "adult",
+            "locked_anchor": "clone::show_char_002_F",
+            "orig_f0_hz": 327.6
+          }
+        }
+      }
+    },
+    "party_0001": {
+      "line_id": "party_0001",
+      "frozen_fields": {
+        "has_speech": {
+          "value": true,
+          "step": "step_1_speech_detect"
+        },
+        "decision": {
+          "value": "dub",
+          "step": "step_1_speech_detect"
+        },
+        "speech_evidence": {
+          "value": {
+            "vocals_db": -29.0,
+            "reason": "clear_vocals_energy"
+          },
+          "step": "step_1_speech_detect"
+        },
+        "ko_asr": {
+          "value": "샴페인 브레이브 런닝맨!",
+          "step": "step_2_source_asr"
+        },
+        "source_lang": {
+          "value": "ko",
+          "step": "step_2_source_asr"
+        },
+        "verified": {
+          "value": true,
+          "step": "step_2_source_asr"
+        },
+        "character": {
+          "value": "show_char_002_F",
+          "step": "step_3b_voice_branch"
+        },
+        "source_stem": {
+          "value": "char_01",
+          "step": "step_3b_voice_branch"
+        },
+        "fingerprint_found": {
+          "value": true,
+          "step": "step_3b_voice_branch"
+        },
+        "fingerprint_similarity": {
+          "value": 0.993,
+          "step": "step_3b_voice_branch"
+        },
+        "dataset_character": {
+          "value": "show_char_002_F",
+          "step": "step_3b_voice_branch"
+        },
+        "has_words": {
+          "value": true,
+          "step": "step_3b_voice_branch"
+        },
+        "voice_branch": {
+          "value": "1_dataset_fingerprint",
+          "step": "step_3b_voice_branch"
+        },
+        "voice": {
+          "value": "stored:show_char_002_F",
+          "step": "step_3b_voice_branch"
+        },
+        "reason": {
+          "value": "character fingerprint found in show dataset (show_char_002_F, cos 0.993)",
+          "step": "step_3b_voice_branch"
+        },
+        "nonverbal": {
+          "value": false,
+          "step": "step_3b_voice_branch"
+        },
+        "nonverbal_reason": {
+          "value": "",
+          "step": "step_3b_voice_branch"
+        },
+        "nonverbal_evidence": {
+          "value": [],
+          "step": "step_3b_voice_branch"
+        }
+      },
+      "steps": {
+        "step_1_speech_detect": {
+          "frozen": true,
+          "ts": "07:12:15",
+          "data": {
+            "has_speech": true,
+            "decision": "dub",
+            "speech_evidence": {
+              "vocals_db": -29.0,
+              "reason": "clear_vocals_energy"
+            }
+          }
+        },
+        "step_2_source_asr": {
+          "frozen": true,
+          "ts": "07:12:15",
+          "data": {
+            "ko_asr": "샴페인 브레이브 런닝맨!",
+            "source_lang": "ko",
+            "verified": true
+          }
+        },
+        "step_3b_voice_branch": {
+          "frozen": true,
+          "ts": "07:12:39",
+          "data": {
+            "character": "show_char_002_F",
+            "source_stem": "char_01",
+            "fingerprint_found": true,
+            "fingerprint_similarity": 0.993,
+            "dataset_character": "show_char_002_F",
+            "has_words": true,
+            "voice_branch": "1_dataset_fingerprint",
+            "voice": "stored:show_char_002_F",
+            "reason": "character fingerprint found in show dataset (show_char_002_F, cos 0.993)",
+            "nonverbal": false,
+            "nonverbal_reason": "",
+            "nonverbal_evidence": []
+          }
+        }
+      }
+    },
+    "bg_0003": {
+      "line_id": "bg_0003",
+      "frozen_fields": {
+        "has_speech": {
+          "value": true,
+          "step": "step_1_speech_detect"
+        },
+        "decision": {
+          "value": "dub",
+          "step": "step_1_speech_detect"
+        },
+        "speech_evidence": {
+          "value": {
+            "vocals_db": -30.5,
+            "asr": "¡Muchas gracias!",
+            "reason": "vad_speech_confirmed"
+          },
+          "step": "step_1_speech_detect"
+        },
+        "ko_asr": {
+          "value": "너무 잘해",
+          "step": "step_2_source_asr"
+        },
+        "source_lang": {
+          "value": "ko",
+          "step": "step_2_source_asr"
+        },
+        "verified": {
+          "value": true,
+          "step": "step_2_source_asr"
+        },
+        "character": {
+          "value": "show_char_002_F",
+          "step": "step_3b_voice_branch"
+        },
+        "source_stem": {
+          "value": "char_01",
+          "step": "step_3b_voice_branch"
+        },
+        "fingerprint_found": {
+          "value": true,
+          "step": "step_3b_voice_branch"
+        },
+        "fingerprint_similarity": {
+          "value": 0.993,
+          "step": "step_3b_voice_branch"
+        },
+        "dataset_character": {
+          "value": "show_char_002_F",
+          "step": "step_3b_voice_branch"
+        },
+        "has_words": {
+          "value": true,
+          "step": "step_3b_voice_branch"
+        },
+        "voice_branch": {
+          "value": "1_dataset_fingerprint",
+          "step": "step_3b_voice_branch"
+        },
+        "voice": {
+          "value": "stored:show_char_002_F",
+          "step": "step_3b_voice_branch"
+        },
+        "reason": {
+          "value": "character fingerprint found in show dataset (show_char_002_F, cos 0.993)",
+          "step": "step_3b_voice_branch"
+        },
+        "nonverbal": {
+          "value": false,
+          "step": "step_3b_voice_branch"
+        },
+        "nonverbal_reason": {
+          "value": "",
+          "step": "step_3b_voice_branch"
+        },
+        "nonverbal_evidence": {
+          "value": [],
+          "step": "step_3b_voice_branch"
+        }
+      },
+      "steps": {
+        "step_1_speech_detect": {
+          "frozen": true,
+          "ts": "07:12:15",
+          "data": {
+            "has_speech": true,
+            "decision": "dub",
+            "speech_evidence": {
+              "vocals_db": -30.5,
+              "asr": "¡Muchas gracias!",
+              "reason": "vad_speech_confirmed"
+            }
+          }
+        },
+        "step_2_source_asr": {
+          "frozen": true,
+          "ts": "07:12:15",
+          "data": {
+            "ko_asr": "너무 잘해",
+            "source_lang": "ko",
+            "verified": true
+          }
+        },
+        "step_3b_voice_branch": {
+          "frozen": true,
+          "ts": "07:12:39",
+          "data": {
+            "character": "show_char_002_F",
+            "source_stem": "char_01",
+            "fingerprint_found": true,
+            "fingerprint_similarity": 0.993,
+            "dataset_character": "show_char_002_F",
+            "has_words": true,
+            "voice_branch": "1_dataset_fingerprint",
+            "voice": "stored:show_char_002_F",
+            "reason": "character fingerprint found in show dataset (show_char_002_F, cos 0.993)",
+            "nonverbal": false,
+            "nonverbal_reason": "",
+            "nonverbal_evidence": []
+          }
+        }
+      }
+    },
+    "party_0002": {
+      "line_id": "party_0002",
+      "frozen_fields": {
+        "has_speech": {
+          "value": true,
+          "step": "step_1_speech_detect"
+        },
+        "decision": {
+          "value": "dub",
+          "step": "step_1_speech_detect"
+        },
+        "speech_evidence": {
+          "value": {
+            "vocals_db": -31.4,
+            "asr": "아 깨빡했어",
+            "reason": "vad_speech_confirmed"
+          },
+          "step": "step_1_speech_detect"
+        },
+        "ko_asr": {
+          "value": "아, 깨빡이야.",
+          "step": "step_2_source_asr"
+        },
+        "source_lang": {
+          "value": "ko",
+          "step": "step_2_source_asr"
+        },
+        "verified": {
+          "value": true,
+          "step": "step_2_source_asr"
+        },
+        "character": {
+          "value": "show_char_005_F",
+          "step": "step_3b_voice_branch"
+        },
+        "source_stem": {
+          "value": "char_02",
+          "step": "step_3b_voice_branch"
+        },
+        "fingerprint_found": {
+          "value": false,
+          "step": "step_3b_voice_branch"
+        },
+        "fingerprint_similarity": {
+          "value": 0.807,
+          "step": "step_3b_voice_branch"
+        },
+        "dataset_character": {
+          "value": null,
+          "step": "step_3b_voice_branch"
+        },
+        "has_words": {
+          "value": true,
+          "step": "step_3b_voice_branch"
+        },
+        "voice_branch": {
+          "value": "3_no_fingerprint_words_clone_and_register",
+          "step": "step_3b_voice_branch"
+        },
+        "voice": {
+          "value": "clone_from_own_clean_lines",
+          "step": "step_3b_voice_branch"
+        },
+        "reason": {
+          "value": "no fingerprint, segment has words: clone from the character's own clean Korean lines and register",
+          "step": "step_3b_voice_branch"
+        },
+        "nonverbal": {
+          "value": false,
+          "step": "step_3b_voice_branch"
+        },
+        "nonverbal_reason": {
+          "value": "",
+          "step": "step_3b_voice_branch"
+        },
+        "nonverbal_evidence": {
+          "value": [],
+          "step": "step_3b_voice_branch"
+        }
+      },
+      "steps": {
+        "step_1_speech_detect": {
+          "frozen": true,
+          "ts": "07:12:15",
+          "data": {
+            "has_speech": true,
+            "decision": "dub",
+            "speech_evidence": {
+              "vocals_db": -31.4,
+              "asr": "아 깨빡했어",
+              "reason": "vad_speech_confirmed"
+            }
+          }
+        },
+        "step_2_source_asr": {
+          "frozen": true,
+          "ts": "07:12:15",
+          "data": {
+            "ko_asr": "아, 깨빡이야.",
+            "source_lang": "ko",
+            "verified": true
+          }
+        },
+        "step_3b_voice_branch": {
+          "frozen": true,
+          "ts": "07:12:39",
+          "data": {
+            "character": "show_char_005_F",
+            "source_stem": "char_02",
+            "fingerprint_found": false,
+            "fingerprint_similarity": 0.807,
+            "dataset_character": null,
+            "has_words": true,
+            "voice_branch": "3_no_fingerprint_words_clone_and_register",
+            "voice": "clone_from_own_clean_lines",
+            "reason": "no fingerprint, segment has words: clone from the character's own clean Korean lines and register",
+            "nonverbal": false,
+            "nonverbal_reason": "",
+            "nonverbal_evidence": []
+          }
+        }
+      }
+    },
+    "bg_0004": {
+      "line_id": "bg_0004",
+      "frozen_fields": {
+        "character": {
+          "value": "char_01",
+          "step": "step_3b_voice_branch"
+        },
+        "source_stem": {
+          "value": "char_01",
+          "step": "step_3b_voice_branch"
+        },
+        "fingerprint_found": {
+          "value": true,
+          "step": "step_3b_voice_branch"
+        },
+        "fingerprint_similarity": {
+          "value": 0.993,
+          "step": "step_3b_voice_branch"
+        },
+        "dataset_character": {
+          "value": "show_char_002_F",
+          "step": "step_3b_voice_branch"
+        },
+        "has_words": {
+          "value": false,
+          "step": "step_3b_voice_branch"
+        },
+        "voice_branch": {
+          "value": "nonverbal_gate_keep_original",
+          "step": "step_3b_voice_branch"
+        },
+        "voice": {
+          "value": "original_audio",
+          "step": "step_3b_voice_branch"
+        },
+        "reason": {
+          "value": "nonverbal:laughter/vocalization; policy keep_original",
+          "step": "step_3b_voice_branch"
+        },
+        "nonverbal": {
+          "value": true,
+          "step": "step_3b_voice_branch"
+        },
+        "nonverbal_reason": {
+          "value": "nonverbal:laughter/vocalization",
+          "step": "step_3b_voice_branch"
+        },
+        "nonverbal_evidence": {
+          "value": [
+            "E6_prior_v353_nonverbal(nonverbal_vocalisation(scream_or_vocalisation_text; words=0; detector=yes): '으아아아아아')",
+            "E7_recheck_own_stem(re-ASR no consistent words; pieces 흐흐흐/ㅋㅋㅋㅋㅋㅋ; SenseVoice speech)",
+            "E7_recheck_own_stem(re-ASR no consistent words; pieces 흐흐흐/ㅋㅋㅋㅋㅋㅋ; SenseVoice speech)"
+          ],
+          "step": "step_3b_voice_branch"
+        },
+        "scorecard": {
+          "value": "PASS (preserved)",
+          "step": "step_3b_voice_branch"
+        },
+        "preserved_original": {
+          "value": true,
+          "step": "step_3b_voice_branch"
+        }
+      },
+      "steps": {
+        "step_3b_voice_branch": {
+          "frozen": true,
+          "ts": "07:12:39",
+          "data": {
+            "character": "char_01",
+            "source_stem": "char_01",
+            "fingerprint_found": true,
+            "fingerprint_similarity": 0.993,
+            "dataset_character": "show_char_002_F",
+            "has_words": false,
+            "voice_branch": "nonverbal_gate_keep_original",
+            "voice": "original_audio",
+            "reason": "nonverbal:laughter/vocalization; policy keep_original",
+            "nonverbal": true,
+            "nonverbal_reason": "nonverbal:laughter/vocalization",
+            "nonverbal_evidence": [
+              "E6_prior_v353_nonverbal(nonverbal_vocalisation(scream_or_vocalisation_text; words=0; detector=yes): '으아아아아아')",
+              "E7_recheck_own_stem(re-ASR no consistent words; pieces 흐흐흐/ㅋㅋㅋㅋㅋㅋ; SenseVoice speech)",
+              "E7_recheck_own_stem(re-ASR no consistent words; pieces 흐흐흐/ㅋㅋㅋㅋㅋㅋ; SenseVoice speech)"
+            ],
+            "scorecard": "PASS (preserved)",
+            "preserved_original": true
+          }
+        }
+      }
+    },
+    "bg_0002": {
+      "line_id": "bg_0002",
+      "frozen_fields": {
+        "character": {
+          "value": "char_01",
+          "step": "step_3b_voice_branch"
+        },
+        "source_stem": {
+          "value": "char_01",
+          "step": "step_3b_voice_branch"
+        },
+        "fingerprint_found": {
+          "value": true,
+          "step": "step_3b_voice_branch"
+        },
+        "fingerprint_similarity": {
+          "value": 0.993,
+          "step": "step_3b_voice_branch"
+        },
+        "dataset_character": {
+          "value": "show_char_002_F",
+          "step": "step_3b_voice_branch"
+        },
+        "has_words": {
+          "value": true,
+          "step": "step_3b_voice_branch"
+        },
+        "voice_branch": {
+          "value": "1_dataset_fingerprint",
+          "step": "step_3b_voice_branch"
+        },
+        "voice": {
+          "value": "stored:show_char_002_F",
+          "step": "step_3b_voice_branch"
+        },
+        "reason": {
+          "value": "character fingerprint found in show dataset (show_char_002_F, cos 0.993)",
+          "step": "step_3b_voice_branch"
+        },
+        "nonverbal": {
+          "value": false,
+          "step": "step_3b_voice_branch"
+        },
+        "nonverbal_reason": {
+          "value": "",
+          "step": "step_3b_voice_branch"
+        },
+        "nonverbal_evidence": {
+          "value": [],
+          "step": "step_3b_voice_branch"
+        },
+        "audit_only_dropped": {
+          "value": true,
+          "step": "step_3b_voice_branch"
+        },
+        "drop_reason": {
+          "value": "overlaps_and_duplicates_foreground_text(party_0001)",
+          "step": "step_3b_voice_branch"
+        }
+      },
+      "steps": {
+        "step_3b_voice_branch": {
+          "frozen": true,
+          "ts": "07:12:39",
+          "data": {
+            "character": "char_01",
+            "source_stem": "char_01",
+            "fingerprint_found": true,
+            "fingerprint_similarity": 0.993,
+            "dataset_character": "show_char_002_F",
+            "has_words": true,
+            "voice_branch": "1_dataset_fingerprint",
+            "voice": "stored:show_char_002_F",
+            "reason": "character fingerprint found in show dataset (show_char_002_F, cos 0.993)",
+            "nonverbal": false,
+            "nonverbal_reason": "",
+            "nonverbal_evidence": [],
+            "audit_only_dropped": true,
+            "drop_reason": "overlaps_and_duplicates_foreground_text(party_0001)"
+          }
+        }
+      }
+    },
+    "bg_0005": {
+      "line_id": "bg_0005",
+      "frozen_fields": {
+        "character": {
+          "value": "char_02",
+          "step": "step_3b_voice_branch"
+        },
+        "source_stem": {
+          "value": "char_02",
+          "step": "step_3b_voice_branch"
+        },
+        "fingerprint_found": {
+          "value": false,
+          "step": "step_3b_voice_branch"
+        },
+        "fingerprint_similarity": {
+          "value": 0.807,
+          "step": "step_3b_voice_branch"
+        },
+        "dataset_character": {
+          "value": null,
+          "step": "step_3b_voice_branch"
+        },
+        "has_words": {
+          "value": true,
+          "step": "step_3b_voice_branch"
+        },
+        "voice_branch": {
+          "value": "3_no_fingerprint_words_clone_and_register",
+          "step": "step_3b_voice_branch"
+        },
+        "voice": {
+          "value": "clone_from_own_clean_lines",
+          "step": "step_3b_voice_branch"
+        },
+        "reason": {
+          "value": "no fingerprint, segment has words: clone from the character's own clean Korean lines and register",
+          "step": "step_3b_voice_branch"
+        },
+        "nonverbal": {
+          "value": false,
+          "step": "step_3b_voice_branch"
+        },
+        "nonverbal_reason": {
+          "value": "",
+          "step": "step_3b_voice_branch"
+        },
+        "nonverbal_evidence": {
+          "value": [],
+          "step": "step_3b_voice_branch"
+        },
+        "audit_only_dropped": {
+          "value": true,
+          "step": "step_3b_voice_branch"
+        },
+        "drop_reason": {
+          "value": "source_too_short(3 hangul chars: '깨빡쳐!')",
+          "step": "step_3b_voice_branch"
+        }
+      },
+      "steps": {
+        "step_3b_voice_branch": {
+          "frozen": true,
+          "ts": "07:12:39",
+          "data": {
+            "character": "char_02",
+            "source_stem": "char_02",
+            "fingerprint_found": false,
+            "fingerprint_similarity": 0.807,
+            "dataset_character": null,
+            "has_words": true,
+            "voice_branch": "3_no_fingerprint_words_clone_and_register",
+            "voice": "clone_from_own_clean_lines",
+            "reason": "no fingerprint, segment has words: clone from the character's own clean Korean lines and register",
+            "nonverbal": false,
+            "nonverbal_reason": "",
+            "nonverbal_evidence": [],
+            "audit_only_dropped": true,
+            "drop_reason": "source_too_short(3 hangul chars: '깨빡쳐!')"
+          }
+        }
+      }
+    }
+  },
+  "conflicts": [],
+  "global_checks": {}
+}

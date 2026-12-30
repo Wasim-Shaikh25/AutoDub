@@ -1,0 +1,47 @@
+{
+  "char_02": {
+    "fingerprint_found": false,
+    "dataset_character": null,
+    "similarity": 0.807,
+    "best_candidate": "show_char_001_F",
+    "similarities": {
+      "show_char_001_F": 0.807,
+      "show_char_002_F": 0.516,
+      "show_char_003_F": 0.623,
+      "show_char_004_F": 0.554
+    },
+    "gender": "F",
+    "threshold": 0.82,
+    "fingerprint_source": "character_stem_segments"
+  },
+  "char_01": {
+    "fingerprint_found": true,
+    "dataset_character": "show_char_002_F",
+    "similarity": 0.993,
+    "best_candidate": "show_char_002_F",
+    "similarities": {
+      "show_char_001_F": 0.467,
+      "show_char_002_F": 0.993,
+      "show_char_003_F": 0.421,
+      "show_char_004_F": 0.786
+    },
+    "gender": "F",
+    "threshold": 0.82,
+    "fingerprint_source": "character_stem_segments"
+  },
+  "char_03": {
+    "fingerprint_found": false,
+    "dataset_character": null,
+    "similarity": 0.604,
+    "best_candidate": "show_char_001_F",
+    "similarities": {
+      "show_char_001_F": 0.604,
+      "show_char_002_F": 0.453,
+      "show_char_003_F": 0.454,
+      "show_char_004_F": 0.602
+    },
+    "gender": "F",
+    "threshold": 0.82,
+    "fingerprint_source": "character_stem_segments"
+  }
+}

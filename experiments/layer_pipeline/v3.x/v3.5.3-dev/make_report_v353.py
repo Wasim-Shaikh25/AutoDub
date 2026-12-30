@@ -187,6 +187,8 @@ def build():
         w = csv.DictWriter(f, fieldnames=list(rows[0]))
         w.writeheader()
         w.writerows(rows)
+        import v353_report_extra
+        w.writerows(v353_report_extra.main_extra_rows(v353_report_extra.load("analysis_v353b.json"), list(rows[0])))
 
     sources = {
         "clean_scene_speech": "own clean",
@@ -253,6 +255,7 @@ def build():
         table(ref_rows),
         "",
     ]
+    v353_report_extra.append(rows, md, table)
     (HERE / "before_after_v353.md").write_text("\n".join(md), encoding="utf-8")
     print("\n".join(md))
 
