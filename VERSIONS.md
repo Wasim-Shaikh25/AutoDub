@@ -42,6 +42,15 @@ every version released from here on, each with one clear explanation.
 
 <!-- Newest first. Add new entries directly below this line, above 1.0.0. -->
 
+### 1.6.0 — 2026-12-30
+
+**What this is**: corresponds to old tag `v3.5.3.3` (commit `44af7d6`, "Merge v3.5.3.3
+(PR #43)"): wires the name-map and meaning/fact gate into `verify_meaning_batch_v35` —
+handoff item 30 ("name map and fact gate").
+
+**Why MINOR**: a feature item per the handoff (new gating behavior, catching
+mistranslated names/facts), not a fix.
+
 ### 1.5.0 — 2026-12-30
 
 **What this is**: corresponds to old tag `v3.5.3.2` (commit `096e556`, "Merge v3.5.3.2
