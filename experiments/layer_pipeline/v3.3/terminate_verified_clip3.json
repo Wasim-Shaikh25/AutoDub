@@ -1,0 +1,11 @@
+{
+  "clientBalance": 5.4232506116,
+  "currentSpendPerHr": 0.601,
+  "pods": [
+    {
+      "id": "x0n4mhkf58mffd",
+      "name": "autodub-pr32-test-r3",
+      "costPerHr": 0.59
+    }
+  ]
+}
