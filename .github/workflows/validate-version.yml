@@ -21,6 +21,8 @@ jobs:
           fetch-depth: 0
 
       - name: Check VERSION is valid semver, documented in VERSIONS.md, and newer than the latest release
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
         run: |
           source scripts/version_lib.sh
           VERSION="$(read_version)"
@@ -30,8 +32,15 @@ jobs:
           echo "Found matching VERSIONS.md section:"
           cat /tmp/section.txt
 
-          LATEST="$(latest_tagged_version)"
-          echo "Latest released version: ${LATEST:-<none yet>}"
+          # Compare only against releases already reachable from this PR's base branch,
+          # not the single global-latest tag across all branches -- a release already
+          # cut on the PR's own head branch (e.g. a long-lived branch with its own
+          # backfill/release history) must not collide with itself just because the
+          # base branch hasn't merged those commits yet. See version_lib.sh's
+          # latest_tagged_version() header for the full rationale.
+          git fetch origin "$BASE_REF" --quiet
+          LATEST="$(latest_tagged_version "origin/$BASE_REF")"
+          echo "Latest released version reachable from base branch '$BASE_REF': ${LATEST:-<none yet>}"
           if ! version_is_greater "$VERSION" "$LATEST"; then
             echo "::error::VERSION ($VERSION) must be strictly greater than the latest released version (${LATEST:-none}). Semver cannot go backward or repeat."
             exit 1
