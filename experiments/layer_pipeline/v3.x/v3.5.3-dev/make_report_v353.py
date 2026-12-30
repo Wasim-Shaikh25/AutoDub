@@ -17,6 +17,7 @@ def build():
     dry = load("dry_run_v353.json")
     proto = load("char_stems_proto.json")
     refs = load("voice_refs_v353.json")
+    la = load("line_assignment_v353.json")
     rows = []
     for sc in ("party", "dash"):
         old = load(f"../v352/layered_sync_report_mc352_{sc}.json")
@@ -42,15 +43,16 @@ def build():
             is_bg = bool(bg) or i.startswith("bg_")
             dropped = bool(bg and not bg["keep"])
 
-            # Character IDs in the dry run, the baseline and the stems are independent.
-            # Use the stem prototype's own assignment, or time overlap for remaining lines.
+            # v3.5.3 assignment: the separated stem whose energy dominates the line window; overlapped
+            # s1/s2 pairs go to different streams when those differ by >= 3 st (line_assignment_v353.json).
+            asg = la[sc]["lines"].get(i, {})
             segs = {}
             for ch, info in p["characters"].items():
                 matched = [(overlap(a, b, s["start"], s["end"]), s) for s in info["segments"]]
                 matched = [(w, s) for w, s in matched if w > 0]
                 if matched:
                     segs[ch] = matched
-            ch = c.get("dominant_char_stem")
+            ch = asg.get("character") or c.get("dominant_char_stem")
             if not ch and segs:
                 ch = max(segs, key=lambda k: sum(w for w, _ in segs[k]))
             ref = refs["scenes"][sc]["references"].get(ch, {}) if ch else {}
@@ -80,7 +82,7 @@ def build():
             if ref.get("gender") and ref.get("gender") != new_g and new_g != NA:
                 gender += f"; reference {ref['gender']}"
 
-            f0 = st.get("f0") or l.get("f0_clean") or best.get("f0_hz") or o.get("orig_f0_hz")
+            f0 = asg.get("source_f0_hz") or st.get("f0") or l.get("f0_clean") or best.get("f0_hz") or o.get("orig_f0_hz")
             rf = ref.get("f0_hz") if ref.get("usable") else None
             if f0 and rf:
                 semi = 12 * math.log2(rf / f0)
@@ -104,12 +106,14 @@ def build():
             else:
                 level = NA
 
-            sv = l.get("sensevoice") or best.get("sensevoice") or {}
-            fused = l.get("emotion_v353") or best.get("fused_emotion")
-            sense = sv.get("cat") or NA
-            if sense != NA and str(sv.get("cat_raw", "")).lower() == "emo_unknown":
-                sense += " [raw unknown]"
-            emotion = f"SenseVoice {sense}; fused {fused or NA}"
+            ev = asg.get("emotion") or {}
+            if ev:
+                dm = ev.get("dims") or {}
+                emotion = (f"SV raw {ev.get('sensevoice_raw')}; SV ban_emo_unk {ev.get('sensevoice_ban_emo_unk')}; "
+                           f"dims aro {dm.get('arousal')} val {dm.get('valence')} dom {dm.get('dominance')}; "
+                           f"text {ev.get('text_scene') or NA}; final {ev.get('final')} ({ev.get('owner')})")
+            else:
+                emotion = NA
 
             text = l.get("ref_text") or o.get("ref_text") or (bg or {}).get("text") or ""
             names = []
@@ -128,7 +132,7 @@ def build():
 
             rows.append({
                 "line": f"{sc}/{i}" if is_bg else i,
-                "stem/character": stem,
+                "stem/character": stem + (f" [{asg['rule']}]" if asg.get("rule") else ""),
                 "BG kept or dropped, with the reason": bgcol,
                 "gender v3.5.2 → v3.5.3": gender,
                 "source F0 vs reference F0 (semitones)": pitch,
@@ -161,6 +165,10 @@ def build():
                 note.append(f"reused dataset voice from {r.get('source_scene')}")
             if r.get("flag"):
                 note.append(r["flag"])
+            if r.get("reference_pitch_check"):
+                note.append("pitch check: " + r["reference_pitch_check"])
+            if r.get("lines_median_source_f0_hz"):
+                note.append(f"lines median source F0 {r['lines_median_source_f0_hz']} Hz; lines {', '.join(r.get('assigned_lines') or [])}")
             ref_rows.append({
                 "scene": sc,
                 "character": ch,
@@ -186,11 +194,16 @@ def build():
         "No v3.5.3 cloned speech has been rendered. References come from the latest voice_refs_v353.json; "
         "the earlier dry run still contains synthetic anchors, which are not used here.",
         "",
-        "Stems are assigned from the character-stem prototype (dominant stem, or time overlap when the line is absent there). "
-        "F0 is the dominant stem measurement, falling back to dry-run or baseline analysis; semitones = 12 × log2(reference F0 / source F0). "
-        "The earlier dry run assigns some lines differently: party_0001 to char_02_F, party_0002 to char_03_F, "
-        "and dash_0001_s2, dash_0002_s1 and dash_0002_s2 to char_02_F, char_03_F and char_04_F. "
-        "Level deltas are dub minus source. Shared windows can make the recorded level measurements unreliable.",
+        "Each line is assigned to the separated character stem whose energy dominates its window (line_assignment_v353.json). "
+        "Overlapped s1/s2 lines go to different streams when the separated streams differ by 3 st or more: s1 keeps the stem "
+        "of its solo part, s2 takes the other stream. Source F0 is measured on the assigned stem; "
+        "semitones = 12 × log2(reference F0 / source F0). Level deltas are dub minus source.",
+        "",
+        "Emotion: SenseVoice runs on the line's own character stem, 16 kHz mono, extended to at least 2 s with the same "
+        "stem's surrounding audio, with ban_emo_unk=True. When the unconstrained SenseVoice answer is emo_unknown, the forced "
+        "label is ignored and the category comes from the dimensional model (arousal/valence/dominance) plus text/scene context; "
+        "high arousal with negative valence is angry or fearful, never happy. The dimensional model is "
+        "audeering/wav2vec2-large-robust-12-ft-emotion-msp-dim (the arousal/valence model used in this pipeline).",
         "",
         table(rows),
         "",

@@ -143,6 +143,61 @@ def main():
                 print("   fallback:", json.dumps(r["fallback_attempts"]), flush=True)
         result["scenes"][scene] = {"references": refs, "second_pass": reuse}
 
+    # Pitch consistency: a character's reference F0 must be within 4 st of the median source F0 of the
+    # lines assigned to that character (line_assignment_v353.json). Episode-search matches (and reused
+    # dataset voices) that violate this are rejected; the character's own separated stream is used instead.
+    la_path = HERE / "line_assignment_v353.json"
+    la = json.loads(la_path.read_text()) if la_path.exists() else {}
+    for scene in ("party", "dash"):
+        if scene not in la:
+            continue
+        stems, sr = {}, None
+        meta = json.loads((HERE / "char_stems" / f"{scene}_segments.json").read_text())
+        for ch in meta["segments"]:
+            stems[ch], sr = load(HERE / "char_stems" / f"{scene}_{ch}.wav")
+        for ch, r in result["scenes"][scene]["references"].items():
+            info = la[scene]["characters"].get(ch)
+            med = info.get("median_source_f0_hz") if info else None
+            r["lines_median_source_f0_hz"] = med
+            r["assigned_lines"] = info.get("lines") if info else []
+            if not r.get("usable") or not med or not r.get("f0_hz"):
+                r["reference_pitch_check"] = "not checked (no reference or no assigned lines)"
+                continue
+            st = 12 * np.log2(float(r["f0_hz"]) / float(med))
+            r["reference_vs_lines_st"] = round(float(st), 2)
+            if abs(st) <= 4.0:
+                r["reference_pitch_check"] = f"PASS ({st:+.2f} st)"
+                continue
+            rejected = {"dataset_character": r.get("dataset_character"), "method": r.get("reference_method"),
+                        "f0_hz": r.get("f0_hz"), "semitones": round(float(st), 2)}
+            stem = stems[ch]
+            act = [(float(x["start"]), float(x["end"]), x.get("source")) for x in meta["segments"][ch]]
+            parts = [vr.fx.slice_t(stem, sr, a, b) for a, b, _ in act]
+            w = np.concatenate(parts) if parts else np.zeros(0, np.float32)
+            f0 = vr.fx.median_f0(w, sr) if len(w) else None
+            if f0 is None or abs(12 * np.log2(float(f0) / float(med))) > 4.0:
+                r["reference_pitch_check"] = f"FAIL ({st:+.2f} st); separated stream F0 {f0} also off or missing"
+                r["rejected_reference"] = rejected
+                continue
+            outp = ds / scene / f"{ch}_separated_stream_reference.wav"
+            outp.parent.mkdir(parents=True, exist_ok=True)
+            sf.write(str(outp), w, sr, subtype="PCM_16")
+            dur = round(len(w) / sr, 3)
+            r.update({"status": "separated_stream_fallback", "reference_method": "b_denoised_separated",
+                      "path": str(outp), "f0_hz": round(float(f0), 1), "duration_s": dur,
+                      "dataset_character": None, "source_scene": scene,
+                      "selected": [{"start": a, "end": b, "source": src} for a, b, src in act],
+                      "rejected_reference": rejected,
+                      "reference_vs_lines_st": round(float(12 * np.log2(float(f0) / float(med))), 2),
+                      "reference_pitch_check": f"REJECTED {rejected['method']} {rejected['f0_hz']} Hz ({st:+.2f} st); "
+                                               f"fell back to own separated stream",
+                      "flag": ("short reference (<6 s); provisional until a longer clean reference is available"
+                               if dur < 6.0 else "")})
+            print(f"[REF-PITCH] {scene}/{ch}: {r['reference_pitch_check']} -> {r['f0_hz']} Hz, {dur}s", flush=True)
+        for ch, r in result["scenes"][scene]["references"].items():
+            print(f"[REF-PITCH] {scene}/{ch}: {r.get('reference_pitch_check')} lines={r.get('assigned_lines')} "
+                  f"lines_median_f0={r.get('lines_median_source_f0_hz')} ref_f0={r.get('f0_hz')}", flush=True)
+
     if final_ds.exists():
         shutil.rmtree(final_ds)
     ds.rename(final_ds)

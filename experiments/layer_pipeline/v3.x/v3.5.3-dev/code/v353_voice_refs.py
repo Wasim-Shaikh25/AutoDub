@@ -597,3 +597,45 @@ def anchor_records(refs: dict) -> dict:
                         "utmos": None, "dur_s": r["duration_s"], "syl_rate": 4.3,
                         "voice": key, "voice_source": DEFAULT_VOICE_SOURCE}
     return anchors
+
+
+def build_character_dub_stems(dub_lines: list[dict], sr: int, n_samples: int, source_stems: dict | None = None,
+                             level_report: list | None = None) -> dict:
+    """Per-character dub stem assembly (steps 3-4 of the per-character design).
+
+    dub_lines: dicts with
+      character      character/stem id
+      placed_start   exact timestamp (s) where the line starts
+      wav            mono dubbed audio for the line
+      gain_db        optional explicit gain
+      src_start/src_end  optional window of the line on the character's own source stem
+    Each line is placed at its exact timestamp on its own character's dub stem. When source_stems
+    ({character: source stem audio}) is given and the line has no gain_db, the line is level-matched
+    to that character's own source stem: LUFS of the source stem over the line window (src_start..src_end,
+    default placed_start..placed_start+len(wav)) minus LUFS of the dubbed line. No minimum-loudness floor.
+    Returns {character: dub stem}.
+    """
+    import v353_char_stems as cs
+    prepared = []
+    for ln in dub_lines:
+        ln = dict(ln)
+        ch = ln["character"]
+        w = np.asarray(ln["wav"], dtype=np.float32)
+        if ln.get("gain_db") is None and source_stems is not None and ch in source_stems:
+            a = float(ln.get("src_start", ln["placed_start"]))
+            b = float(ln.get("src_end", a + len(w) / float(sr)))
+            src = fx.slice_t(mono(source_stems[ch]), sr, a, b)
+            if len(src) >= int(0.1 * sr) and len(w) >= int(0.1 * sr) and fx.rms_db(src) > -60 and fx.rms_db(w) > -60:
+                src_l = float(fx.lufs(src, sr))
+                dub_l = float(fx.lufs(w, sr))
+                ln["gain_db"] = round(src_l - dub_l, 2)
+                ln["src_stem_lufs"] = round(src_l, 2)
+                ln["dub_lufs"] = round(dub_l, 2)
+        if level_report is not None:
+            level_report.append({k: ln.get(k) for k in ("dialogue_id", "character", "placed_start", "gain_db",
+                                                        "src_stem_lufs", "dub_lufs")})
+        prepared.append(ln)
+    stems = cs.build_character_dub_stems(prepared, sr, n_samples)
+    for ch in (source_stems or {}):
+        stems.setdefault(ch, np.zeros(n_samples, dtype=np.float32))
+    return stems

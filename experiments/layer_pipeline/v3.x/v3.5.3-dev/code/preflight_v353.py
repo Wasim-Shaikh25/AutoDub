@@ -180,13 +180,26 @@ def check_caches(hf_home: Path, other_caches: list[Path], env_conflicts: list | 
                 formats.append({"model": name, "detail": "same model has safetensors and .bin weights in one cache",
                                 "gb": round(sum(sz for _, sz in large.values()) / 1e9, 2)})
     env_conflicts = env_conflicts or []
+    # The one-copy-per-model rule applies to the HF_HOME configured for pod launches. Copies that
+    # live in other caches on this box (e.g. ~/.cache/huggingface) are reported as warnings only.
+    # Nothing is deleted.
+    inside_dups, box_dups = [], []
+    for d in dup:
+        if inside(Path(d["duplicate_in"]), hf_home):
+            inside_dups.append(d)
+        else:
+            box_dups.append({**d, "note": "outside the configured HF_HOME; warning only"})
+    for d in box_dups:
+        warnings.append(f"box duplicate of {d['model']} at {d['duplicate_in']} ({d['duplicate_gb']} GB), outside {hf_home}")
     return {"hf_home": str(hf_home.resolve()), "hf_home_exists": hf_home.is_dir(),
             "models_in_primary": {k: round(dir_size(v) / 1e9, 2) for k, v in sorted(primary.items())},
             "other_caches_checked": [str(p) for p in other_caches if p.exists()],
             "env_conflicts": env_conflicts, "duplicates": dup, "shared_links_not_duplicates": linked,
             "alternate_weight_formats": formats, "missing_required": sorted(set(missing)),
             "incomplete_files": incomplete, "warnings": warnings,
-            "pass": hf_home.is_dir() and not dup and not missing and not incomplete and not env_conflicts}
+            "box_duplicates_warning_only": box_dups,
+            "duplicates_in_configured_hf_home": inside_dups,
+            "pass": hf_home.is_dir() and not inside_dups and not missing and not incomplete and not env_conflicts}
 
 def launch_staggered(plan: dict, start, wait_ready, stop=None, sleep=time.sleep) -> list:
     """Start each instance only after the previous one is ready. Abort all on failure."""
@@ -324,11 +337,17 @@ def cpu_dry_run(party_vocals: Path, party_bg: Path, out_root: Path) -> dict:
         if set(refs) != set(res["stems"]):
             raise AssertionError("voice reference result missing characters")
         dubs = {}
+        level_checks = []
         for ch, r in refs.items():
             if r.get("usable"):
                 w, wsr = sf.read(r["path"], dtype="float32")
+                if wsr != sr:
+                    w = v34.resample_audio(w, wsr, sr)
+                level_rows = []
                 dubs[ch] = vr.build_character_dub_stems(
-                    [{"character": ch, "placed_start": 0.0, "wav": w}], wsr, len(voc))[ch]
+                    [{"dialogue_id": f"{ch}_ref", "character": ch, "placed_start": 0.0, "wav": w}], sr, len(voc),
+                    source_stems={ch: res["stems"][ch]}, level_report=level_rows)[ch]
+                level_checks.extend(level_rows)
         background = np.stack([bg, bg], axis=1)
         fg, mix = cs.stack_final_mix(background, dubs)
         if not np.isfinite(mix).all():
@@ -341,13 +360,14 @@ def cpu_dry_run(party_vocals: Path, party_bg: Path, out_root: Path) -> dict:
                 "emotions": emotions,
                 "voice_references": {ch: {"status": r["status"], "duration_s": r.get("duration_s"),
                                           "f0_hz": r.get("f0_hz")} for ch, r in refs.items()},
-                "stacked_samples": int(len(fg))}
+                "stacked_samples": int(len(fg)), "dub_stem_levels": level_checks}
 
 def main():
     ap = argparse.ArgumentParser()
     cfg = json.loads((HERE / "runtime_v353.json").read_text())
     default_hf = "/workspace/hf_cache_v353" if Path("/workspace/hf_cache_v353").is_dir() else "/workspace/hf_cache"
-    ap.add_argument("--out-dir", default=os.environ.get("AUTODUB_OUT", cfg["output_dir"]))
+    # Preflight scratch (temp dirs, dataset copies) stays inside the offline folder.
+    ap.add_argument("--out-dir", default=str(HERE.parent / "preflight_tmp"))
     ap.add_argument("--hf-home", default=os.environ.get("HF_HOME", default_hf))
     ap.add_argument("--other-cache", action="append", default=[])
     ap.add_argument("--container-root", action="append", default=[])
@@ -373,9 +393,10 @@ def main():
     os.environ["HF_HUB_OFFLINE"] = "1"
     os.environ["TRANSFORMERS_OFFLINE"] = "1"
 
-    root = HERE.parents[3] if len(HERE.parents) > 3 else HERE
-    party = Path(a.party_vocals) if a.party_vocals else root / "out/v352/demucs_party/vocals.wav"
-    bg = Path(a.party_bg) if a.party_bg else root / "out/v352/no_vocals_mc352_party.wav"
+    # HERE = <runpod_layer_v35>/out/v353_offline/code, so the v3.5.2 outputs are in HERE.parents[1]/v352.
+    root = HERE.parents[1]
+    party = Path(a.party_vocals) if a.party_vocals else root / "v352/demucs_party/vocals.wav"
+    bg = Path(a.party_bg) if a.party_bg else root / "v352/no_vocals_mc352_party.wav"
     others = [Path(p) for p in a.other_cache]
     home = Path.home()
     others += [home / ".cache/huggingface", home / ".cache/modelscope", home / ".modelscope"]
@@ -387,6 +408,10 @@ def main():
             seen.add(rp)
             unique.append(p)
     roots = a.container_root or ["/tmp", "/root", "/opt", "/home"]
+    # The preflight scratch dir lives in this offline folder; when that folder is on a local
+    # (non-network, non-persistent) filesystem it counts as container disk.
+    if not a.container_root and str(HERE.parent) not in roots:
+        roots = list(roots) + [str(HERE.parent)]
     if not a.container_root and os.environ.get("AUTODUB_WORKSPACE_IS_CONTAINER") == "1":
         roots.append("/workspace")
 
@@ -404,6 +429,12 @@ def main():
         def flush(self):
             self.stream.flush()
             self.file.flush()
+        def isatty(self):
+            # transformers/tqdm progress bars call isatty(); without it the age/gender model
+            # failed to load and every gender fell back to pitch only.
+            return bool(getattr(self.stream, "isatty", lambda: False)())
+        def __getattr__(self, name):
+            return getattr(self.stream, name)
 
     lf = log_path.open("w", encoding="utf-8")
     old_out, old_err = sys.stdout, sys.stderr
