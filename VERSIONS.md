@@ -42,6 +42,17 @@ every version released from here on, each with one clear explanation.
 
 <!-- Newest first. Add new entries directly below this line, above 1.0.0. -->
 
+### 1.4.0 — 2026-12-30
+
+**What this is**: corresponds to old tag `v3.5.3.1` (commit `248090a`, "Merge v3.5.3.1
+(PR #41)"): initializes the `v3.5.3` line from `v3.5.2`, adding the full-column
+scorecard and the preflight rule (handoff items 29 and 46: "scorecard gate" / "full CPU
+scorecard"). This is also where `experiments/layer_pipeline/v3.x/v3.5.3/` and the
+parallel `v3.x/v3.5.3-dev/code/` dev line both begin.
+
+**Why MINOR**: a genuine new capability (the full-column scorecard and a new preflight
+check), explicitly listed as a feature item in the project's own handoff, not a fix.
+
 ### 1.3.2 — 2026-12-30
 
 **What this is**: corresponds to old tag `v3.5.2` (commit `4cb3af5`, "Merge v3.5.2
