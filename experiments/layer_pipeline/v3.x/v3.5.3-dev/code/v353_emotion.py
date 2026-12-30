@@ -170,3 +170,33 @@ def apply_text_override(dec: dict, text: str, source_text: str = "") -> dict:
     out["ledger_emotion_decision"] = emo
     out["ledger_emotion_reason"] = "; ".join(r for r in reasons if r)
     return out
+
+
+KOREAN_DEATH = re.compile(r"자살|사망|죽었|죽은|죽음|살해")
+
+
+def pipeline_emotion(sv: dict, dims: dict | None, text: str, source_text: str = "",
+                     neighbors: list[dict] | None = None) -> dict:
+    """Same decision as the offline analysis, plus nearby-scene context, for use before ledger freeze."""
+    source_text = source_text or ""
+    decision_text = text or ""
+    if KOREAN_DEATH.search(source_text) and not TOPIC_WORDS.search(decision_text):
+        decision_text = (decision_text + " death").strip()
+    dec = apply_text_override(decide(sv or {"cat_raw": "unknown"}, dims, decision_text), decision_text, source_text)
+    emo = dec["emotion"]
+    d = dims or {}
+    negative_audio = float(d.get("valence", 0.5)) < NEG_VALENCE
+    death_neighbors = [n for n in (neighbors or [])
+                       if TOPIC_WORDS.search(str(n.get("text", ""))) or KOREAN_DEATH.search(str(n.get("source_text", "")))]
+    own_tx = text_emotion(decision_text)
+    context = ""
+    if death_neighbors and negative_audio and own_tx not in ("angry",) and emo in ("angry", "fearful", "happy", "neutral"):
+        context = "; nearby death-topic line(s) " + ", ".join(str(n["dialogue_id"]) for n in death_neighbors)
+        context += f" with negative audio valence: {emo}->sad"
+        emo = "sad"
+    if emo in ("happy", "laughing") and (dec["text_polarity"] == "neg" or dec["topic_death_violence_accusation"]):
+        context += f"; negative or death-topic text can never be {emo}: {emo}->sad"
+        emo = "sad"
+    dec["emotion"] = dec["ledger_emotion_decision"] = emo
+    dec["ledger_emotion_reason"] += context
+    return dec

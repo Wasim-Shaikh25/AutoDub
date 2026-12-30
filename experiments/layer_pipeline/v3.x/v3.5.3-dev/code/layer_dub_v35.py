@@ -1212,6 +1212,64 @@ def run_pipeline(args, shared_models: dict | None = None):
             snapped[:], _dropped_bg = fx353.drop_bg_same_character(snapped)
             for _d in _dropped_bg:
                 print(f"[BG-FILTER] post-lock drop {_d}", flush=True)
+    # v3.5.3: decide emotion on each character's own stem before freezing the ledger.
+    # The pipeline previously trusted SenseVoice's forced ban_emo_unk category and did not apply
+    # the text override used by the offline analysis.
+    if clone_voices and cfg.baseline != "v3.2" and v353_char is not None:
+        import v353_emotion as em353
+        from v352_detectors import predict_sensevoice as _predict353
+        _sv353 = sm.get("sensevoice") if isinstance(sm, dict) else None
+        with prof.track("v353_character_emotion"):
+            for it in snapped:
+                if not it.get("has_speech", True):
+                    continue
+                did = it["dialogue_id"]
+                ch = it.get("v353_source_stem")
+                stem = (v353_char.get("stems") or {}).get(ch)
+                if stem is None:
+                    stem = vocals_mono
+                a0 = float(it.get("ko_active_start", it["snap_start"]))
+                b0 = float(it.get("ko_active_end", it["snap_end"]))
+                if b0 <= a0:
+                    a0, b0 = float(it["snap_start"]), float(it["snap_end"])
+                stem = np.asarray(stem, dtype=np.float32).reshape(-1) if np.asarray(stem).ndim == 1 else v34.to_mono(stem)
+                sv = v353_sv_votes.get(did) or {"cat_raw": "unknown", "cat": "unknown"}
+                if _sv353 is not None:
+                    sv = em353.sensevoice_on_stem(_sv353, _predict353, stem, orig_sr, a0, b0, v34.resample_audio)
+                w, _, _ = em353.context_window(stem, orig_sr, a0, b0)
+                dm = predict_emo_dim(emo_proc, emo_mod, w, orig_sr, device, v34.resample_audio)
+                dims = {k: float(dm[k]) for k in ("arousal", "dominance", "valence")}
+                neighbors = []
+                for other in snapped:
+                    if other is it or other.get("is_bg_speech"):
+                        continue
+                    gap = max(float(other["start"]) - float(it["end"]), float(it["start"]) - float(other["end"]), 0.0)
+                    if gap <= 5.0:
+                        neighbors.append({"dialogue_id": other["dialogue_id"], "text": other.get("ref_text", ""),
+                                          "source_text": other.get("ko_asr", "")})
+                dec = em353.pipeline_emotion(sv, dims, it.get("ref_text", ""), it.get("ko_asr", ""), neighbors)
+                previous = it.get("target_emo_cat")
+                it["target_emo_cat"] = dec["emotion"]
+                it["is_emotional"] = dec["emotion"] != "neutral" or float(it.get("target_intensity") or 0) >= 0.48
+                fused = dict(it.get("emotion_fusion") or {})
+                fused.update({
+                    "final_emotion": dec["emotion"],
+                    "final_polarity": dec["text_polarity"] if dec["text_polarity"] != "neu" else fused.get("final_polarity"),
+                    "category_owner": dec["owner"],
+                    "v353_emotion": {
+                        "previous_pipeline_emotion": previous,
+                        "source_stem": ch,
+                        "sensevoice_raw": sv.get("cat_raw"),
+                        "sensevoice_forced": sv.get("cat"),
+                        "dims": {k: round(v, 3) for k, v in dims.items()},
+                        "text_polarity": dec["text_polarity"],
+                        "topic_death_violence_accusation": dec["topic_death_violence_accusation"],
+                        "reason": dec["ledger_emotion_reason"],
+                    },
+                })
+                it["emotion_fusion"] = fused
+                print(f"[EMO-v353] {did} {ch} {previous} -> {dec['emotion']} | {dec['ledger_emotion_reason']}", flush=True)
+
     (out_dir / f"voice_bank_{prefix}.json").write_text(json.dumps(voice_bank, indent=2), encoding="utf-8")
     for it in snapped:
         if not it.get("has_speech", True):
@@ -2051,6 +2109,17 @@ def run_pipeline(args, shared_models: dict | None = None):
     ledger_p, conflicts_p = ledger.save(out_dir)
     print(f"[LEDGER] Saved {ledger_p.name} ({len(ledger.lines)} lines) & {conflicts_p.name} ({len(ledger.conflicts)} conflicts)", flush=True)
 
+    # Carry the final ledger classification into the report and scorecard.
+    nonverbal_report = []
+    for nv in nonverbal_bursts:
+        item = dict(nv)
+        did = nv.get("dialogue_id")
+        branch = ledger.lines.get(did, {}).get("steps", {}).get("step_3b_voice_branch", {}).get("data", {}) if did else {}
+        if branch.get("nonverbal") and branch.get("nonverbal_reason"):
+            item["initial_detection_reason"] = nv.get("reason", "")
+            item["reason"] = branch["nonverbal_reason"]
+        nonverbal_report.append(item)
+
     prof.stop_gpu_sampler()
     total_wall = time.time() - t_start
     speed_prof = prof.summary(total_wall)
@@ -2074,7 +2143,7 @@ def run_pipeline(args, shared_models: dict | None = None):
         "asr_model": asr_name,
         "name_pronunciation_map": name_map,
         "indextts2_probe": indextts2_probe,
-        "nonverbal_bursts_preserved": nonverbal_bursts,
+        "nonverbal_bursts_preserved": nonverbal_report,
         "dataset_summary": ds_summary,
         "dataset_drift_warnings": ds_drift,
         "ledger_file": ledger_p.name,

@@ -76,6 +76,16 @@ if os.environ.get("V353_FRESH_BG") != "1":
         return rows
     v35.discover_unsubtitled_bg_speech = _recorded_bg
 
+if mode == "emotion":
+    # Capture the complete pre-TTS ledger, including emotions and preserved non-verbal audio.
+    def _stop_before_tts(*a, **kw):
+        caller = sys._getframe(1)
+        bursts = caller.f_locals.get("nonverbal_bursts", [])
+        (HERE / f"nonverbal_branch_{scene}.json").write_text(
+            json.dumps(bursts, indent=2, ensure_ascii=False, default=str))
+        raise StopAfterBranch()
+    v35.build_silence_sections = _stop_before_tts
+
 shared = {"llm": (tok, mod), "tts::ChatterboxTTS": (StubTTS(), 24000)}
 try:
     v35.run_pipeline(args, shared_models=shared)

@@ -169,8 +169,43 @@ def build():
                 for m in checks
             ) or "not tested in v3.5.3"
 
+            # Prefer the actual voice reference selected by the latest CPU pipeline run.
+            cp = HERE / "cpu_pipeline_check/branch_comparison_branch.json"
+            actual = next((r for r in json.loads(cp.read_text(encoding="utf-8"))
+                           if r["scene"] == sc and r["line"] == i), None) if cp.exists() else None
+            if actual:
+                if actual.get("pipeline_stem"):
+                    ch = actual["pipeline_stem"]
+                    suffix = stem[stem.index(" ("):] if " (" in stem else ""
+                    vp = HERE / f"cpu_pipeline_check/out/voice_refs_cpu_{sc}.json"
+                    pref = json.loads(vp.read_text(encoding="utf-8")).get(ch, {})
+                    stem = ch + (f" ({pref['dataset_character']})" if pref.get("dataset_character") else "")
+                if actual.get("actual_voice") == "original_audio":
+                    pitch = f"{f0:.1f} Hz; original audio kept" if f0 else "original audio kept"
+                elif actual.get("reference_f0_hz") and f0:
+                    rf = float(actual["reference_f0_hz"])
+                    semi = 12 * math.log2(rf / f0)
+                    pitch = f"{f0:.1f} → {rf:.1f} Hz; {semi:+.2f} st" + (" (>4 st)" if abs(semi) > 4 else "")
+                lp = HERE / f"cpu_pipeline_check/ledger_branch_{sc}.json"
+                steps = json.loads(lp.read_text(encoding="utf-8"))["lines"].get(i, {}).get("steps", {})
+                pe = steps.get("step_4_emotion_target", {}).get("data", {})
+                detail = (pe.get("emotion_fusion") or {}).get("v353_emotion")
+                if detail:
+                    dm = detail["dims"]
+                    emotion = (f"SV raw {detail['sensevoice_raw']}; SV ban_emo_unk {detail['sensevoice_forced']}; "
+                               f"dims aro {dm['arousal']} val {dm['valence']}; text polarity {detail['text_polarity']}; "
+                               f"final {pe['target_emo_cat']}; pipeline ledger: {detail['reason']}")
+                elif actual.get("dropped"):
+                    emotion = "n/a (line dropped)"
+                elif actual.get("actual_voice") == "original_audio":
+                    emotion = "n/a (original vocalisation kept)"
+                actual_voice = actual["actual_voice"]
+            else:
+                actual_voice = NA
+
             rows.append({
                 "line": f"{sc}/{i}" if is_bg else i,
+                "actual pipeline voice": actual_voice,
                 "stem/character": stem + (f" [{asg['rule']}]" if asg.get("rule") else ""),
                 "BG kept or dropped, with the reason": bgcol,
                 "gender v3.5.2 → v3.5.3": gender,
@@ -234,8 +269,9 @@ def build():
     md = [
         "# AutoDub v3.5.3-dev: before and after (CPU only)",
         "",
-        "No v3.5.3 cloned speech has been rendered. References come from the latest voice_refs_v353.json; "
-        "the earlier dry run still contains synthetic anchors, which are not used here.",
+        "No v3.5.3 cloned speech has been rendered. The pipeline voice and emotion columns come from the latest CPU "
+        "pipeline check, which stopped before TTS. Full-run timing must be checked on the GPU. The voice reference table "
+        "below describes the earlier offline reference selection in voice_refs_v353.json.",
         "",
         "Each line is assigned to the separated character stem whose energy dominates its window (line_assignment_v353.json). "
         "Overlapped s1/s2 lines go to different streams when the separated streams differ by 3 st or more: s1 keeps the stem "
