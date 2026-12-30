@@ -1,0 +1,59 @@
+=== SIDE-BY-SIDE KOREAN vs ENGLISH METADATA REPORT (v3) ===
+Total Korean lines: 25 (24 subtitle + 1 uncovered Ko speech)
+100%-Strict All-Column PASS: 0/25 (0.0%) | Subtitle lines: 0/24
+Median End Delta (subtitles): -345 ms | 1s-Sweep Korean Leaks: 0 windows | 1s-Sweep Silence Gaps: 12 windows
+
+--- ISSUE TAXONOMY (counts & timestamps) ---
+  age_mismatch            : 17 | 2.25-4.00s (sent_0001), 5.00-8.00s (sent_0002), 9.00-16.50s (sent_0003), 25.75-28.50s (sent_0007), 28.75-34.25s (sent_0008), 34.75-39.25s (sent_0009), 40.00-46.25s (sent_0010), 67.25-70.50s (sent_0014) (+9 more)
+  early_end               : 16 | 2.25-4.00s (sent_0001), 5.00-8.00s (sent_0002), 9.00-16.50s (sent_0003), 16.50-18.50s (sent_0004), 18.50-21.25s (sent_0005), 24.50-25.75s (sent_0006), 25.75-28.50s (sent_0007), 28.75-34.25s (sent_0008) (+8 more)
+  robotic_voice           : 14 | 2.25-4.00s (sent_0001), 5.00-8.00s (sent_0002), 16.50-18.50s (sent_0004), 18.50-21.25s (sent_0005), 24.50-25.75s (sent_0006), 40.00-46.25s (sent_0010), 49.25-54.75s (sent_0011), 60.00-67.00s (sent_0013) (+6 more)
+  silence_gap             :  5 | 24.50-25.75s (sent_0006), 25.75-28.50s (sent_0007), 28.75-34.25s (sent_0008), 34.75-39.25s (sent_0009), 98.50-100.50s (sent_0023)
+  late_end                :  5 | 55.50-57.75s (sent_0012), 73.75-75.75s (sent_0016), 75.75-77.50s (sent_0017), 84.25-86.75s (sent_0019), 109.00-110.50s (sent_0024)
+  missing_pause           :  2 | 2.25-4.00s (sent_0001), 98.50-100.50s (sent_0023)
+  dropped_line            :  1 | 22.54-23.54s (uncov_001)
+  gender_mismatch         :  1 | 28.75-34.25s (sent_0008)
+
+--- 1s-STEP KOREAN LEAK SWEEP ---
+  (none)
+
+--- 1s-STEP SILENCE SWEEP (orig_voc > -30dB & dub_fg < -40dB) ---
+   21.0- 22.0s orig_voc=-20.9dB dub_fg=-120.0dB v3_fg=-120.0dB
+   22.0- 23.0s orig_voc=-15.8dB dub_fg=-120.0dB v3_fg=-120.0dB
+   23.0- 24.0s orig_voc=-14.2dB dub_fg=-120.0dB v3_fg=-120.0dB
+   27.0- 28.0s orig_voc=-19.2dB dub_fg=-67.7dB v3_fg=-67.7dB
+   33.0- 34.0s orig_voc=-20.4dB dub_fg=-120.0dB v3_fg=-120.0dB
+   39.0- 40.0s orig_voc=-24.5dB dub_fg=-120.0dB v3_fg=-120.0dB
+   42.0- 43.0s orig_voc=-18.6dB dub_fg=-120.0dB v3_fg=-120.0dB
+   46.0- 47.0s orig_voc=-22.6dB dub_fg=-120.0dB v3_fg=-120.0dB
+   66.0- 67.0s orig_voc=-19.7dB dub_fg=-120.0dB v3_fg=-120.0dB
+  100.0-101.0s orig_voc=-21.3dB dub_fg=-120.0dB v3_fg=-120.0dB
+  106.0-107.0s orig_voc=-27.0dB dub_fg=-120.0dB v3_fg=-120.0dB
+  107.0-108.0s orig_voc=-23.9dB dub_fg=-120.0dB v3_fg=-120.0dB
+
+ID        Ko(s)       En(s)       StMs   EnMs   DurR Cov%  F0(K->E)    G   RMS(K->E)   MOS  Flat   Jit%  Sh    OV   Leak | Fails
+--------------------------------------------------------------------------------------------------------------------------------
+sent_0001   2.4-  4.0   2.4-  3.4    +20   -620 0.60  73.3   121->101  M>M -19.0->-17.6 2.93 0.0021  4.57 +0.0 1.00 -    | early_end;age_mismatch;robotic_voice;missing_pause
+sent_0002   5.0-  8.0   5.0-  7.7    -20   -240 0.93  76.7   123->95   M>M -19.4->-18.8 2.99 0.0012  4.13 +0.0 1.00 -    | early_end;age_mismatch;robotic_voice
+sent_0003   9.0- 16.5   9.0- 15.9     +0   -600 0.92  75.4   277->188  F>F -20.8->-15.6 4.00 0.0009  3.28 +0.0 1.00 -    | early_end;age_mismatch
+sent_0004  16.5- 18.5  16.5- 18.0     +0   -500 0.75  69.2   114->111  M>M -18.0->-17.2 3.34 0.0021  2.55 +0.0 1.00 -    | early_end;robotic_voice
+sent_0005  18.6- 21.2  18.6- 20.2    +20  -1000 0.62  55.7   134->116  M>M -17.4->-16.8 3.30 0.0013  3.46 +0.0 1.00 -    | early_end;robotic_voice
+uncov_001  22.5- 23.5  22.5- 22.5  -9999  -9999 0.00   0.0   357->0    F>U -11.9->-120.0 1.00 1.0000  0.00 +0.0 0.00 -    | dropped_line
+sent_0006  24.5- 25.2  24.4- 24.8   -100   -360 0.62  47.1   254->225  F>F -19.3->-15.7 2.51 0.0012  7.89 +0.0 1.00 -    | silence_gap;early_end;robotic_voice
+sent_0007  25.8- 28.4  25.9- 27.0    +40  -1460 0.43  36.7   156->90   M>M -19.7->-19.7 3.86 0.0022  2.08 +0.0 1.00 -    | silence_gap;early_end;age_mismatch
+sent_0008  28.8- 33.5  28.8- 32.1    +20  -1400 0.70  52.9   183->163  F>M -17.1->-20.1 3.54 0.0015  3.27 +0.0 1.00 -    | silence_gap;early_end;gender_mismatch;age_mismatch
+sent_0009  34.9- 39.2  34.9- 38.3    +20   -980 0.77  45.9   156->114  M>M -18.1->-17.8 3.83 0.0029  3.60 +0.0 1.00 -    | silence_gap;early_end;age_mismatch
+sent_0010  40.1- 46.2  40.1- 45.7    +20   -560 0.91  61.7   145->114  M>M -17.8->-16.9 3.22 0.0011  3.72 +0.0 1.00 -    | early_end;age_mismatch;robotic_voice
+sent_0011  49.7- 54.3  49.5- 54.1   -180   -180 1.00  78.1    96->102  M>M -18.5->-17.7 3.28 0.0012  3.41 +0.0 0.93 -    | early_end;robotic_voice
+sent_0012  55.5- 57.7  55.4- 57.9   -100   +240 1.16  89.2   133->118  M>M -16.5->-16.7 3.40 0.0005  2.58 +0.0 0.88 -    | late_end
+sent_0013  60.1- 66.8  60.1- 65.8    +20  -1000 0.85  66.1   142->141  M>M -17.1->-19.3 3.16 0.0029  2.74 +0.0 1.00 -    | early_end;robotic_voice
+sent_0014  67.2- 70.5  67.3- 70.3    +10   -150 0.95  67.2   185->169  F>F -18.3->-18.7 3.50 0.0009  2.60 +0.0 1.00 -    | age_mismatch
+sent_0015  70.5- 72.2  70.5- 72.3    +20   +120 1.06  88.3   157->113  M>M -14.2->-16.5 4.12 0.0035  3.45 +0.0 1.00 -    | age_mismatch
+sent_0016  74.1- 75.2  74.0- 75.5   -100   +320 1.38  96.0   142->111  M>M -19.1->-17.1 4.10 0.0006  2.12 +0.0 1.00 -    | late_end;age_mismatch
+sent_0017  75.8- 77.0  75.8- 77.4    +40   +320 1.23  90.3   146->98   M>M -17.1->-16.6 3.36 0.0008  2.19 +0.0 1.00 -    | late_end;age_mismatch;robotic_voice
+sent_0018  79.2- 83.5  79.2- 83.2    +20   -280 0.93  84.5   118->109  M>M -18.8->-17.6 3.19 0.0018  3.16 +0.0 1.00 -    | early_end;age_mismatch;robotic_voice
+sent_0019  84.5- 86.6  84.5- 86.9    -40   +300 1.16  86.1   151->108  M>M -19.0->-18.1 2.71 0.0028  3.93 +0.0 1.00 -    | late_end;age_mismatch;robotic_voice
+sent_0020  87.0- 90.0  87.0- 89.7    +10   -330 0.89  80.0   156->112  M>M -19.6->-17.0 3.85 0.0026  3.74 +0.0 1.00 -    | early_end;age_mismatch
+sent_0021  91.3- 94.8  91.3- 94.9    +20   +120 1.03  75.0   104->119  M>M -18.7->-19.0 3.07 0.0025  3.06 +0.0 1.00 -    | age_mismatch;robotic_voice
+sent_0022  96.0- 97.9  96.0- 97.3    -40   -600 0.71  55.8   123->113  M>M -17.4->-15.4 4.18 0.0016  3.17 +0.0 1.00 -    | early_end;age_mismatch
+sent_0023  98.5-100.4  98.4- 99.3   -120  -1040 0.51  36.0   112->88   M>M -16.6->-18.5 3.21 0.0020  2.19 +0.0 1.00 -    | silence_gap;early_end;robotic_voice;missing_pause
+sent_0024 109.1-110.5 108.8-110.7   -260   +200 1.33  94.4   138->112  M>M -20.6->-17.1 3.33 0.0003  3.00 +0.0 0.86 -    | late_end;age_mismatch;robotic_voice
