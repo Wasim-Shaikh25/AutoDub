@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """CPU unit tests for the v3.5.3 per-character stems fix (item 24).
 
-Context (see v3.6/NOTES.md section 3 and HANDOFF.md item 24 / HANDOFF_WIP.md on
+Context (see v3.6/NOTES.md section 6 and HANDOFF.md item 24 / HANDOFF_WIP.md on
 wip/char-stems): with --char-stems 1, building per-character source stems on the
 party scene made bg_0001 get dropped as "no_speech_in_vad" and switched party_0002's
 voice -- even though building stems should only ADD files, never change the main
@@ -13,10 +13,12 @@ the two structural guarantees the fix adds, against the real v3.5.3 source files
 1. `v353_char_stems.build_character_stems` / `prune_fragment_stems` never mutate the
    audio buffer they are given (verified directly, with lightweight deterministic
    stand-in embed/gender functions -- no torch, no GPU).
-2. The per-character-stems step in `layer_dub_v35.py` now runs strictly AFTER
+2. The per-character-stems step in `layer_dub_v35.py` now runs strictly AFTER both
    dialogue discovery / overlap split / unsubtitled bg-speech discovery / non-verbal
-   detection ("GLOBAL PHASE 3"), instead of before it -- checked directly against the
-   source text, so a future edit that moves it back above Phase 3 fails this test.
+   detection ("GLOBAL PHASE 3") AND the WavLM voice-lock + emotion-target decisions
+   ("GLOBAL PHASE 6"), instead of only after Phase 3 -- checked directly against the
+   source text, so a future edit that moves it back above Phase 3 or Phase 6 fails
+   this test.
 3. The RNG snapshot/restore added around that step actually restores python
    `random`, `numpy.random` and `torch` global RNG state, even when code run inside
    the guarded block consumes draws from all three.
@@ -93,23 +95,29 @@ def test_build_character_stems_does_not_mutate_input_buffer():
         assert not np.shares_memory(stem, voc), "a character stem shares memory with the source vocals buffer"
 
 
-def test_char_stems_runs_after_dialogue_discovery_phase_3():
-    """Structural guarantee: the per-character-stems step must be textually AFTER the
-    'GLOBAL PHASE 3' dialogue-discovery/bg-speech/non-verbal block in layer_dub_v35.py,
-    not before it, so it cannot run before dialogues/bg_lines/nonverbal_bursts are frozen."""
+def test_char_stems_runs_after_voice_lock_phase_6():
+    """Structural guarantee: the per-character-stems step must be textually AFTER both the
+    'GLOBAL PHASE 3' dialogue-discovery/bg-speech/non-verbal block AND the 'GLOBAL PHASE 6'
+    voice-lock/emotion-target block in layer_dub_v35.py, and before 'GLOBAL PHASE 7' (TTS
+    model load) -- so it cannot run before dialogues/bg_lines/nonverbal_bursts (Phase 3) OR
+    character_id/locked_anchor/target_emo_cat voice-lock and emotion decisions (Phase 6) are
+    frozen. An earlier version of this fix only checked position relative to Phase 3/4 and
+    incorrectly let the step run before voice-lock (Phase 6); see NOTES.md section 6."""
     src_path = Path(__file__).resolve().parent.parent / "v3.5.3" / "layer_dub_v35.py"
     src = src_path.read_text(encoding="utf-8")
 
     phase3_idx = src.index("GLOBAL PHASE 3: Dialogue Discovery")
+    phase6_idx = src.index("GLOBAL PHASE 6: Batched Scene-Context Emotion")
     stems_idx = src.index("v3.5.3 STEP 1: per-character source stems")
-    phase4_idx = src.index("GLOBAL PHASE 4: Pre-cached Base")
+    phase7_idx = src.index("GLOBAL PHASE 7: Load TTS Model")
 
-    assert phase3_idx < stems_idx, "per-character stems step must come AFTER GLOBAL PHASE 3 starts"
-    assert stems_idx < phase4_idx, "per-character stems step must come BEFORE GLOBAL PHASE 4 (right after phase 3)"
+    assert phase3_idx < phase6_idx < stems_idx, \
+        "per-character stems step must come AFTER GLOBAL PHASE 6 starts (and after Phase 3)"
+    assert stems_idx < phase7_idx, "per-character stems step must come BEFORE GLOBAL PHASE 7"
 
     # The step must use the already-finalized `dialogues` list (with bg lines/overlap tags merged
     # in), not re-read args.dialogues from disk and re-run split_and_tag_overlaps a second time.
-    stems_block = src[stems_idx:phase4_idx]
+    stems_block = src[stems_idx:phase7_idx]
     assert "for _d in dialogues:" in stems_block
     assert "Path(args.dialogues).read_text" not in stems_block
 
@@ -185,6 +193,6 @@ def test_rng_state_is_restored_after_char_stems_block():
 
 if __name__ == "__main__":
     test_build_character_stems_does_not_mutate_input_buffer()
-    test_char_stems_runs_after_dialogue_discovery_phase_3()
+    test_char_stems_runs_after_voice_lock_phase_6()
     test_rng_state_is_restored_after_char_stems_block()
     print("ALL v3.6 char-stems additive-only tests PASSED")
