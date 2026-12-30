@@ -55,7 +55,6 @@ own standing rule, `HANDOFF.md` item 18, requires every later version to keep re
 `v3.2` — which is why no step in this entire backfill chain is a MAJOR bump: none of them
 are allowed to break that baseline by design).
 
-
 ### 1.0.0 — 2026-12-31
 
 **What this is**: the re-baseline point for the new clean versioning scheme. This version's
