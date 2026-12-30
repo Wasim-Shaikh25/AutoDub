@@ -94,3 +94,39 @@ All scorecards below are **CPU-only with REAL ChatterboxTTS synthesis** (8 CPU t
 - **Verified (unit, pure Python, CPU)**: `test_overlap_speaker_split.py`, 7/7 pass. Covers: `load_sepformer`/`separate_region` never raising when SpeechBrain is missing; clean fallback to raw mixture in that case; single-item "groups" as no-ops; grouping by `overlap_scene_group` and by raw timestamp overlap; non-overlapping lines ignored; the pipeline file still compiles and visibly contains the new wiring. The accept-and-assign path (mocked SepFormer backend, two distinguishable synthetic tones) is covered but short-circuits on this CPU dev box since `speechbrain` is not installed here.
 - **Not verified**: no real-SepFormer run (dependency not installed, box-only test clips unavailable in this session) and no CPU-scorecard rescore of `dash` with the flag on vs off. GPU verification is an open follow-up, same as other v3.6 items awaiting the next approved GPU session.
 - **Decision**: **code added and unit-tested; not yet run with the real SepFormer model or re-scored against `dash`/`party`.** Item 24 (full per-character stems) remains separately blocked and unaffected. Rebase fix-up (2026-12-31, item 31 review): added an explicit 3+-speaker overlap guard (see `v3.x/v3.6/NOTES.md` section 6) and made the speechbrain-missing test an explicit skip instead of a silent no-op.
+
+### `exp-v3.5.3.6` (proposed, PR pending) — Voice Order + Fingerprint-Gated Retries (items 41/42)
+- **Feature**: Port `D/code/v353_voice_fingerprint.py` (verbatim) and `D/code/v353_voice_fallback.py` (verbatim)
+  into `v3.5.3/`; port `D/code/v353_voice_refs.py` with its `build_character_dub_stems` helper removed
+  (that one needs `v353_char_stems`, item 24, still blocked by the open VAD regression in section 7 issue 5
+  of `HANDOFF.md`). Added `v353_voice_refs.build_line_level_res()`: a line-level adapter that feeds the
+  pipeline's existing per-line `snapped`/`voice_bank` data into the generic `{stems, segments, overlaps,
+  fingerprints}` shape the ported modules expect, using each character's own non-overlapping lines on the
+  shared (not separated) vocals track as clone material — no new per-character stem separation.
+  Wired into `layer_dub_v35.py` as `--voice-source {dataset_or_clone,synthetic}` (new default
+  `dataset_or_clone` outside `--baseline v3.2`): after speaker clustering, resolve each character's voice
+  order (dataset fingerprint reuse -> else clone from clean lines -> wordless lines already kept original
+  by the existing nonverbal gate), record the decision per line as `step_3b_voice_branch`; after each
+  line's TTS candidate is chosen, gate cloned lines with a fingerprint identity check bounded to 2
+  re-renders, each checked against the line's timing window before it can replace the winning candidate,
+  recorded as `step_8b_voice_identity_gate`. Also fixes a real bug found while wiring this in: the speaker
+  embedder used to be freed for VRAM right after clustering, before TTS ever ran, which would have starved
+  the new post-TTS identity gate of the model it needs; it is now kept loaded whenever voice-order cloning
+  is active.
+- **Review fixes (rebase onto post-PR-#49 `main`)**: a review found the "keep original" decision
+  (`decide_line_voice` branches `2_no_fingerprint_no_words_keep_original` /
+  `nonverbal_gate_keep_original`) was frozen to the ledger but never enforced -- the line still went
+  through full TTS, violating HANDOFF.md rule 11. Fixed via a new `v353_fixes.enforce_keep_original_decision_v353`
+  helper that reuses the existing `--preserve-nonverbals` splice mechanism (adds the line to
+  `nonverbal_bursts`, flips `has_speech`) instead of inventing a parallel path; covered by a new
+  end-to-end test. Also fixed a silent ledger gap in `step_8b_voice_identity_gate` (no entry at all when a
+  character's own fingerprint couldn't be computed -- now always logs, with `status: "not_measured"`),
+  and consolidated the rerender timing-window check onto `late_line_fix.identity_rerender_fits_window()`
+  (merged into `main` by the item-48 late-line fix) instead of a second, separately-drifting copy.
+- **Unit test**: `test_v353_voice_order.py` PASS — pure decision-logic (`decide_voice_branch`,
+  `decide_line_voice`, `lookup_dataset_fingerprint`, `tts_identity_gate` bounded retries), the
+  `build_line_level_res` adapter (overlap exclusion, `has_speech` filtering), and the new
+  `enforce_keep_original_decision_v353` end-to-end enforcement test, all without model weights.
+- **Not yet run**: no CPU scorecard (real ChatterboxTTS) and no GPU session. Audio-quality claims
+  ("needs a listen" in `HANDOFF.md` section 6) stay open until that happens.
+- **Decision**: **PR open against `main`, not merged.**
