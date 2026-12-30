@@ -655,6 +655,47 @@ def run_pipeline(args, shared_models: dict | None = None):
                     it["target_emo_cat"] = _fused["final_emotion"]
                 if _fused.get("final_intensity") is not None:
                     it["target_intensity"] = float(_fused["final_intensity"])
+        # v3.6 (item 43): unconditional text-polarity/topic override, independent of SenseVoice/char-stems
+        # availability -- a sad or death-topic line must never be synthesized as "happy", regardless of
+        # what the dims/legacy fusion above decided from (possibly Demucs-degraded) acoustic features alone.
+        if cfg.baseline != "v3.2":
+            import v353_emotion as em353
+            for it in snapped:
+                if not it.get("has_speech", True):
+                    continue
+                did = it["dialogue_id"]
+                sv = {"cat_raw": "unknown", "cat": "unknown"}
+                dims = {
+                    "arousal": float(it.get("ko_arousal", 0.5)),
+                    "valence": float(it.get("ko_valence", 0.5)),
+                    "dominance": float(it.get("ko_dominance", 0.5)),
+                }
+                neighbors = []
+                for other in snapped:
+                    if other is it or other.get("is_bg_speech"):
+                        continue
+                    gap = max(float(other["start"]) - float(it["end"]), float(it["start"]) - float(other["end"]), 0.0)
+                    if gap <= 5.0:
+                        neighbors.append({"dialogue_id": other["dialogue_id"], "text": other.get("ref_text", ""),
+                                          "source_text": other.get("ko_asr", "")})
+                dec = em353.pipeline_emotion(sv, dims, it.get("ref_text", ""), it.get("ko_asr", ""), neighbors)
+                previous = it.get("target_emo_cat")
+                if dec["emotion"] != previous:
+                    print(f"[EMO-v353] {did} {previous} -> {dec['emotion']} | {dec['ledger_emotion_reason']}", flush=True)
+                it["target_emo_cat"] = dec["emotion"]
+                it["is_emotional"] = dec["emotion"] != "neutral" or float(it.get("target_intensity") or 0) >= 0.48
+                fused = dict(it.get("emotion_fusion") or {})
+                fused.update({
+                    "final_emotion": dec["emotion"],
+                    "category_owner": dec["owner"],
+                    "v353_emotion": {
+                        "previous_pipeline_emotion": previous,
+                        "text_polarity": dec["text_polarity"],
+                        "topic_death_violence_accusation": dec["topic_death_violence_accusation"],
+                        "reason": dec["ledger_emotion_reason"],
+                    },
+                })
+                it["emotion_fusion"] = fused
 
     show_ds = ShowDataset(Path(args.show_dataset)) if args.show_dataset else None
     with prof.track("speaker_clustering"):
