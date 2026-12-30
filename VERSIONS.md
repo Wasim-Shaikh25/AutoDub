@@ -42,6 +42,15 @@ every version released from here on, each with one clear explanation.
 
 <!-- Newest first. Add new entries directly below this line, above 1.0.0. -->
 
+### 1.8.0 — 2026-12-30
+
+**What this is**: corresponds to old tag `v3.5.3.5` (commit `b388091`, "Merge v3.5.3.5
+(PR #45)"): the non-verbal gate — wordless vocalizations (laughs, etc.) now keep the
+original audio instead of being dubbed — handoff item 40.
+
+**Why MINOR**: a feature item per the handoff (new gate/behavior), not a fix. This is
+the last of the `v3.5.3.x` sub-series before `v3.6-rca`.
+
 ### 1.7.0 — 2026-12-30
 
 **What this is**: corresponds to old tag `v3.5.3.4` (commit `8910594`, "Merge v3.5.3.4
