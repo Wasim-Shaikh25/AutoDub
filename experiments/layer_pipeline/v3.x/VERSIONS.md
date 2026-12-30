@@ -47,3 +47,14 @@ All scorecards below are **CPU-only with REAL ChatterboxTTS synthesis** (8 CPU t
   - dash: 5 lines | All-Col 0/5 | Core 1/5 | Timing 4/5 | Emo 2/5 | Late 0 | Ov 0 | Leaks 0 | NV 4 | Mean |LvlDiff| **2.05 dB** (312.0s, TTS 204.1s)
 - **v3.2 golden reproduction**: Unchanged (PASS).
 - **Decision**: **MERGED & TAGGED `exp-v3.5.3.3`** (zero regressions on core/timing/late/overlaps/leaks/level).
+
+### `exp-v3.5.3.4` — Background Line Filtering (Dup / Garbage / Scream Drop + Logging)
+- **Feature**: Add `avg_logprob` / `no_speech_prob` to `discover_unsubtitled_bg_speech` and wire `fx353.filter_bg_candidates` with `[BG-FILTER]` logging (gated on `baseline != "v3.2"`).
+- **BG filter decisions**:
+  - party: dropped `bg_0002` (dup of `party_0001`), `bg_0005` (too short), `bg_0004` (nonverbal scream/laugh); kept real chatter `bg_0001` & `bg_0003`.
+  - dash: dropped `bg_0001` (low ASR confidence).
+- **After (`v353_4_det`)**:
+  - party: 4 lines | Core **2/4 (50%)** | Timing **4/4 (100%)** | Emo 2/4 | Late 0 | Ov 0 | Leaks 0 | PitchFail 2/4 | NV 11 | Mean |LvlDiff| **0.04 dB** (209.5s, TTS 121.5s)
+  - dash: 4 lines | Core 1/4 | Timing **4/4 (100%)** | Emo 1/4 | Late 0 | Ov 0 | Leaks 0 | PitchFail 4/4 | NV 3 | Mean |LvlDiff| **1.55 dB** (247.0s, TTS 164.2s)
+- **v3.2 golden reproduction**: Gated on `baseline != "v3.2"` (PASS).
+- **Decision**: **MERGED & TAGGED `exp-v3.5.3.4`** (100% timing pass on both clips, 0 late/ov/leaks, 0.04 dB / 1.55 dB level diff, 35% faster).
