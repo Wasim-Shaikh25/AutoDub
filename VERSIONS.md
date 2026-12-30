@@ -22,13 +22,18 @@ every version released from here on, each with one clear explanation.
 - That PR is checked immediately by `.github/workflows/validate-version.yml`: it fails
   the PR (not just the eventual merge) if `VERSION` isn't plain semver, if no matching
   `### <version>` section exists in this file, or if the version isn't strictly newer
-  than the last release — so a bad bump never reaches `main` in the first place.
-- On merge to `main`, `.github/workflows/release-version.yml` re-runs that same check
-  (in case a PR check was bypassed) using the shared `scripts/version_lib.sh`, then
-  creates the git tag `app-v<version>` (the `app-v` prefix keeps it unambiguous against
-  the old `v3.x`/`exp-*` tags) and publishes a GitHub Release whose notes are that
-  section's text. If `VERSION` wasn't bumped (the tag already exists), it does nothing —
-  ordinary commits to `main` never create spurious tags.
+  than the last release — so a bad bump never reaches a release branch in the first
+  place.
+- On merge to **either `main` or `feature/clean-versioning`**,
+  `.github/workflows/release-version.yml` re-runs that same check (in case a PR check
+  was bypassed) using the shared `scripts/version_lib.sh`, then creates the git tag
+  `app-v<version>` (the `app-v` prefix keeps it unambiguous against the old `v3.x`/
+  `exp-*` tags) and publishes a GitHub Release whose notes are that section's text. If
+  `VERSION` wasn't bumped (the tag already exists), it does nothing — ordinary commits
+  never create spurious tags. Both branches trigger this for different reasons: `main`
+  is where ordinary fix/feature PRs land going forward; `feature/clean-versioning` is
+  where the historical `v3.2`→`v3.6-rca` backfill (one PR per old tag) lands — see the
+  entries below for `1.1.0` onward.
 - Exactly one version in this file is marked **Status: current stable** — always the most
   recently released one, unless it was since reverted (then move the marker back to the
   last good version and add a note on the reverted one explaining why).

@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Shared logic for the clean versioning scheme (see VERSIONS.md at the repo root).
 # Sourced by both .github/workflows/validate-version.yml (on pull_request, fast feedback,
-# no side effects) and .github/workflows/release-version.yml (on push to main, actually
-# tags + releases). Kept in one file so the two workflows can never drift apart on what
-# counts as a valid version bump -- that drift is exactly the kind of "conflicting layers"
-# bug this scheme exists to avoid.
+# no side effects) and .github/workflows/release-version.yml (on push to main or
+# feature/clean-versioning, actually tags + releases). Kept in one file so the two
+# workflows can never drift apart on what counts as a valid version bump -- that drift
+# is exactly the kind of "conflicting layers" bug this scheme exists to avoid.
 set -euo pipefail
 
 TAG_PREFIX="app-v"
