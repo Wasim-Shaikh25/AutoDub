@@ -468,6 +468,18 @@ def run_pipeline(args, shared_models: dict | None = None):
                         src_lang, target_lang, v34.run_silero_vad_on_vocals, v34.is_tonal_sfx,
                         v34._is_hallucination_text, v34.rms_db, v34.resample_audio, v34.llm_chat
                     )
+                    v353_bg_decisions = []
+                    if bg_lines and cfg.baseline != "v3.2":
+                        # v3.5.3.4: reject duplicates / garbled / unproven overlapping background lines
+                        def _emb353(w, s_):
+                            return v34.extract_speaker_embedding(spk_bundle, w, s_, device)
+                        def _sep353(voc, s_, a_, b_):
+                            return fx353.separate_two_speakers(voc, s_, a_, b_)
+                        bg_lines, v353_bg_decisions = fx353.filter_bg_candidates(
+                            bg_lines, dialogues, vocals_mono, orig_sr, embed_fn=_emb353, separate_fn=_sep353,
+                            asr_model=asr_model, lang=src_lang)
+                        for _d in v353_bg_decisions:
+                            print(f"[BG-FILTER] {_d['dialogue_id']} keep={_d['keep']} {_d['reason']} | {_d.get('src_asr','')} -> {_d.get('text','')}", flush=True)
                     if bg_lines:
                         dialogues.extend(bg_lines)
                         dialogues.sort(key=lambda d: d["start"])

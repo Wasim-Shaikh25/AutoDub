@@ -594,6 +594,7 @@ def discover_unsubtitled_bg_speech(
             segs_l = list(segs_it)
             txt = " ".join(s.text.strip() for s in segs_l).strip()
             no_sp = min((getattr(s, "no_speech_prob", 0.0) for s in segs_l), default=1.0)
+            avg_lp = float(np.mean([getattr(s, "avg_logprob", 0.0) for s in segs_l])) if segs_l else -9.0
         except Exception:
             continue
         if not txt or len(txt) < 3 or no_sp > 0.55 or is_halluc_fn(txt):
@@ -630,6 +631,8 @@ def discover_unsubtitled_bg_speech(
             "is_overlapping": bool(is_ov),
             "overlap_scene_group": (ref_dlg["dialogue_id"] if (is_ov and ref_dlg) else None),
             "bg_orig_rms_db": round(rms_db_fn(seg), 1),
+            "avg_logprob": round(avg_lp, 3),
+            "no_speech_prob": round(float(no_sp), 3),
         })
         if is_ov and ref_dlg is not None:
             ref_dlg["is_overlapping"] = True
