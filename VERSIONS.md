@@ -42,6 +42,15 @@ every version released from here on, each with one clear explanation.
 
 <!-- Newest first. Add new entries directly below this line, above 1.0.0. -->
 
+### 1.7.0 — 2026-12-30
+
+**What this is**: corresponds to old tag `v3.5.3.4` (commit `8910594`, "Merge v3.5.3.4
+(PR #44)"): background-line filtering — drops and logs duplicate/garbage/scream lines —
+handoff item 44 ("junk background lines are dropped and logged").
+
+**Why MINOR**: a feature item per the handoff (new filtering/logging behavior), not a
+fix.
+
 ### 1.6.0 — 2026-12-30
 
 **What this is**: corresponds to old tag `v3.5.3.3` (commit `44af7d6`, "Merge v3.5.3.3
