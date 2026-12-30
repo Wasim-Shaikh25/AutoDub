@@ -42,9 +42,21 @@ every version released from here on, each with one clear explanation.
 
 <!-- Newest first. Add new entries directly below this line, above 1.0.0. -->
 
-### 1.0.0 — 2026-12-31
+### 1.1.0 — 2026-12-30
 
-**Status: current stable**
+**What this is**: corresponds to old tag `v3.3` (commit `7fdba01`, "Merge v3.3 (PR #36)",
+content identical to feature-branch tip `exp-v3.3`). Adds the `v3.3` experimental pipeline
+snapshot (`experiments/layer_pipeline/v3.3/`, `layer_dub_v33.py` and its support files) on
+top of the `v3.2`/`1.0.0` baseline.
+
+**Why MINOR**: a new, additive pipeline snapshot — nothing from `1.0.0` was removed or
+changed behaviorally, and `1.0.0`'s own `v3.2` reproducibility is untouched (this repo's
+own standing rule, `HANDOFF.md` item 18, requires every later version to keep reproducing
+`v3.2` — which is why no step in this entire backfill chain is a MAJOR bump: none of them
+are allowed to break that baseline by design).
+
+
+### 1.0.0 — 2026-12-31
 
 **What this is**: the re-baseline point for the new clean versioning scheme. This version's
 actual code and behavior are identical to what the old scheme called `v3.2` (tag `v3.2`,
