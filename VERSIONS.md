@@ -42,6 +42,23 @@ every version released from here on, each with one clear explanation.
 
 <!-- Newest first. Add new entries directly below this line, above 1.0.0. -->
 
+### 1.3.0 — 2026-12-30
+
+**What this is**: corresponds to old tag `v3.5` (commit `55886a4`, "Merge v3.5 (PR #38)",
+labeled "snapshot"). This is the largest single step in the whole `v3.2`→`v3.6-rca`
+history by far (139 files, ~144k lines changed) — it's the real architectural
+successor to the `v3.2`-era pipeline: emotion matching, a frozen ledger, threaded
+silence-chunking, WavLM-based voice lock, and the per-show character dataset all land
+here (`experiments/layer_pipeline/v3.5/`).
+
+**Why MINOR, despite the size**: semver's MAJOR is reserved for *breaking* changes, not
+large ones, and `v3.5` deliberately keeps `--baseline v3.2` working (see `HANDOFF.md`
+item 18 and line 156) — the same non-negotiable backward-compatibility rule every other
+step in this chain follows. Since nothing is allowed to break under that rule, this
+backfill treats raw diff size as not meaningful for the MAJOR/MINOR/PATCH call; only
+"does it add a new capability without breaking anything earlier" (MINOR) vs. "is it a
+correction with no new capability" (PATCH) matters here.
+
 ### 1.2.0 — 2026-12-30
 
 **What this is**: corresponds to old tag `v3.4` (commit `773ef3d`, "Merge v3.4 (PR #37)").
