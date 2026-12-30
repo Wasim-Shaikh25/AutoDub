@@ -1,0 +1,73 @@
+{
+  "label": "R5_plus_syllable_calibration_v352",
+  "n": 29,
+  "all_col_pass": 16,
+  "core_pass": 19,
+  "timing_pass_no_late_overlap": 27,
+  "within_150ms_wasim": 29,
+  "within_150ms_strict": 12,
+  "late_gt_150ms": 0,
+  "global_overlaps": 0,
+  "unfilled_red_gaps": 17,
+  "emo_pass": 27,
+  "leaks": 0,
+  "characters": 6,
+  "failing_cells": {
+    "MEANING": [],
+    "BACK_ASR": [
+      "sent_0012",
+      "bg_0003",
+      "sent_0024",
+      "bg_0004"
+    ],
+    "GENDER": [
+      "sent_0015",
+      "bg_0004"
+    ],
+    "TRUNC": [
+      "sent_0016",
+      "sent_0018"
+    ],
+    "OVERLAP": [],
+    "TIMING_LATE": [],
+    "PM150_WASIM": [],
+    "PM150_STRICT": [
+      "sent_0001",
+      "sent_0002",
+      "sent_0003",
+      "sent_0004",
+      "sent_0005",
+      "sent_0006",
+      "sent_0007",
+      "sent_0008",
+      "sent_0009",
+      "sent_0010",
+      "sent_0011",
+      "sent_0013",
+      "sent_0014_c1",
+      "sent_0014_c2",
+      "sent_0021",
+      "sent_0022",
+      "sent_0023"
+    ],
+    "EMOTION": [
+      "sent_0014_c1",
+      "sent_0019"
+    ],
+    "ROBOTIC": [
+      "sent_0006",
+      "bg_0003",
+      "bg_0004"
+    ],
+    "AGE": [
+      "bg_0003"
+    ],
+    "EARLY_ONSET": [
+      "sent_0001",
+      "bg_0001"
+    ],
+    "INTERNAL_SILENCE": [
+      "sent_0003"
+    ]
+  }
+}
