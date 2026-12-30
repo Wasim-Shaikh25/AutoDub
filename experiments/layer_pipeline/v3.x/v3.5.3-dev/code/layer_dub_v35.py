@@ -480,7 +480,16 @@ def run_pipeline(args, shared_models: dict | None = None):
                     for _d in json.loads(Path(args.dialogues).read_text(encoding="utf-8")):
                         _t = (_d.get("text") or "").strip()
                         if _t.startswith("-") and _t.count("-") >= 2:
-                            _hints.append((float(_d["start"]), float(_d["end"])))
+                            # Use only the interval where the split speakers actually overlap, not the whole cue.
+                            _parts = split_and_tag_overlaps([dict(_d)], vocals_mono=vocals_mono, sr=orig_sr)
+                            _local = []
+                            for _i in range(len(_parts)):
+                                for _j in range(_i + 1, len(_parts)):
+                                    _a = max(float(_parts[_i]["start"]), float(_parts[_j]["start"]))
+                                    _b = min(float(_parts[_i]["end"]), float(_parts[_j]["end"]))
+                                    if _b > _a:
+                                        _local.append((round(_a, 3), round(_b, 3)))
+                            _hints.extend(_local or [(float(_d["start"]), float(_d["end"]))])
                     _spans = [(float(_d["start"]), float(_d["end"])) for _d in json.loads(Path(args.dialogues).read_text(encoding="utf-8"))]
                 else:
                     _spans = []
@@ -746,6 +755,7 @@ def run_pipeline(args, shared_models: dict | None = None):
                 "has_speech": has_sp, "speech_evidence": sp_ev,
                 "is_bg_speech": bool(d.get("is_bg_speech", False)),
                 "is_overlapping": bool(d.get("is_overlapping", False)),
+                "split_from_dash": bool(d.get("split_from_dash", False)),
                 "overlap_scene_group": d.get("overlap_scene_group"),
                 "orig_vocals_rms_db": round(v34.rms_db(seg_v), 2),
                 "orig_mix_rms_db": round(v34.rms_db(seg_m), 2),
@@ -912,6 +922,42 @@ def run_pipeline(args, shared_models: dict | None = None):
                             _mapping[_dy] = max(_cands, key=lambda ch: sum(
                                 fx353._overlap(_y["start"], _y["end"], sg["start"], sg["end"]) for sg in v353_char["segments"][ch]))
 
+            # Use the same paired-speaker rule as the offline analysis: s1 takes the stem of its
+            # solo part and s2 takes the other accepted separated stream.
+            import re as _re353
+            from v353_line_assign import assign_lines as _assign353
+            _split = [it for it in _active if it.get("split_from_dash")]
+            _pair_input = []
+            for _it in _split:
+                _a = float(_it.get("ko_active_start", _it["start"]))
+                _b = float(_it.get("ko_active_end", _it["end"]))
+                if _b <= _a:
+                    _a, _b = float(_it["start"]), float(_it["end"])
+                _pair_input.append({"dialogue_id": _it["dialogue_id"], "start": _a, "end": _b})
+            _pairs = _assign353(_pair_input, v353_char["stems"], orig_sr) if _pair_input else {}
+            for _pid, _pa in _pairs.items():
+                if _pa.get("rule") != "pair_s1_solo_part":
+                    continue
+                _sid = _re353.sub(r"_s1$", "_s2", _pid)
+                _ps = _pairs.get(_sid, {})
+                if _ps.get("rule") != "pair_s2_other_separated_stream":
+                    continue
+                _c1, _c2 = _pa["character"], _ps["character"]
+                _oa, _ob = _pa["pair"]["overlap"]
+                # Only change a pair when both streams come from an accepted separation.
+                _accepted = any(
+                    o.get("separation") == "accepted"
+                    and fx353._overlap(_oa, _ob, float(o["start"]), float(o["end"])) > 0.1
+                    and all(any(sg.get("source") == "separated"
+                                and abs(float(sg["start"]) - float(o["start"])) < 0.02
+                                and abs(float(sg["end"]) - float(o["end"])) < 0.02
+                                for sg in v353_char["segments"].get(c, []))
+                            for c in (_c1, _c2))
+                    for o in (v353_char.get("overlaps") or []))
+                if _accepted:
+                    _mapping[_pid], _mapping[_sid] = _c1, _c2
+                    print(f"[LINE-ASSIGN] overlapping pair {_pid} -> {_c1}, {_sid} -> {_c2}", flush=True)
+
             _needed = sorted(set(_mapping.values()))
             from v353_voice_fallback import load_episode
             if getattr(args, "episode_vocals", None):
@@ -923,10 +969,12 @@ def run_pipeline(args, shared_models: dict | None = None):
                 # Without a separate full-episode file, search the vocal track processed by this run.
                 _episode = load_episode([{"name": "pipeline_vocals", "vocals": vocals_mono,
                                           "background": v34.to_mono(no_vocals), "sr": orig_sr}])
+            # Fingerprint decisions refer to the dataset as it existed BEFORE this run registered new voices.
+            _v353_initial_reg = vr353._registry(Path(show_ds.ds_dir)) if show_ds is not None else {}
             v353_voice_refs = vr353.resolve_voice_references(
                 v353_char, _vr_analysis, orig_sr, show_ds.ds_dir,
                 background=v34.to_mono(no_vocals), nonverbal=nonverbal_bursts,
-                embed_fn=_vr_embed, scene=prefix, characters=_needed, episode=_episode)
+                embed_fn=_vr_embed, scene=prefix, characters=_needed, episode=_episode, shared_lookup=True)
             # Keep the in-memory dataset in sync so the final save cannot overwrite registered voices.
             show_ds.characters = vr353._registry(show_ds.ds_dir)
             anchors = vr353.anchor_records(v353_voice_refs)
@@ -977,7 +1025,7 @@ def run_pipeline(args, shared_models: dict | None = None):
             import v353_nonverbal_gate as nvg353
             for _did in list(v353_gate):
                 v353_gate[_did] = nvg353.apply_recheck_override(v353_gate[_did], _did)
-            _v353_reg = vr353._registry(Path(show_ds.ds_dir)) if show_ds is not None else {}
+            _v353_reg = _v353_initial_reg
             _v353_reg_fps = vfp353.registry_voiceprints(_v353_reg)
             _v353_lookup = {}
             for _ch, _stem in (v353_char.get("stems") or {}).items():
@@ -1053,6 +1101,50 @@ def run_pipeline(args, shared_models: dict | None = None):
                     })
                 except Exception as _e:
                     print(f"[VOICE-BRANCH] ledger write skipped for preserved {_did}: {_e}", flush=True)
+            # Background candidates rejected by the background filter stay rejected; record their voice branch
+            # for audit so every discovered line has a step_3b_voice_branch entry.
+            for _d in v353_bg_decisions + v353_nv_decisions:
+                _did = _d.get("dialogue_id")
+                if not _did or _d.get("keep", True):
+                    continue
+                if "step_3b_voice_branch" in ledger.lines.get(_did, {}).get("steps", {}):
+                    continue
+                _i0 = max(0, int(round(float(_d["start"]) * orig_sr)))
+                _i1 = min(n_samples, int(round(float(_d["end"]) * orig_sr)))
+                _sts = v353_char.get("stems") or {}
+                # Time coverage ties when two stems overlap. Assign by the energy of each character's
+                # stem, as the offline analysis does; a duplicate belongs to the line it duplicates.
+                _ch = vr353.map_lines_to_stems(
+                    [{"dialogue_id": _did, "start": float(_d["start"]), "end": float(_d["end"]), "has_speech": True}],
+                    v353_char).get(_did)
+                if _sts:
+                    _energy = {c: float(np.sum(np.asarray(_sts[c][_i0:_i1], dtype=np.float64) ** 2)) for c in _sts}
+                    _best = max(_energy, key=_energy.get)
+                    if _energy[_best] > 0:
+                        _ch = _best
+                if _ch is None and _sts:
+                    _ch = max(_sts, key=lambda c: float(np.sum(np.asarray(_sts[c][_i0:_i1], dtype=np.float64) ** 2)))
+                _g = v353_gate.get(_did)
+                if _g is None:
+                    _g = nvg353.classify(_d, prior_nonverbal=bool(_d.get("nonverbal_burst")),
+                                         prior_reason=str(_d.get("reason", "")),
+                                         policy=getattr(args, "nonverbal_policy", "keep_original"))
+                _g = nvg353.apply_recheck_override(_g, _did)
+                _lk = _v353_lookup.get(_ch) if _ch else None
+                _lk = _lk or {"fingerprint_found": False, "dataset_character": None, "similarity": None}
+                _br = vfp353.decide_line_voice(lookup=_lk, has_words=bool(_g.get("has_words")),
+                                               nonverbal=bool(_g.get("nonverbal")),
+                                               nonverbal_reason=_g.get("ledger_reason", ""),
+                                               policy=_g.get("policy", "keep_original"))
+                ledger.freeze(_did, "step_3b_voice_branch", {
+                    "character": _ch, "source_stem": _ch,
+                    "fingerprint_found": _br["fingerprint_found"], "fingerprint_similarity": _br["fingerprint_similarity"],
+                    "dataset_character": _br["dataset_character"], "has_words": bool(_g.get("has_words")),
+                    "voice_branch": _br["branch"], "voice": _br["voice"], "reason": _br["reason"],
+                    "nonverbal": bool(_g.get("nonverbal")), "nonverbal_reason": _g.get("ledger_reason", ""),
+                    "nonverbal_evidence": _g.get("evidence", []),
+                    "audit_only_dropped": True, "drop_reason": str(_d.get("reason", "")),
+                })
             snapped[:], _dropped_bg = fx353.drop_bg_same_character(snapped)
             for _d in _dropped_bg:
                 print(f"[BG-FILTER] post-lock drop {_d}", flush=True)

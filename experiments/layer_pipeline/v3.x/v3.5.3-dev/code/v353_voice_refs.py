@@ -317,7 +317,7 @@ def _sha(path: Path) -> str:
 
 def resolve_voice_references(res: dict, analysis: dict, sr: int, dataset_dir: Path, background=None,
                              nonverbal=None, embed_fn=None, scene: str = "", characters=None,
-                             episode=None) -> dict:
+                             episode=None, shared_lookup=False) -> dict:
     """Reuse stored references for matching characters; otherwise create and register cloned references."""
     from v353_voice_fallback import (FALLBACK_MIN_S, excluded, fallback_reference,
                                      find_misassigned, load_episode, majority_gender)
@@ -328,6 +328,7 @@ def resolve_voice_references(res: dict, analysis: dict, sr: int, dataset_dir: Pa
     chars = list(res["stems"] if characters is None else characters)
     fps = res.get("fingerprints") or {}
 
+    analysis_before = analysis
     # Flag misassigned segments without changing the caller's analysis.
     analysis = dict(analysis)
     exclusions = {}
@@ -412,6 +413,21 @@ def resolve_voice_references(res: dict, analysis: dict, sr: int, dataset_dir: Pa
                 c = float(np.dot(clean_fps[ch], unit(v)))
                 if c >= MATCH_COS:
                     pairs.append((c, ch, cid))
+    shared_fps = {}
+    if shared_lookup and embed_fn is not None:
+        # The audio actually used for dubbing must follow the same fingerprint decision as the ledger.
+        import v353_voice_fingerprint as vfp
+        pairs = []
+        reg_fps = vfp.registry_voiceprints(reg)
+        for ch in chars:
+            fp = vfp.stem_fingerprint(mono(res["stems"][ch]), sr, res["segments"].get(ch, []), embed_fn)
+            if fp is None and fps.get(ch) is not None:
+                fp = vfp.unit(fps[ch])
+            if fp is not None:
+                shared_fps[ch] = fp
+            lk = vfp.lookup_dataset_fingerprint(fp, reg_fps, vfp.character_gender(analysis_before.get(ch)))
+            if lk["fingerprint_found"]:
+                pairs.append((lk["similarity"], ch, lk["dataset_character"]))
     matches, used = {}, set()
     for c, ch, cid in sorted(pairs, reverse=True):
         if ch not in matches and cid not in used:
@@ -467,7 +483,8 @@ def resolve_voice_references(res: dict, analysis: dict, sr: int, dataset_dir: Pa
         if sel["duration_s"] < FALLBACK_MIN_S:
             fb = fallback_reference(ch, res, analysis, sr, background, nonverbal, embed_fn,
                                     episode=episode, fp=clean_fps[ch], excluded_segments=exclusions[ch],
-                                    rejected=sel["rejected"], scene=scene)
+                                    rejected=sel["rejected"], scene=scene,
+                                    short_own_fp=shared_fps.get(ch))
             if fb["selected"] or not sel["selected"]:
                 sel = {**fb, "primary_duration_s": sel["duration_s"]}
             else:
@@ -536,7 +553,7 @@ def resolve_voice_references(res: dict, analysis: dict, sr: int, dataset_dir: Pa
             "character_id": cid, "gender": base["gender"], "age_band": "adult",
             "median_f0_hz": round(float(f0 or 0), 1),
             "locked_anchor": f"clone::{cid}", "anchor_voice": f"clone::{cid}",
-            "voiceprint": [round(float(v), 6) for v in clean_fps[ch]],
+            "voiceprint": [round(float(v), 6) for v in shared_fps.get(ch, clean_fps[ch])],
             "voiceprint_model": "microsoft/wavlm-base-plus-sv",
             "voice_source": DEFAULT_VOICE_SOURCE, "reference_path": rel,
             "reference_sha256": _sha(path), "reference_duration_s": dur,

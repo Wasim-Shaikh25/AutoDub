@@ -287,7 +287,7 @@ def _nonverbal(s):
 
 
 def fallback_reference(ch, res, analysis, sr, background=None, nonverbal=None, embed_fn=None,
-                       episode=None, fp=None, excluded_segments=None, rejected=None, scene=""):
+                       episode=None, fp=None, excluded_segments=None, rejected=None, scene="", short_own_fp=None):
     vr = _vr()
     info = analysis.get(ch) or {}
     rows = info.get("segments") or res["segments"].get(ch, [])
@@ -521,6 +521,33 @@ def fallback_reference(ch, res, analysis, sr, background=None, nonverbal=None, e
             attempts.append({"step": "c", "status": "insufficient", "available_s": round(_speech_seconds(chosen, sr), 3)})
             method = "b_denoised_separated_combined" if not chosen else "c_concatenated_clean_and_separated"
             return _pack(combined, sr, method, attempts, rejected)
+
+    # (d) Last resort before dropping a spoken line: the character's own short, clean audio.
+    # Every piece must match the character's stem fingerprint at the normal identity threshold.
+    if short_own_fp is not None and embed_fn is not None:
+        short = []
+        for p in sorted(clean + separated, key=score, reverse=True):
+            x = vr.denoise(p["audio"], sr)
+            if len(x) < int(0.5 * sr):
+                continue
+            e = embed_fn(x, sr)
+            own = _similarity(e, short_own_fp)
+            other = [v for v in (_similarity(e, f) for k, f in fps.items() if k != ch) if v is not None]
+            if own is None or own < STRONG_SEGMENT_COS or (other and max(other) >= own):
+                continue
+            if short:
+                ref = float(np.median([t["meta"]["f0_hz"] for t in short]))
+                if abs(12 * np.log2(float(p["meta"]["f0_hz"]) / ref)) > 4.0:
+                    continue
+            p = {**p, "meta": {**p["meta"], "speaker_cos": round(own, 3)}}
+            short.append(p)
+        if short:
+            short.sort(key=lambda p: p["meta"]["start"])
+            attempts.append({"step": "d", "status": "selected_short_own_reference",
+                             "available_s": round(_speech_seconds(short, sr), 3)})
+            packed = _pack(short, sr, "d_short_own_reference", attempts, rejected)
+            if packed:
+                return packed
 
     attempts.append({"step": "b", "status": "insufficient",
                      "longest_separated_s": round(max([len(p["audio"]) / sr for p in separated] or [0]), 3),
