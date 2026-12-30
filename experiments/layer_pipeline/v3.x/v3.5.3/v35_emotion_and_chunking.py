@@ -553,7 +553,8 @@ def detect_nonverbal_bursts(
 def discover_unsubtitled_bg_speech(
     vocals_mono: np.ndarray, sr: int, dialogues: list[dict], src_asr,
     llm_tok, llm_mod, src_lang: str, target_lang: str,
-    run_vad_fn, is_tonal_sfx_fn, is_halluc_fn, rms_db_fn, resample_fn, llm_chat_fn
+    run_vad_fn, is_tonal_sfx_fn, is_halluc_fn, rms_db_fn, resample_fn, llm_chat_fn,
+    nonverbal_out: list | None = None
 ) -> list[dict]:
     """Scan uncovered gaps in subtitled clips for real unsubtitled background speech.
     Each discovered line keeps its own original RMS level (is_bg_speech=True).
@@ -597,6 +598,14 @@ def discover_unsubtitled_bg_speech(
             avg_lp = float(np.mean([getattr(s, "avg_logprob", 0.0) for s in segs_l])) if segs_l else -9.0
         except Exception:
             continue
+        if nonverbal_out is not None and txt:
+            import v353_fixes as _fxnv
+            _nvline = {"dialogue_id": f"bg_nv_{len(nonverbal_out)+1:04d}", "start": float(st), "end": float(en), "src_asr": txt}
+            _nv = _fxnv.classify_line_nonverbal_v353(_nvline, vocals_mono, sr)
+            if _nv["nonverbal"]:
+                nonverbal_out.append(_fxnv.nonverbal_burst_record_v353(_nvline, _nv, vocals_mono, sr))
+                print(f"[BG-NONVERBAL] {st:.2f}-{en:.2f} preserved original, not translated: {_nv['reason']}", flush=True)
+                continue
         if not txt or len(txt) < 3 or no_sp > 0.55 or is_halluc_fn(txt):
             continue
         if is_ov and ref_dlg is not None:

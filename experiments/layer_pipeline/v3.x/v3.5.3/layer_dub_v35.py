@@ -239,6 +239,7 @@ def main():
     ap.add_argument("--reuse-demucs-dir", default=None, help="Reuse already-separated Demucs stems for N=1/2/4 benchmarks")
     ap.add_argument("--discover-bg-speech", dest="discover_bg_speech", action="store_true", default=None)
     ap.add_argument("--no-bg-speech", dest="discover_bg_speech", action="store_false")
+    ap.add_argument("--nonverbal-policy", default="keep_original", choices=["keep_original", "off"], help="v3.5.3: wordless vocalisations keep original audio")
     ap.add_argument("--preserve-nonverbals", dest="preserve_nonverbals", action="store_true", default=None)
     ap.add_argument("--no-nonverbals", dest="preserve_nonverbals", action="store_false")
     ap.add_argument("--probe-indextts2", action="store_true", default=False)
@@ -452,6 +453,9 @@ def run_pipeline(args, shared_models: dict | None = None):
     # ==================== GLOBAL PHASE 3: Dialogue Discovery / Overlap Split / Unsubtitled BG Speech ====================
     src_lang = args.source_lang
     nonverbal_bursts = []
+    _nv_enabled = (cfg.baseline != "v3.2") and (getattr(args, "nonverbal_policy", "keep_original") != "off")
+    v34.nonverbal_translation_guard_v353 = _nv_enabled
+    v353_nv_bursts = []
     if args.dialogues:
         raw_dialogues = json.loads(Path(args.dialogues).read_text(encoding="utf-8"))
         dialogues = split_and_tag_overlaps(raw_dialogues, vocals_mono=vocals_mono, sr=orig_sr)
@@ -479,6 +483,8 @@ def run_pipeline(args, shared_models: dict | None = None):
                             bg_lines, dialogues, vocals_mono, orig_sr, embed_fn=_emb353, separate_fn=_sep353,
                             asr_model=asr_model, lang=src_lang)
                         for _d in v353_bg_decisions:
+                            if _nv_enabled and _d.get("nonverbal_burst"):
+                                v353_nv_bursts.append(_d["nonverbal_burst"])
                             print(f"[BG-FILTER] {_d['dialogue_id']} keep={_d['keep']} {_d['reason']} | {_d.get('src_asr','')} -> {_d.get('text','')}", flush=True)
                     if bg_lines:
                         dialogues.extend(bg_lines)
@@ -488,7 +494,9 @@ def run_pipeline(args, shared_models: dict | None = None):
                         vocals_mono, orig_sr, dialogues, asr_model,
                         v34.rms_db, v34.is_tonal_sfx, v34.transcribe_16k_full
                     )
-                    print(f"[NONVERBAL] Detected {len(nonverbal_bursts)} zero-word non-verbal vocalizations", flush=True)
+                    if _nv_enabled and v353_nv_bursts:
+                        nonverbal_bursts = fx353.merge_nonverbal_bursts_v353(nonverbal_bursts, v353_nv_bursts)
+                    print(f"[NONVERBAL] Detected {len(nonverbal_bursts)} zero-word non-verbal vocalizations (incl. {len(v353_nv_bursts)} v3.5.3 gate)", flush=True)
     else:
         with prof.track("source_asr_and_vad"):
             src_asr_model, _ = v34.load_source_whisper("auto")
@@ -1360,7 +1368,7 @@ def run_pipeline(args, shared_models: dict | None = None):
             i0 = max(0, int(round(nv["start"] * orig_sr)))
             i1 = min(n_samples, int(round(nv["end"] * orig_sr)))
             if i1 > i0:
-                nv_seg = vocals_mono[i0:i1] * 0.85
+                nv_seg = vocals_mono[i0:i1] * (1.0 if _nv_enabled else 0.85)
                 fade = min(int(0.015 * orig_sr), (i1 - i0) // 4)
                 if fade > 1:
                     nv_seg = nv_seg.copy()
