@@ -1,0 +1,87 @@
+# AutoDub v3.6 — Root-Cause Analysis (v3.5.3 GPU) & IndexTTS-2.5 Expressive Backend Plan
+
+Date: 2026-12-30 (IST)  
+Scope: CPU root-cause of v3.5.3 GPU regressions on `dash` and `party`, surgical late-line fix (`late_line_fix.py`), and v3.6 `--tts-backend indextts25` implementation plan for handoff. No RunPod GPU session was launched for this milestone (RunPod balance remains **$10.00**, 0 pods).
+
+---
+
+## 1. Root-Cause Analysis (with Evidence from `out/v353_gpu/j1/`)
+
+### 1.1 TIMING_LATE on `dash_0001_s2` (+330 ms) and `dash_0002_s1` (+321 ms)
+- **Observed**: Both lines are marked `is_overlapping: true`:
+  - `dash_0001_s2`: `ko_active_end=11.271s`, `placed_start=9.131s`, `placed_end=11.601s`, `end_delta_ms=+330ms`, `trunc_s=0`, `gate_cut=True`, `tts_calls=5`, `rewrite_reason="needed shorter by 2935ms (init=+450ms)"`.
+  - `dash_0002_s1`: `ko_active_end=12.962s`, `placed_start=11.563s`, `placed_end=13.283s`, `end_delta_ms=+321ms`, `trunc_s=0`, `gate_cut=True`, `tts_calls=5`, `rewrite_reason="needed shorter by 576ms (init=+450ms)"`.
+- **Identity gate ruled out**: In `ledger_v353_dash.json`, `step_8b_voice_identity_gate` had `replaced=false, rerenders=0` for all 3 dash lines.
+- **Primary bug (`layer_dub_v35.py:1560-1565`)**:
+  ```python
+  if item.get("is_overlapping", False):
+      hard_max_end = min(total_dur, ko_en + 0.45)
+  elif cfg.timing_rule == "v3.5.1":
+      hard_max_end = min(total_dur, max(item["snap_start"] + 0.25, min(ko_en + 0.15, next_s0 - 0.04)))
+  ```
+  Checking `is_overlapping` **before** `cfg.timing_rule == "v3.5.1"` gave every overlapping line a **+450 ms** `hard_max_end` instead of **+150 ms**. As a result, `simulate_placement_with_natural_pause` did not cap/truncate audio up to +450 ms (`trunc_s=0, gate_cut=True`), and once `max_tts_calls=5` was hit, the pipeline placed the +330 ms / +321 ms late take verbatim.
+- **Secondary holes found**:
+  1. `layer_dub_v35.py:1749` (hybrid TTS full Chatterbox promotion): checks `full_c["gate_b"] and full_c["gate_cut"]` without checking `full_c["gate_timing"]` / `late_ms <= 150`.
+  2. `layer_dub_v35.py:1991` (`step_8b_voice_identity_gate` `_rerender`): swaps in a newly synthesized WAV without checking that `placed_start + len(wav)/sr <= hard_max_end` and `<= ko_active_end + 0.15`.
+- **Fix (implemented & CPU-tested in `v3.6/late_line_fix.py`)**:
+  - Check `cfg.timing_rule == "v3.5.1"` **first**; set `hard_max_end = min(total_dur, ko_en + 0.15)` even when `is_overlapping=True`.
+  - Gate hybrid `full_c` promotion on `gate_timing and late_ms <= 150`.
+  - Gate `step_8b` identity rerenders with `identity_rerender_fits_window()`.
+  - Optional next step on GPU: add a 2-call emergency concise-rewrite fallback when `best["late_ms"] > 150` or `best["trunc_s"] > 0.05` after `max_tts_calls`.
+
+### 1.2 BACK_ASR failures on `dash_0001_s2` and `dash_0002_s1`
+- **Observed**:
+  - `dash_0001_s2`: `tts_text="Who is she to Ume Hye-rin?"` → `heard="Who is she to Amély Hyren?"` (`word_overlap=0.714 < 0.85`, `noun_ok=False`).
+  - `dash_0002_s1`: `tts_text="Did Ume Hye-rin pass away?"` → `heard="Did you hear me? Here, ring, pass away."` (`word_overlap=1.0`, but `check_proper_nouns_heard` failed because none of `["ume", "hye", "rin"]` appeared in `heard`).
+- **Root causes**:
+  1. **Short/noisy separated clone reference**: `show_char_006_F.wav` is only **2.41 s** (Demucs-separated Korean stem); `show_char_005_F.wav` is 4.46 s. Combined with high Chatterbox `exag` (0.71–0.95) and low `cfg_w` (0.25–0.45), Chatterbox severely slurs out-of-distribution Korean names.
+  2. **Name respelling / OOV proper noun**: `"Ume Hye-rin"` (6 words total) causes both Chatterbox mispronunciation and Whisper back-ASR phonetic drift (`"Amély Hyren"`, `"you hear me? Here, ring"`), failing the strict `check_proper_nouns_heard` token check in `layer_dub_v34.py:929`.
+- **Recommended fix**:
+  - Verify `name_pronunciation_map` (use phonetic English respelling for TTS input only, e.g. `"Um Hye-rin"` / `"Uhm Hyeh-rin"`, while allowing fuzzy phonetic match in `check_proper_nouns_heard` for known glossary names).
+  - Lower Chatterbox `exag` cap when using short (<6 s) provisional clone references, or switch to IndexTTS-2.5 (which scored higher speaker similarity `0.758` vs `0.699` on the 10-line emotion benchmark).
+
+### 1.3 ROBOTIC (UTMOS < 3.4) on 4/4 `party` lines and 3/3 `dash` lines
+- **Observed**:
+  - v3.5.3 GPU `party`: UTMOS **2.033, 2.311, 1.589, 1.453** (0/4 pass), **even though both party characters used 7.10 s and 7.42 s dataset voice references** (`show_char_001_F.wav`, `show_char_002_F.wav`).
+  - v3.5.3 GPU `dash`: UTMOS **2.608, 2.696, 1.449** (0/3 pass).
+  - **Control comparison (`v352_det` CPU scorecard)**: v3.5.2 used clean studio English precached anchors and achieved UTMOS **4.384, 4.433, 4.321, 4.326** on `dash` (4/5 pass) and **4.021, 4.357, 4.354, 4.332** on `party` (4/7 pass).
+- **Root causes**:
+  1. **Primary cause — Demucs-separated Korean stems as Chatterbox prompts**: Switching from clean studio anchors (v3.5.2) to Demucs-separated Korean vocal stems (v3.5.3) carries separation artifacts, crowd/music bleed, and reverb into Chatterbox's conditioning, dropping UTMOS by **~1.7–2.5 points** even on 7.4 s references.
+  2. **Amplifying cause — Aggressive `exaggeration` / low `cfg_weight`**: `emotion_to_tts_controls_v35` sets female `exag` up to **1.03–1.15** and `cfg_w` down to **0.25–0.29** (e.g. `bg_0004` `exag=1.03, cfg_w=0.27` → UTMOS **1.589**). Short provisional refs (2.41 s) compound this (`dash_0002_s1` → UTMOS **1.449**).
+- **Recommended fix**:
+  - Lightly denoise/de-reverb (e.g., spectral gate / DeepFilterNet or VoiceFixer pre-clean on voice_refs only, never on the original mix) when registering cloned character references.
+  - Cap Chatterbox `exag <= 0.75` (or replace Chatterbox with IndexTTS-2.5 dual-prompt, which decouples speaker identity from emotion intensity).
+
+---
+
+## 2. v3.6 Expressive Backend Plan (`--tts-backend {chatterbox,indextts25}`)
+
+Based on the completed 10-line GPU emotion comparison (`out/emotion_research/gpu_poc/emotion_poc/j2_emotion_report.json`):
+- **IndexTTS-2.5 (`emo_alpha=0.65`)**: avg expression **54.19** (raw 58.77), timing 8/10, FP 7/10 (`avg_spk_cos=0.758`), ASR 6/10, all gates **4/10**.
+- **IndexTTS-2.5 (`emo_alpha=0.85`)**: avg expression **50.14** (raw 55.13), timing 9/10, FP 8/10 (`avg_spk_cos=0.778`), ASR 5/10, all gates **4/10**.
+- **Chatterbox v3.5.3**: avg expression **37.77** (raw 43.99), timing 6/10, FP 3/10 (`avg_spk_cos=0.699`), ASR 9/10, all gates **2/10**.
+
+### Architecture to wire into `layer_dub_v35.py` (in `v3.6/`)
+1. **CLI flags**:
+   - `--tts-backend {chatterbox,indextts25}` (default: `chatterbox` so v3.5.3 is 100% reproducible).
+   - `--indextts-emo-alpha <float>` (default: `0.65`).
+   - `--rerank-n <int>` (default: `3`).
+   - `--energy-transfer` / `--energy-transfer-strength <float>` (default: off / `0.65`, duration-preserving RMS envelope transfer from `run_j2_emotion_gpu.py:transfer_energy_envelope`).
+2. **Dual-prompt synthesis (IndexTTS-2.5)**:
+   - `spk_audio_prompt`: character's voice-order reference WAV (dataset fingerprint voice → else cloned clean lines; wordless stays original).
+   - `emo_audio_prompt`: the character's **own Korean line** sliced from their separated character stem (`char_stems[char_id][snap_start:ko_active_end]`).
+   - `emo_alpha`: configurable (default `0.65`).
+   - CPU dry-run mode: stub backend returning deterministic silence/sine WAV of expected duration when CUDA/IndexTTS-2.5 is unavailable, so preflight runs on CPU without GPU.
+3. **Generate-N Rerank (4 gates in strict order)**:
+   For each candidate `k in 0..N-1` (distinct deterministic seeds):
+   - **Gate 1 — Timing (hard)**: `late_ms <= 150`, `not crosses_next`, `trunc_s <= 0.05` (enforced by `compute_hard_max_end`; early end allowed & red-marked).
+   - **Gate 2 — Back-ASR**: faster-whisper word overlap `>= 0.85` (or `>= 0.75` with fuzzy glossary-name allowance), no repetition.
+   - **Gate 3 — Voice identity (WavLM-SV)**: `spk_cos_to_ref >= 0.72` (and not closer to another character by `>= 0.10`).
+   - **Gate 4 — Expression rank**: among takes passing Gates 1–3, pick **max `expression_metric.py` score** (0–100); if none pass all 3, fall back to best Gate 1+2 take, or Chatterbox fallback if IndexTTS-2.5 fails ASR on all N takes.
+4. **Optional duration-preserving energy transfer**:
+   - Apply 32-frame RMS envelope matching from the Korean stem slice onto the winning English take (strength `0.65`, zero time-stretch, zero pitch-shift).
+5. **Next GPU Session Plan (when budget allows, ≤$1.25 on 1x RTX 3090 / RTX 4000 Ada Community, serial execution)**:
+   - Run `2m09s` and `clip3` serially with v3.5.3 + `late_line_fix.py` (fixes the previous CUDA OOM from concurrent J1+J2).
+   - Re-render `dash` with `late_line_fix.py` to confirm `0` late lines.
+   - Render `party` and `dash` with `--tts-backend indextts25 --rerank-n 3 --energy-transfer` and compare full scorecards + expression scores + UTMOS against v3.5.2 and v3.5.3.
+   - Optional separate venv for CosyVoice3 (NumPy >=2 + pyarrow) if a second comparison is wanted.
