@@ -43,15 +43,44 @@ def test_hybrid_and_identity_gate_reject_late():
     assert identity_rerender_fits_window(int(2.24 * sr), sr, 9.131, 11.421, 11.271, "v3.5.1")
 
 def test_patch_applies_cleanly_to_v353_dev():
+    """The patcher applies cleanly to an UNFIXED copy of layer_dub_v35.py."""
     src_path = Path(__file__).resolve().parent.parent / "v3.5.3-dev" / "code" / "layer_dub_v35.py"
-    if src_path.exists():
-        patched = patch_layer_dub_v35_source(src_path.read_text(encoding="utf-8"))
-        assert "hard_max_end = min(total_dur, ko_en + 0.15)" in patched
-        assert "_hybrid_timing_ok" in patched
-        compile(patched, str(src_path), "exec")
+    if not src_path.exists():
+        return
+    src_text = src_path.read_text(encoding="utf-8")
+    if "hard_max_end = min(total_dur, ko_en + 0.15)" in src_text and "_hybrid_timing_ok" in src_text:
+        # Already fixed directly (not via the patcher) -- covered by
+        # test_fix_is_wired_into_pipeline_copies() instead.
+        return
+    patched = patch_layer_dub_v35_source(src_text)
+    assert "hard_max_end = min(total_dur, ko_en + 0.15)" in patched
+    assert "_hybrid_timing_ok" in patched
+    compile(patched, str(src_path), "exec")
+
+
+def test_fix_is_wired_into_pipeline_copies():
+    """v3.6: both the tagged incremental line (M) and the dev line (D) must carry the fix."""
+    root = Path(__file__).resolve().parent.parent
+    m_path = root / "v3.5.3" / "layer_dub_v35.py"
+    d_path = root / "v3.5.3-dev" / "code" / "layer_dub_v35.py"
+    for p in (m_path, d_path):
+        if not p.exists():
+            continue
+        text = p.read_text(encoding="utf-8")
+        assert 'if cfg.timing_rule == "v3.5.1":' in text
+        assert "hard_max_end = min(total_dur, ko_en + 0.15)" in text, f"{p} missing +150ms overlap fix"
+        assert "_hybrid_timing_ok" in text, f"{p} missing hybrid-promotion timing gate"
+        compile(text, str(p), "exec")
+    # D-only: the identity-gate rerender must reject a take that overruns its window.
+    if d_path.exists():
+        d_text = d_path.read_text(encoding="utf-8")
+        assert "_hard_max_end = pl.get(\"hard_max_end\")" in d_text
+        assert "_pl_en > float(_hard_max_end) + 1e-6" in d_text
+
 
 if __name__ == "__main__":
     test_dash_overlapping_lines_cannot_exceed_150ms()
     test_hybrid_and_identity_gate_reject_late()
     test_patch_applies_cleanly_to_v353_dev()
+    test_fix_is_wired_into_pipeline_copies()
     print("ALL v3.6 late_line_fix tests PASSED")

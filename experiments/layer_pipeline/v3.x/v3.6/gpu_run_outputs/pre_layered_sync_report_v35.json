@@ -1,0 +1,140 @@
+{
+  "version": "v3.5",
+  "valence_bias_applied": 0.51,
+  "baseline_config": {
+    "baseline": "v3.5",
+    "tts_model": "ChatterboxTTS",
+    "snap_mode": "v3.2",
+    "scoring_mode": "v3.5",
+    "timing_rule": "v3.5.1",
+    "emotion_controls": true,
+    "voice_lock": true,
+    "natural_pause": true,
+    "strict_name_probe": true,
+    "debias_valence": true,
+    "retry_on_late": true,
+    "syllable_calibration": true,
+    "max_tts_calls": 6,
+    "discover_bg_speech": true,
+    "preserve_nonverbals": true,
+    "ref_seed_schedule": [[101, 0.42], [202, 0.3], [303, 0.55]]
+  },
+  "prefix": "v35",
+  "source_language": "ko",
+  "target_language": "en",
+  "tts_model": "ChatterboxTTS",
+  "hybrid_tts": true,
+  "threads": 1,
+  "sections_count": 1,
+  "sections": [
+    {"section_id": 0, "start_s": 2.78, "end_s": 21.29, "cut_gap_s": 0.0, "prev_context": [], "next_context": [], "line_count": 4}
+  ],
+  "speaker_embedder": "wavlm",
+  "model_selection_v352": {
+    "source_language": "ko",
+    "emotion_model_requested": "auto",
+    "emotion_model_source": "default",
+    "emotion_category_model": "sensevoice",
+    "emotion_intensity_model": "wavlm-large-dim",
+    "speaker_model_requested": "wavlm-base-plus-sv",
+    "speaker_model_source": "default",
+    "speaker_model": "wavlm-base-plus-sv",
+    "emotion_fusion_requested": "auto",
+    "emotion_fusion_source": "default",
+    "emotion_fusion": "auto",
+    "sensevoice_native_language": true
+  },
+  "asr_model": "small-cuda",
+  "name_pronunciation_map": {
+    "Yi Hee-ryun": "Yi Hee-ryun",
+    "Ume Hye-rin": "Yi Hee-ryun"
+  },
+  "indextts2_probe": null,
+  "ledger_file": "ledger_v35.json",
+  "conflicts_file": "conflicts_v35.json",
+  "ledger_conflict_count": 0,
+  "no_time_stretch_verified": true,
+  "no_pitch_shift_verified": true,
+  "device": "cuda",
+  "sample_rate": 44100,
+  "duration_s": 32.001,
+  "dialogue_count": 3,
+  "all_gates_pass": 2,
+  "pre_stack_verified_count": 1,
+  "emo_pass_count": 1,
+  "mean_emo_emb_cos": 0.731,
+  "within_150ms_count": 1,
+  "timing_pass_count": 2,
+  "global_overlap_count": 0,
+  "global_overlaps": [],
+  "global_late_count": 0,
+  "unfilled_gap_count": 2,
+  "meaning_gate_pass_count": 3,
+  "rewritten_count": 1,
+  "total_tts_calls": 18,
+  "avg_tts_calls_per_line": 6.0,
+  "skipped_cues": [
+    {"dialogue_id": "d0002_s2", "start": 17.47, "end": 21.29, "ref_text": "Did Yi Hee-ryun pass away?", "evidence": {"vocals_db": -35.0, "asr": "", "reason": "no_speech_in_vad"}}
+  ],
+  "skipped_count": 1,
+  "character_count": 2,
+  "voice_bank": {
+    "char_01_F": {"character_id": "char_01_F", "gender": "F", "age_band": "adult", "median_orig_f0_hz": 280.4, "locked_anchor": "female_sonia", "anchor_voice": "en-GB-SoniaNeural", "line_count": 2, "lines": ["bg_0002", "d0002_s1"]},
+    "char_02_F": {"character_id": "char_02_F", "gender": "F", "age_band": "adult", "median_orig_f0_hz": 374.1, "locked_anchor": "female_libby", "anchor_voice": "en-GB-LibbyNeural", "line_count": 1, "lines": ["d0001"]}
+  },
+  "elapsed_s": 204.78,
+  "l3_elapsed_s": 61.64,
+  "segments": [
+    {
+      "dialogue_id": "d0001",
+      "character_id": "char_02_F",
+      "is_overlapping": true,
+      "start": 2.78, "end": 5.13, "placed_start": 2.78, "placed_end": 4.99,
+      "late_ms": 150, "within_150ms": true,
+      "ko_asr": "샴페인 프리뷰하는",
+      "ref_text": "My brother died in the accident. I can't believe he's gone.",
+      "tts_text": "My brother died; can't believe he's gone.",
+      "heard": "My brother died. Can't believe he's gone.",
+      "target_emo_cat": "fearful", "target_intensity": 0.775,
+      "ko_ser_emo": "hap", "dub_ser_emo": "ang",
+      "emo_emb_cos": 0.734, "emo_cat_match": true, "emo_intensity_match": false, "emo_pass": false,
+      "emotion_fusion": {
+        "final_emotion": "fearful",
+        "final_polarity": "neg",
+        "final_intensity": 0.775,
+        "intensity_source": "wavlm-large-dim(arousal,dominance)",
+        "category_owner": "legacy",
+        "fusion_reason": "dims_polarity_override:happy(pos)->fearful(neg); scene_polarity_agrees_or_neutral",
+        "raw_votes": {
+          "sensevoice": null, "emotion2vec": null,
+          "dims": {"arousal": 0.919, "dominance": 0.879, "valence": 0.728, "aro_z": 1.0323, "dom_z": 1.2538, "val_z": -0.8584},
+          "scene_text": {"cat": "sad"},
+          "legacy": {"cat": "hap"}
+        }
+      },
+      "note": "PRE-FIX run (a8ceed7, no v353_emotion override). A pre-existing dims_polarity_override mechanism already flipped legacy's 'happy' classification to 'fearful' here, independent of item 43's new fix. No [EMO-v353] log line appears anywhere in pre_run.log (grep count: 0)."
+    },
+    {
+      "dialogue_id": "bg_0002",
+      "character_id": "char_01_F",
+      "is_overlapping": false,
+      "start": 8.152, "end": 12.136, "placed_start": 7.932, "placed_end": 9.727,
+      "ko_asr": "그리고 우리 다리에이! 오늘 시작은 우리 다리에이!",
+      "ref_text": "And let's do 우리 다리에이 today!",
+      "heard": "And let's do Thai today.",
+      "target_emo_cat": "happy", "emo_emb_cos": 0.709, "emo_pass": true,
+      "emotion_fusion": {"final_emotion": "happy", "final_polarity": "pos", "fusion_reason": "scene_polarity_agrees_or_neutral"}
+    },
+    {
+      "dialogue_id": "d0002_s1",
+      "character_id": "char_01_F",
+      "is_overlapping": true,
+      "start": 15.19, "end": 19.948, "placed_start": 15.19, "placed_end": 17.53,
+      "ko_asr": "미스터 봐비!",
+      "ref_text": "Who is she to Yi Hee-ryun?",
+      "heard": "Who is she to yeehee-reun?",
+      "target_emo_cat": "sad", "emo_emb_cos": 0.75, "emo_pass": false,
+      "emotion_fusion": {"final_emotion": "sad", "final_polarity": "neg", "fusion_reason": "dims_polarity_override:happy(pos)->sad(neg); scene_polarity_agrees_or_neutral"}
+    }
+  ]
+}
