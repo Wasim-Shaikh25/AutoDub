@@ -208,6 +208,26 @@ def split_overlap_group(
             out[it["dialogue_id"]] = {"audio": None, "accepted": False, "reason": reason}
         return out
 
+    # 3+-speaker guard: SepFormer-libri2mix is a fixed 2-source model, so `kept_streams` can never
+    # structurally exceed 2 real voices. When a group has MORE items than separated streams (e.g. a
+    # 3-way dash cue grouped into one `overlap_scene_group`), the two strongest-onset items can pass
+    # the 2-stream distinctness check below "by coincidence" and be confidently (and wrongly) assigned
+    # a stream, leaving the third item's contribution to the mixture completely unaccounted for -- an
+    # undefined decomposition of 3+ real sources, not a verified 2-speaker split. Require an exact 1:1
+    # speaker:stream correspondence before accepting ANY assignment in this group, and flag it clearly
+    # (ledger-visible via `overlap_speaker_split_accepted`/`_reason`) rather than silently accepting a
+    # plausible-looking but unverified 2-way split.
+    if len(group_items) != len(kept_streams):
+        reason = (
+            f"3plus_speakers_unsupported: {len(group_items)} speakers in this overlap group but SepFormer "
+            f"separated {len(kept_streams)} distinct speech stream(s); a fixed 2-source model cannot be "
+            f"reliably assigned 1:1 against a different number of speakers -- skipping split for this group"
+        )
+        log(f"[OVERLAP-SPLIT] group of {len(group_items)} @ [{a:.2f},{b:.2f}]s: rejected: {reason}")
+        for it in group_items:
+            out[it["dialogue_id"]] = {"audio": None, "accepted": False, "reason": "3plus_speakers_unsupported"}
+        return out
+
     # distinctness check (same acceptance rule as v353_char_stems.separate_region's caller)
     if len(kept_streams) == 2:
         (_, s0), (_, s1) = kept_streams
@@ -245,19 +265,34 @@ def split_overlap_group(
         stream_idx = order_streams[rank]
         assigned[group_items[item_idx]["dialogue_id"]] = kept_streams[stream_idx][1]
 
-    # optional refinement by speaker-embedding similarity to the item's own fingerprint, if supplied
+    # optional refinement by speaker-embedding similarity to the item's own fingerprint, if supplied.
+    # Assign by descending best-match score with mutual exclusion (each stream used at most once) --
+    # a naive "each item independently picks its argmax stream" is greedy-with-replacement and can
+    # double-assign the same stream to two different items when both items' embeddings happen to
+    # score closest to the same stream, silently dropping the other real speaker's stream entirely.
     if embed_fn is not None:
         try:
             fps = {it["dialogue_id"]: it.get("spk_emb") for it in group_items if it.get("spk_emb") is not None}
             if fps and len(kept_streams) >= 2:
                 cand_embs = {si: embed_fn(st, sr) for si, st in kept_streams}
-                best_assignment = dict(assigned)
+                pairs = []
                 for did, ref_emb in fps.items():
-                    sims = {si: cosine(ref_emb, e) or -1.0 for si, e in cand_embs.items()}
-                    best_si = max(sims, key=lambda k: sims[k])
-                    for si, st in kept_streams:
-                        if si == best_si:
+                    for si, e in cand_embs.items():
+                        sim = cosine(ref_emb, e)
+                        if sim is not None:
+                            pairs.append((sim, did, si))
+                pairs.sort(key=lambda p: -p[0])
+                best_assignment = dict(assigned)
+                used_dids, used_streams = set(), set()
+                for sim, did, si in pairs:
+                    if did in used_dids or si in used_streams:
+                        continue
+                    for sk, st in kept_streams:
+                        if sk == si:
                             best_assignment[did] = st
+                            break
+                    used_dids.add(did)
+                    used_streams.add(si)
                 assigned = best_assignment
         except Exception as e:
             log(f"[OVERLAP-SPLIT] embedding refinement skipped: {e}")

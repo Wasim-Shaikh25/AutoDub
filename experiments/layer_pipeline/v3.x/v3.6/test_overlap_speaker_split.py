@@ -18,6 +18,27 @@ import overlap_speaker_split as ovsplit
 SR = 16000
 
 
+class _SkipTest(Exception):
+    """Raised by `_skip()` when a test genuinely cannot run in this environment (missing optional
+    dependency). Must be visible as a distinct, explicit outcome in BOTH test runners this file
+    supports -- never silently counted as a pass:
+      - under pytest: delegates to `pytest.skip()`, which reports it as "skipped", not "passed".
+      - under the `python test_overlap_speaker_split.py` runner (see __main__ below): caught
+        separately from both PASS and FAIL and reported as "SKIP <name>: <reason>"."""
+
+
+def _skip(reason: str) -> None:
+    import os
+    # Only defer to pytest.skip() when actually executing INSIDE a pytest run (pytest sets this env
+    # var for the duration of each test) -- not merely because the `pytest` package happens to be
+    # importable, which would otherwise make this raise `Skipped` even under the plain
+    # `python test_overlap_speaker_split.py` runner below, where nothing catches it.
+    if "PYTEST_CURRENT_TEST" in os.environ:
+        import pytest
+        pytest.skip(reason)
+    raise _SkipTest(reason)
+
+
 def tone(freq, dur_s, sr=SR, amp=0.3, phase=0.0):
     t = np.arange(int(dur_s * sr)) / sr
     return (amp * np.sin(2 * np.pi * freq * t + phase)).astype(np.float32)
@@ -101,9 +122,11 @@ def _speechbrain_available():
 def test_split_overlap_group_accepts_and_assigns_when_backend_mocked():
     if not _speechbrain_available():
         # separate_region needs torch+librosa (SpeechBrain's own deps) even with a mocked model;
-        # if this CPU dev box lacks them, this specific test is skipped rather than failing --
-        # the fallback-path tests above already cover the no-backend behaviour this environment hits.
-        return
+        # if this CPU dev box lacks them, this specific test is explicitly SKIPPED (not silently
+        # counted as a pass) -- the fallback-path tests above already cover the no-backend behaviour
+        # this environment hits, but the real-SepFormer-shaped assignment path genuinely isn't
+        # exercised here and that gap must stay visible in the test output.
+        _skip("speechbrain/torch/librosa not installed; cannot exercise the real SepFormer backend")
     full, a, b = _make_two_speaker_mix()
     items = [
         {"dialogue_id": "d1_s1", "start": 0.0, "end": 1.0, "analysis_window": [0.0, 1.0], "is_overlapping": True, "overlap_scene_group": "d1"},
@@ -125,6 +148,70 @@ def test_split_overlap_group_with_single_item_is_a_noop():
     res = ovsplit.split_overlap_group(full, SR, items, model=None, log=lambda m: None)
     assert res["solo"]["accepted"] is False
     assert "not a group" in res["solo"]["reason"]
+
+
+class _FakeSepModelTwoStreamsOnly:
+    """Same fake backend as `_FakeSepModel`, used to exercise the 3+-speaker guard: SepFormer-
+    libri2mix always returns exactly 2 output channels, however many real speakers are actually
+    talking, so this mock is intentionally identical regardless of how many `group_items` are passed
+    in -- the point of the test is that `split_overlap_group` must reject the whole group rather than
+    silently keep only 2 of 3 (or more) items' assignments."""
+    def separate_batch(self, x8k):
+        import torch
+        n = x8k.shape[-1]
+        t = np.arange(n) / 8000.0
+        s0 = (0.3 * np.sin(2 * np.pi * 150.0 * t)).astype(np.float32)
+        s1 = (0.3 * np.sin(2 * np.pi * 400.0 * t)).astype(np.float32)
+        est = np.stack([s0, s1], axis=-1)[None, :, :]
+        return torch.from_numpy(est)
+
+
+def test_split_overlap_group_rejects_3plus_speakers_as_unsupported():
+    if not _speechbrain_available():
+        _skip("speechbrain/torch/librosa not installed; cannot exercise the real SepFormer backend")
+    n = int(2.0 * SR)
+    full = np.zeros(n, dtype=np.float32)
+    full += tone(150.0, 2.0)
+    full += tone(400.0, 2.0)
+    full += tone(650.0, 2.0)
+    # 3 simultaneous speakers sharing one overlap_scene_group -- SepFormer-libri2mix (mocked here)
+    # only ever produces 2 streams, so this must be rejected outright, not silently split 2-of-3.
+    items = [
+        {"dialogue_id": "d3_s1", "start": 0.0, "end": 2.0, "analysis_window": [0.0, 2.0], "is_overlapping": True, "overlap_scene_group": "d3"},
+        {"dialogue_id": "d3_s2", "start": 0.1, "end": 2.0, "analysis_window": [0.1, 2.0], "is_overlapping": True, "overlap_scene_group": "d3"},
+        {"dialogue_id": "d3_s3", "start": 0.2, "end": 2.0, "analysis_window": [0.2, 2.0], "is_overlapping": True, "overlap_scene_group": "d3"},
+    ]
+    res = ovsplit.split_overlap_group(full, SR, items, model=_FakeSepModelTwoStreamsOnly(), log=lambda m: None)
+    assert set(res) == {"d3_s1", "d3_s2", "d3_s3"}
+    for did, r in res.items():
+        assert r["accepted"] is False, f"{did} should not be accepted when group size != stream count"
+        assert r["audio"] is None
+        assert r["reason"] == "3plus_speakers_unsupported"
+
+
+def test_split_overlap_group_embedding_refinement_no_double_assignment():
+    if not _speechbrain_available():
+        _skip("speechbrain/torch/librosa not installed; cannot exercise the real SepFormer backend")
+    full, a, b = _make_two_speaker_mix()
+    # Both items' supplied fingerprints score closest to the SAME stream under a naive independent
+    # argmax -- the mutual-exclusion assignment must still give each item a DIFFERENT stream rather
+    # than double-assigning one stream and dropping the other.
+    shared_fp = [1.0, 0.0, 0.0]
+
+    def embed_fn(stream_audio, sr):
+        # Deterministic fake embedding: every stream embeds identically close to shared_fp, forcing
+        # a tie that only mutual exclusion (not naive independent argmax) resolves correctly.
+        return shared_fp
+
+    items = [
+        {"dialogue_id": "d1_s1", "start": 0.0, "end": 1.0, "analysis_window": [0.0, 1.0], "is_overlapping": True, "overlap_scene_group": "d1", "spk_emb": shared_fp},
+        {"dialogue_id": "d1_s2", "start": 0.4, "end": 2.0, "analysis_window": [0.4, 2.0], "is_overlapping": True, "overlap_scene_group": "d1", "spk_emb": shared_fp},
+    ]
+    res = ovsplit.split_overlap_group(full, SR, items, model=_FakeSepModel(), embed_fn=embed_fn, log=lambda m: None)
+    assert res["d1_s1"]["accepted"] is True and res["d1_s2"]["accepted"] is True
+    a1, a2 = res["d1_s1"]["audio"], res["d1_s2"]["audio"]
+    L = min(len(a1), len(a2))
+    assert not np.array_equal(a1[:L], a2[:L]), "both items were assigned the same separated stream"
 
 
 def test_split_all_overlap_groups_groups_by_scene_and_by_raw_timestamp_overlap():
@@ -161,13 +248,18 @@ if __name__ == "__main__":
     import traceback
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     passed = 0
+    skipped = 0
     for t in tests:
         try:
             t()
             print(f"PASS {t.__name__}")
             passed += 1
+        except _SkipTest as e:
+            print(f"SKIP {t.__name__}: {e}")
+            skipped += 1
         except Exception:
             print(f"FAIL {t.__name__}")
             traceback.print_exc()
-    print(f"{passed}/{len(tests)} passed")
-    sys.exit(0 if passed == len(tests) else 1)
+    failed = len(tests) - passed - skipped
+    print(f"{passed}/{len(tests)} passed, {skipped} skipped, {failed} failed")
+    sys.exit(0 if failed == 0 else 1)
