@@ -86,3 +86,39 @@ All scorecards below are **CPU-only with REAL ChatterboxTTS synthesis** (8 CPU t
 - **Verified (unit)**: `test_emotion_fix_v36.py` (pure Python, 8/8 pass) -- misleading-positive-dims-on-a-death-line, SenseVoice-itself-answering-happy-on-a-death-line, Korean-source-only death keyword, neighbor/scene-context flip, angry-shout-not-misread-as-happy, and a non-regression check that a genuine toast/celebration line stays `happy` (override is one-directional). `test_late_line_fix.py` and `test_name_fix_v36.py` still pass.
 - **Verified (real A/B GPU run, RunPod A40, 2026-12-31)**: two full checkouts on one pod -- `repo_pre` @ `a8ceed7` (no item-43 fix) and `repo_post` @ `dba8e12` (with it, plus `AUTODUB_LLM_4BIT=1`) -- run against the identical synthetic test input (a death-themed English cue, `"My brother died in the accident. I can't believe he's gone."`, placed over a real 2.78-5.13s Korean speech window in `bg_party_32s.wav`). **Honest finding**: this specific pipeline was *not* naively outputting `happy` on this line even before the fix -- a separate, pre-existing `dims_polarity_override` mechanism (based on wavlm-large-dim arousal/dominance/valence voting) already flipped it to `fearful` in the pre-fix run. What the new fix demonstrably adds, confirmed by the live run: `grep -c EMO-v353` is `0` in `pre_run.log` and `2` in `post_run.log`; the fix fired explicitly on the death line (`[EMO-v353] d0001 happy -> sad`), correctly identifying `topic_death_violence_accusation=True` and forcing the semantically-correct category `sad` (vs. the pre-fix run's topic-blind, dimension-only `fearful`). It also fired once more on an unrelated line (`bg_0004`, "Clean it up!") where `topic_death_violence_accusation` correctly read `False` and it only adjusted `sad->neutral` on moderate dims -- no observed false positive (a non-death line wasn't forced toward a death-adjacent category). `global_overlap_count`/`global_late_count`/`ledger_conflict_count` stayed `0` in both pre and post; `4-bit` Qwen load on `post` worked cleanly (13.5s). Full JSON (`layered_sync_report_v35.json`, `ledger_v35.json`, both pre and post) saved under `v3.6/gpu_run_outputs/`. The dubbed `.wav`/`.srt` audio could not be retrieved this round -- no file-transfer tool was available in-session for ~5.6MB files; next time, serve via `python -m http.server` on the pod's exposed HTTP proxy port and fetch through the browser pane, rather than attempting base64 through the exec channel.
 - **Decision**: **code fix wired and real-GPU-A/B-verified; not a byte-for-byte rescore against a naturally-occurring death line in the original source footage (none existed in the re-cut test clips, hence the synthetic `--dialogues` test).** Tag together with items 48/30.
+
+### `exp-v3.5.3.6` (proposed, PR pending) — Voice Order + Fingerprint-Gated Retries (items 41/42)
+- **Feature**: Port `D/code/v353_voice_fingerprint.py` (verbatim) and `D/code/v353_voice_fallback.py` (verbatim)
+  into `v3.5.3/`; port `D/code/v353_voice_refs.py` with its `build_character_dub_stems` helper removed
+  (that one needs `v353_char_stems`, item 24, still blocked by the open VAD regression in section 7 issue 5
+  of `HANDOFF.md`). Added `v353_voice_refs.build_line_level_res()`: a line-level adapter that feeds the
+  pipeline's existing per-line `snapped`/`voice_bank` data into the generic `{stems, segments, overlaps,
+  fingerprints}` shape the ported modules expect, using each character's own non-overlapping lines on the
+  shared (not separated) vocals track as clone material — no new per-character stem separation.
+  Wired into `layer_dub_v35.py` as `--voice-source {dataset_or_clone,synthetic}` (new default
+  `dataset_or_clone` outside `--baseline v3.2`): after speaker clustering, resolve each character's voice
+  order (dataset fingerprint reuse -> else clone from clean lines -> wordless lines already kept original
+  by the existing nonverbal gate), record the decision per line as `step_3b_voice_branch`; after each
+  line's TTS candidate is chosen, gate cloned lines with a fingerprint identity check bounded to 2
+  re-renders, each checked against the line's timing window before it can replace the winning candidate,
+  recorded as `step_8b_voice_identity_gate`. Also fixes a real bug found while wiring this in: the speaker
+  embedder used to be freed for VRAM right after clustering, before TTS ever ran, which would have starved
+  the new post-TTS identity gate of the model it needs; it is now kept loaded whenever voice-order cloning
+  is active.
+- **Review fixes (rebase onto post-PR-#49 `main`)**: a review found the "keep original" decision
+  (`decide_line_voice` branches `2_no_fingerprint_no_words_keep_original` /
+  `nonverbal_gate_keep_original`) was frozen to the ledger but never enforced -- the line still went
+  through full TTS, violating HANDOFF.md rule 11. Fixed via a new `v353_fixes.enforce_keep_original_decision_v353`
+  helper that reuses the existing `--preserve-nonverbals` splice mechanism (adds the line to
+  `nonverbal_bursts`, flips `has_speech`) instead of inventing a parallel path; covered by a new
+  end-to-end test. Also fixed a silent ledger gap in `step_8b_voice_identity_gate` (no entry at all when a
+  character's own fingerprint couldn't be computed -- now always logs, with `status: "not_measured"`),
+  and consolidated the rerender timing-window check onto `late_line_fix.identity_rerender_fits_window()`
+  (merged into `main` by the item-48 late-line fix) instead of a second, separately-drifting copy.
+- **Unit test**: `test_v353_voice_order.py` PASS — pure decision-logic (`decide_voice_branch`,
+  `decide_line_voice`, `lookup_dataset_fingerprint`, `tts_identity_gate` bounded retries), the
+  `build_line_level_res` adapter (overlap exclusion, `has_speech` filtering), and the new
+  `enforce_keep_original_decision_v353` end-to-end enforcement test, all without model weights.
+- **Not yet run**: no CPU scorecard (real ChatterboxTTS) and no GPU session. Audio-quality claims
+  ("needs a listen" in `HANDOFF.md` section 6) stay open until that happens.
+- **Decision**: **PR open against `main`, not merged.**
