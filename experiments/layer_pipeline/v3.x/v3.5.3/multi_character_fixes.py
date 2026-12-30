@@ -411,6 +411,31 @@ def merge_nonverbal_bursts_v353(existing: list[dict], added: list[dict]) -> list
     return sorted(out, key=lambda b: float(b["start"]))
 
 
+
+# Voice-order (item 41) branches that mean "keep the original audio exactly, never synthesize"
+# (HANDOFF.md standing rule 11): no fingerprint + no words, or an explicit nonverbal-gate decision.
+KEEP_ORIGINAL_VOICE_BRANCHES = ("2_no_fingerprint_no_words_keep_original", "nonverbal_gate_keep_original")
+
+
+def enforce_keep_original_decision_v353(it: dict, branch_result: dict, nonverbal_bursts: list[dict],
+                                        vocals=None, sr: int | None = None) -> tuple[list[dict], bool]:
+    """Make a voice-order "keep original" decision (branch_result from decide_line_voice /
+    decide_voice_branch) actually happen, instead of only being logged.
+
+    This is the same mechanism --preserve-nonverbals / detect_nonverbal_bursts already uses: add the
+    line's interval to `nonverbal_bursts` (so GLOBAL PHASE 11 splices vocals[start:end] back into the
+    dub), and flip `it["has_speech"]` to False (so process_section's existing has_speech-gated skip path
+    never sends this line through TTS). Returns (possibly-updated nonverbal_bursts, whether enforcement
+    applied). Mutates `it` in place when it applies; `nonverbal_bursts` is NOT mutated in place -- use the
+    returned list.
+    """
+    if branch_result.get("branch") not in KEEP_ORIGINAL_VOICE_BRANCHES:
+        return nonverbal_bursts, False
+    it["has_speech"] = False
+    rec = nonverbal_burst_record_v353(it, branch_result, vocals, sr)
+    return merge_nonverbal_bursts_v353(nonverbal_bursts, [rec]), True
+
+
 def filter_nonverbal_lines_v353(lines: list[dict], vocals=None, sr: int | None = None):
     """General intake: (dubbable lines, decision for every line, original nonverbal bursts)."""
     kept, decisions, bursts = [], [], []
