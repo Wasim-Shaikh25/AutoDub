@@ -10,6 +10,33 @@ and `NOTES.md`.
 of experimental, feature-by-feature work. This file starts a fresh, append-only ledger for
 every version released from here on, each with one clear explanation.
 
+### 1.9.0 — 2026-12-31
+
+**What this is**: syncs in 7 commits (via a merge of `main`) that were real-GPU-verified
+earlier in this session but had been sitting unmerged on the side branch
+`feat/v3.6-late-line-fix` while this clean-versioning backfill chain (`1.0.0`-`1.8.1`) was
+built off the pre-merge `main`. Those commits landed on `main` as PR #49 and are now
+brought into this line too, so it isn't missing already-proven work:
+
+- **Item 48 (late-line fix)**: lines whose candidate render overlaps another speaker were
+  allowed to run 450ms past their end instead of 150ms; two other checks let long takes slip
+  through too. Fixed and wired into `layer_dub_v35.py`; GPU-verified with 0 overlap/late
+  violations on real clips, including one that exercises the overlapping-speaker branch.
+- **Item 30 (name pronunciation)**: known names (e.g. "Ume Hye-rin") were getting slurred by
+  TTS and then failing back-ASR; fixed the respelling used for speech and loosened the name
+  check for known names.
+- **Item 43 (emotion fusion)**: sad/death-themed lines could still render as a generic
+  "fearful"/happy-adjacent emotion from an older polarity-override mechanism that doesn't
+  consider topic. Added explicit death/violence-topic detection that forces the correct
+  `sad` category; GPU-verified on a real A/B test, including confirming no false positive on
+  an unrelated ordinary line.
+- **4-bit (NF4) quantized Qwen2.5-7B load**: optional `AUTODUB_LLM_4BIT=1` env-gated path to
+  cut LLM VRAM use; off by default, behavior unchanged when unset.
+
+**Why MINOR**: all four are additive/corrective — they fix clearly-wrong prior behavior
+without changing any public flag's default meaning (the 4-bit path is opt-in) and don't
+break the `v3.2` reproducibility baseline (`HANDOFF.md` item 18).
+
 ## How this works
 
 - The `VERSION` file at the repo root holds the version about to be (or just) released,
