@@ -220,8 +220,64 @@ To stay under **$2** for the season:
 
 If a run is trending long, finish the current stage, stop the pod, and `--resume` later on the same volume.
 
+## Appendix: local docker-compose and the container start script
+
+These two pieces aren't part of the RunPod walkthrough above (sections 1-7), but are
+used by it and worth documenting in the same file.
+
+### docker-compose (local NVIDIA host)
+
+```bash
+export HF_TOKEN=...
+export AUTODUB_LLM_API_KEY=...
+docker compose up --build
+```
+
+Volumes:
+
+- `autodub-models` → `/workspace/models`
+- `autodub-data` → `/data`
+- `./media` → `/data/media`
+
+The default Docker image installs Chatterbox, ffmpeg (NVENC when the host provides
+it), `rubberband-cli`, and CUDA torch for Demucs / faster-whisper / Chatterbox. To bake
+IndexTTS2 into the image:
+
+```bash
+docker build --build-arg INSTALL_INDEXTTS=true -t autodub:gpu .
+```
+
+### Container start script (`scripts/runpod_start.sh`)
+
+This is what section 2/3 above actually runs on the pod:
+
+- Creates `/data` and `/workspace/models`
+- Points Hugging Face / Torch caches at the volume
+- Downloads core weights once, and writes `/workspace/models/.autodub_cache_ready`
+  only after those downloads succeed
+- Prints `nvidia-smi`, NVENC, and rubberband status
+- Starts `autodub serve` on `$PORT` (default 7860)
+- Or runs a one-shot CLI if `AUTODUB_CLI` is set, e.g.
+  `AUTODUB_CLI="batch /data/season --out /data/out --auto-stop-pod"`
+
+### Practical tips
+
+- Put **one season per folder** with sortable names (`ep01.mp4` … `ep12.mp4`).
+- Keep 20+ GB free on `/data` for WAV stems.
+- Use `autodub find-dense-window episode.mp4 --seconds 600` before a 10-minute smoke
+  test so you do not bench a quiet opening.
+- Multi-person shots pick the face with the highest mouth-motion variance and leave
+  silent listeners untouched.
+- Source FPS is preserved, including 23.976 and 29.97, with short mask blending at
+  window edges.
+- `autodub serve` listens on 127.0.0.1 by default and refuses a network interface
+  without a token. `runpod_start.sh` generates `AUTODUB_API_TOKEN` when you did not set
+  one, saves it in `$MODELS/.autodub_api_token` on the volume (so a restart keeps it)
+  and prints it in the pod log. There is no multi-user auth beyond that single token.
+  When that token is set, the UI prompts for it and the API accepts
+  `Authorization: Bearer` or the `autodub_token` HttpOnly cookie from `POST /api/auth`.
+
 ## Related docs
 
 - Pipeline behaviour: [README.md](README.md)
 - Every v1–v8 bug and fix: [ISSUES_AND_SOLUTIONS.md](ISSUES_AND_SOLUTIONS.md)
-- Older compose / start-script notes: [RUNPOD.md](RUNPOD.md)

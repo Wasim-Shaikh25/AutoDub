@@ -447,7 +447,7 @@ Image: `ghcr.io/wasim-shaikh25/autodub:latest`, published by `.github/workflows/
 | Emotion comparison | `B/out/v353_gpu/run_j2_emotion_gpu.py`, `prep_j2_inputs.py` |
 | Terminate and verify | `python3 B/out/v353_gpu/terminate_v353_gpu.py` → `terminate_verified_v353.json` |
 
-These scripts use absolute paths and reuse the same output directory; copy them to a new session directory before reusing, so previous results are kept. Download all outputs before terminating. Older launch/terminate scripts are in `B/` and `LP/v3.0/` … `v3.5/`. Product deployment: `RUNPOD_GUIDE.md`, `RUNPOD.md`, `scripts/runpod_start.sh`. The user's container-disk rule for outputs takes priority over older guide text that puts outputs on the volume.
+These scripts use absolute paths and reuse the same output directory; copy them to a new session directory before reusing, so previous results are kept. Download all outputs before terminating. Older launch/terminate scripts are in `B/` and `LP/v3.0/` … `v3.5/`. Product deployment: `RUNPOD_GUIDE.md` (includes the docker-compose and start-script notes that used to live in a separate `RUNPOD.md`, now consolidated), `scripts/runpod_start.sh`. The user's container-disk rule for outputs takes priority over older guide text that puts outputs on the volume.
 
 ### 8.4 Environment
 
