@@ -513,6 +513,24 @@ def run_pipeline(args, shared_models: dict | None = None):
                 spk_bundle = load_speaker_embedder_v35(device)
             if shared_models is not None:
                 sm["spk"] = spk_bundle
+        # Issue #67: these loaders each silently downgrade quality on a broad `except Exception:`
+        # with only a bare print(), never recorded in the pipeline ledger. Record every fallback
+        # that actually happened, using the same freeze_global() convention already used for
+        # model_selection_v352 below.
+        _model_fallbacks = {}
+        if ag_mod is None:
+            _model_fallbacks["age_gender"] = "unavailable; using F0-only age/gender fallback"
+        if ser_mod is None:
+            _model_fallbacks["ser"] = "unavailable; using acoustic emotion fallback"
+        if utmos_mod is None:
+            _model_fallbacks["utmos"] = "unavailable; using acoustic MOS fallback"
+        if isinstance(spk_bundle, tuple) and spk_bundle and spk_bundle[0] != "wavlm" and model_sel["speaker_model"] != "wavlm-large":
+            _model_fallbacks["speaker_embedder"] = f"primary WavLM unavailable; degraded to '{spk_bundle[0]}'"
+        if _model_fallbacks:
+            try:
+                ledger.freeze_global("model_loader_fallbacks", _model_fallbacks)
+            except Exception as _e:
+                print(f"[MODELS] fallback ledger record skipped: {_e}", flush=True)
     # v3.6 (closes item 26 "flat emotion"): load SenseVoice (category owner) and emotion2vec+
     # (tie-breaker) only when the fusion path that is actually designed to use them is active.
     # Both are optional -- if either fails to load (no GPU/network/model cache), fall back to the
@@ -548,10 +566,22 @@ def run_pipeline(args, shared_models: dict | None = None):
     src_lang = args.source_lang
     nonverbal_bursts = []
     _nv_enabled = (cfg.baseline != "v3.2") and (getattr(args, "nonverbal_policy", "keep_original") != "off")
-    v34.nonverbal_translation_guard_v353 = _nv_enabled
     v353_nv_bursts = []
     if args.dialogues:
         raw_dialogues = json.loads(Path(args.dialogues).read_text(encoding="utf-8"))
+        # Issue #79: externally-supplied --dialogues JSON wasn't validated as start-time-sorted.
+        # Several places below index neighbors by list position (dialogues[i-1]/dialogues[i+1]) to
+        # get prev_e/next_s, which silently corrupts those timing calculations -- especially when
+        # combined with --no-bg-speech -- if the input file's ordering doesn't match start time.
+        # Sort it here and warn loudly if it wasn't already sorted, so a real ordering bug in the
+        # user's input file is visible instead of being silently "fixed" with no trace.
+        _unsorted_dialogues = [raw_dialogues[i]["dialogue_id"] for i in range(len(raw_dialogues) - 1)
+                               if float(raw_dialogues[i]["start"]) > float(raw_dialogues[i + 1]["start"])]
+        if _unsorted_dialogues:
+            print(f"[WARNING] --dialogues input was not sorted by start time (out-of-order before: "
+                  f"{_unsorted_dialogues[:5]}{'...' if len(_unsorted_dialogues) > 5 else ''}); "
+                  f"sorting now. Check the input file -- this may indicate a real ordering bug.", flush=True)
+        raw_dialogues = sorted(raw_dialogues, key=lambda d: float(d["start"]))
         dialogues = split_and_tag_overlaps(raw_dialogues, vocals_mono=vocals_mono, sr=orig_sr)
         if cfg.baseline != "v3.2":
             dialogues = split_mixed_speaker_cues(dialogues, vocals_mono, orig_sr, ag_proc, ag_mod, device)
@@ -597,7 +627,7 @@ def run_pipeline(args, shared_models: dict | None = None):
             try:
                 dialogues, src_lang = v34.discover_dialogues_from_vocals(
                     vocals_mono, orig_sr, src_asr_model, llm_tok, llm_mod,
-                    source_lang_override=args.source_lang)
+                    source_lang_override=args.source_lang, nonverbal_guard=_nv_enabled)
             finally:
                 del src_asr_model
                 if torch.cuda.is_available():
@@ -711,16 +741,9 @@ def run_pipeline(args, shared_models: dict | None = None):
             w2v_g = ag.get("w2v_gender", "U")
             w2v_conf = float(ag.get("w2v_gender_conf", 0.0))
             f0_m = feat.get("f0_med")
-            if ac_g in ("M", "F") and w2v_g in ("M", "F") and ac_g == w2v_g:
-                orig_g = ac_g
-            elif f0_m is not None and 150.0 <= f0_m <= 185.0 and w2v_g in ("M", "F") and w2v_conf >= 0.55:
-                orig_g = w2v_g
-            elif w2v_g in ("M", "F") and w2v_conf >= 0.72:
-                orig_g = w2v_g
-            elif ac_g in ("M", "F"):
-                orig_g = ac_g
-            else:
-                orig_g = "F" if (f0_m or 130.0) >= 175.0 else "M"
+            # Issue #78: call the canonical gender_from_signals() ladder instead of duplicating it
+            # inline (the two had drifted and disagreed on some inputs).
+            orig_g, _orig_g_conf, _orig_g_why = fx353.gender_from_signals(f0_m, w2v_g, w2v_conf, ac_g)
 
             orig_age = v34.vote_age_band(feat.get("f0_med"), orig_g, ag) if has_sp else "adult"
             ko_asr_txt = d.get("src_asr", "")
@@ -2004,6 +2027,29 @@ def run_pipeline(args, shared_models: dict | None = None):
     global_late_count = sum(1 for r in report_rows if r.get("late_ms", 0) > 150)
     unfilled_gap_count = sum(1 for r in report_rows if r.get("unfilled_flag", False))
     print(f"[TIMING-CHECK] Global overlaps={len(global_overlaps)} | Late(>150ms)={global_late_count} | Red-marked UNFILLED gaps={unfilled_gap_count}/{len(report_rows)}", flush=True)
+
+    # Issue #77: this correction pass can just have flipped gate_end/gate_timing on a line (above),
+    # but pre_stack_verified was frozen per-line (step_8_metadata_check) BEFORE this pass ran, so it
+    # can go stale -- never re-verified, and the discrepancy never logged as a ledger conflict, even
+    # though aggregate pass/fail counts computed fresh from report_rows elsewhere stay accurate.
+    if global_overlaps:
+        _affected_ids = {go["line_id"] for go in global_overlaps}
+        for _r in report_rows:
+            if _r["dialogue_id"] not in _affected_ids:
+                continue
+            _new_psv = bool(
+                _r["meaning_gate_pass"] and _r["gate_b"] and _r["gate_c"] and _r["gate_end"] and _r["gate_cut"]
+                and _r.get("gate_no_silence", True) and _r.get("gate_no_early_onset", True)
+                and (_r.get("utmos") is None or _r["utmos"] >= 3.4) and _r["emo_pass"]
+            )
+            if _new_psv != _r.get("pre_stack_verified"):
+                ledger.check_or_log_conflict(
+                    _r["dialogue_id"], "step_10_global_crosscheck", "pre_stack_verified", _new_psv,
+                    evidence="global cross-line overlap correction changed gate_end/gate_timing after "
+                             "pre_stack_verified was frozen in step_8_metadata_check",
+                    stronger_evidence=True,
+                )
+                _r["pre_stack_verified"] = _new_psv
 
     # ==================== GLOBAL PHASE 11: Exact Timestamp Stacking + Additive Overlap Mixing + Non-verbals ====================
     with prof.track("mixing_and_export"):

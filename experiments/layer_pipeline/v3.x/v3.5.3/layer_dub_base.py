@@ -883,11 +883,16 @@ def normalize_words(text: str) -> list[str]:
     return [w.strip("'") for w in t.split() if w.strip("'")]
 
 def detect_repetition(words: list[str]) -> bool:
+    # Issue #80: the inner loop used to step by `n`, so for n=2/3 it only ever compared n-grams
+    # aligned to a fixed stride starting at index 0 -- a repeat starting at offset 1 (or 2, for
+    # n=3) was invisible. `words` here is a single dialogue line's word list (realistically a
+    # handful to a few dozen words), so a full stride of 1 is cheap -- there's no need to keep a
+    # wider stride for practicality at this input size.
     if len(words) < 4:
         return False
     for n in (1, 2, 3):
         run = 1
-        for i in range(n, len(words) - n + 1, n):
+        for i in range(n, len(words) - n + 1):
             if words[i:i + n] == words[i - n:i]:
                 run += 1
                 if (n == 1 and run >= 3) or (n >= 2 and run >= 2):
@@ -1138,12 +1143,17 @@ def generate_graded_rewrites(llm_tok, llm_mod, src_asr: str, ref_text: str, cur_
             out.append(s)
     return out[:4]
 
-nonverbal_translation_guard_v353 = False
+def translate_source_line(llm_tok, llm_mod, src_text: str, prev_src: str, next_src: str, dur_s: float,
+                           nonverbal_guard: bool = False) -> str:
+    """Strict target-script (English) translation for no-subtitle clips (prevents mixed-script leaks).
 
-def translate_source_line(llm_tok, llm_mod, src_text: str, prev_src: str, next_src: str, dur_s: float) -> str:
-    """Strict target-script (English) translation for no-subtitle clips (prevents mixed-script leaks)."""
+    `nonverbal_guard` is passed explicitly per-call (issue #52): it used to be a mutable module-level
+    global (`nonverbal_translation_guard_v353`) that two concurrent run_pipeline()-equivalent calls in
+    one process could stomp on each other's value of. Threading it through the call chain instead
+    makes it call-local and safe under concurrent use.
+    """
     import multi_character_fixes as _fxnv
-    if nonverbal_translation_guard_v353 and _fxnv.classify_nonverbal_v353(src_text)["nonverbal"]:
+    if nonverbal_guard and _fxnv.classify_nonverbal_v353(src_text)["nonverbal"]:
         print(f"[NONVERBAL] translation blocked for nonverbal source: {src_text!r}", flush=True)
         return ""
     target_words = max(2, min(28, int(round(dur_s * 2.8))))
@@ -1304,9 +1314,14 @@ def simulate_placement_with_natural_pause(
                 n_gap = max(1, int(round(pause_s * orig_sr)))
                 rng = np.random.default_rng(1337 + n_gap)
                 room_tone = (rng.standard_normal(n_gap).astype(np.float32) * 0.0015)
+                full_len = len(c1) + n_gap + len(c2)
                 joined = np.concatenate([c1, room_tone, c2])[:max_samples]
+                # Issue #63: the synthesized clip (len(c1) + pause + len(c2)) can exceed max_samples
+                # and get truncated by the slice above -- report the real truncation amount instead
+                # of a hardcoded 0.0, so downstream gating (e.g. gate_cut = trunc_s <= 0.05) sees it.
+                trunc_s = round(max(0.0, (full_len - max_samples) / orig_sr), 3)
                 pl_en = min(hard_max_end, s0 + len(joined) / orig_sr)
-                return True, [joined], [s0], round(s0, 3), round(pl_en, 3), 0.0, [round(pause_s * 1000.0, 1)]
+                return True, [joined], [s0], round(s0, 3), round(pl_en, 3), trunc_s, [round(pause_s * 1000.0, 1)]
 
     # Standard single-clip placement (zero stretch)
     trunc_s = round(max(0.0, (len(wav_44) - max_samples) / orig_sr), 3) if len(wav_44) > max_samples else 0.0
@@ -1633,7 +1648,8 @@ def detect_source_language_by_voting(w16: np.ndarray, vad_spans: list[tuple[floa
     return winner, conf, {"votes": dict(votes), "concat": [concat_lang, round(concat_prob, 3)], "per_span": per_span}
 
 def discover_dialogues_from_vocals(vocals_mono: np.ndarray, sr: int, src_asr, llm_tok, llm_mod,
-                                   source_lang_override: str = "auto", nonverbal_out: list | None = None) -> tuple[list[dict], str]:
+                                   source_lang_override: str = "auto", nonverbal_out: list | None = None,
+                                   nonverbal_guard: bool = False) -> tuple[list[dict], str]:
     """Language-agnostic Silero VAD -> voting language ID -> per-span beam-search ASR -> sentence merge -> strict English translation."""
     w16 = resample_audio(vocals_mono, sr, 16000)
     total_dur = len(w16) / 16000.0
@@ -1728,7 +1744,8 @@ def discover_dialogues_from_vocals(vocals_mono: np.ndarray, sr: int, src_asr, ll
         prev_s = merged[idx - 1]["src_text"] if idx > 0 else ""
         next_s = merged[idx + 1]["src_text"] if idx + 1 < len(merged) else ""
         dur_s = max(0.4, m["end"] - m["start"])
-        en_txt = translate_source_line(llm_tok, llm_mod, m["src_text"], prev_s, next_s, dur_s)
+        en_txt = translate_source_line(llm_tok, llm_mod, m["src_text"], prev_s, next_s, dur_s,
+                                        nonverbal_guard=nonverbal_guard)
         did = f"sent_{idx+1:04d}"
         dialogues.append({
             "dialogue_id": did, "source_ids": [did],
@@ -1740,350 +1757,3 @@ def discover_dialogues_from_vocals(vocals_mono: np.ndarray, sr: int, src_asr, ll
         print(f"[NO-SUB] {did} {m['start']:6.2f}-{m['end']:6.2f}s | src={m['src_text'][:42]} -> en={en_txt[:55]}", flush=True)
     return dialogues, src_lang
 
-
-# ---------------- Main Pipeline ----------------
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("work_dir", help="Working directory")
-    ap.add_argument("--wav", default=None, help="Input WAV path")
-    ap.add_argument("--dialogues", default=None, help="Optional dialogues_merged.json path (omit for no-subtitle mode)")
-    ap.add_argument("--out-prefix", default="v33", help="Output filename prefix")
-    ap.add_argument("--benchmark-tts", action="store_true", help="Run TTS naturalness benchmark before dubbing")
-    ap.add_argument("--tts-model", default="auto", help="Force TTS model or 'auto'")
-    ap.add_argument("--source-lang", default="auto", help="Optional source language override (default: auto)")
-    ap.add_argument("--source-asr-model", default="auto", help="Whisper model for no-sub source ASR (default: auto -> large-v3/medium)")
-    ap.add_argument("--max-tts-calls", type=int, default=10, help="Cap TTS calls per line (default: 10)")
-    args = ap.parse_args()
-
-    work_dir = Path(args.work_dir)
-    out_dir = work_dir / "out"
-    out_dir.mkdir(parents=True, exist_ok=True)
-    in_wav = Path(args.wav) if args.wav else (work_dir / "new_clip_2m09s.wav")
-    dlg_path = Path(args.dialogues) if args.dialogues else None
-    prefix = args.out_prefix
-
-    prof = StageProfiler()
-    prof.start_gpu_sampler()
-    t_start = time.time()
-    device = "cuda" if torch.cuda.is_available() else "cpu"
-    print(f"[INIT] AutoDub v3.4 ({prefix}) device={device} gpu={torch.cuda.get_device_name(0) if device=='cuda' else 'cpu'}", flush=True)
-
-    # 1. Demucs vocal/background separation (cached if already separated)
-    demucs_dir = work_dir / "demucs_out"
-    vocals_path = demucs_dir / "htdemucs" / in_wav.stem / "vocals.wav"
-    novocals_path = demucs_dir / "htdemucs" / in_wav.stem / "no_vocals.wav"
-    with prof.track("demucs"):
-        if not (vocals_path.exists() and novocals_path.exists()):
-            print(f"[L1] Running Demucs htdemucs on {in_wav.name}...", flush=True)
-            subprocess.run(
-                [sys.executable, "-m", "demucs.separate", "-n", "htdemucs", "--two-stems=vocals",
-                 "-d", device, "-o", str(demucs_dir), str(in_wav)],
-                check=True, timeout=600,
-            )
-    orig_mix, in_sr = sf.read(str(in_wav), dtype="float32")
-    vocals, voc_sr = sf.read(str(vocals_path), dtype="float32")
-    no_vocals, nv_sr = sf.read(str(novocals_path), dtype="float32")
-    orig_sr = voc_sr
-    if no_vocals.ndim == 1:
-        no_vocals = np.stack([no_vocals, no_vocals], axis=1)
-    vocals_mono = to_mono(vocals)
-    orig_mix_mono = resample_audio(to_mono(orig_mix), in_sr, orig_sr) if in_sr != orig_sr else to_mono(orig_mix)
-    n_samples = len(no_vocals)
-    total_dur = n_samples / orig_sr
-    print(f"[L1] Audio loaded: in_sr={in_sr}Hz, demucs_sr={orig_sr}Hz, dur={total_dur:.2f}s", flush=True)
-
-    # 2. Load Whisper, LLM, Embedder, and Neural Aux Models ONCE
-    with prof.track("load_whisper"):
-        asr_model, asr_name = load_whisper()
-    with prof.track("load_llm"):
-        llm_tok, llm_mod = load_llm_once("Qwen/Qwen2.5-7B-Instruct")
-    with prof.track("load_embedder"):
-        emb_tok, emb_mod = load_embedder_once("BAAI/bge-small-en-v1.5")
-    with prof.track("load_aux_models"):
-        ag_proc, ag_mod = load_age_gender_model(device)
-        ser_fe, ser_mod = load_ser_model(device)
-        utmos_mod = load_utmos_model(device)
-        spk_bundle = load_speaker_embedder(device)
-
-    # 3. Load or Auto-Discover Dialogues
-    src_lang = args.source_lang
-    with prof.track("source_asr_and_vad"):
-        if dlg_path and dlg_path.exists():
-            dialogues = json.loads(dlg_path.read_text(encoding="utf-8"))
-        else:
-            src_asr_model, src_asr_name = load_source_whisper(args.source_asr_model)
-            try:
-                dialogues, src_lang = discover_dialogues_from_vocals(
-                    vocals_mono, orig_sr, src_asr_model, llm_tok, llm_mod,
-                    source_lang_override=args.source_lang,
-                )
-            finally:
-                del src_asr_model
-                if torch.cuda.is_available():
-                    torch.cuda.empty_cache()
-            (out_dir / f"dialogues_auto_{prefix}.json").write_text(json.dumps(dialogues, indent=2, ensure_ascii=False), encoding="utf-8")
-
-    # 4. Build Expanded Natural Unshifted Anchors (cached in shared dir)
-    anchor_dir = work_dir.parent / "anchors_v33_shared"
-    with prof.track("anchor_build_and_analysis"):
-        anchors = build_natural_anchors_v33(anchor_dir, asr_model, ag_proc, ag_mod, utmos_mod, device)
-
-    # 5. Analyze EVERY Source Line (speech presence, bounds, pauses, F0, neural age/gender, SER emotion, ECAPA embedding)
-    snapped = []
-    with prof.track("voice_analysis_source"):
-        for i, d in enumerate(dialogues):
-            prev_e = dialogues[i - 1]["end"] if i > 0 else 0.0
-            next_s = dialogues[i + 1]["start"] if i + 1 < len(dialogues) else total_dur
-            has_sp, sp_ev = check_cue_speech_presence(vocals_mono, orig_sr, d["start"], d["end"], asr_model)
-            s0, s1 = snap_to_vocals(vocals_mono, orig_sr, d["start"], d["end"], prev_e, next_s) if has_sp else (d["start"], d["end"])
-            seg_v = slice_time(vocals_mono, orig_sr, s0, s1)
-            seg_m = slice_time(orig_mix_mono, orig_sr, s0, s1)
-            ko_st, ko_en, ko_pauses = active_speech_bounds(seg_v, orig_sr, s0, thresh_db=-36.0)
-            feat = analyze_voice_features(seg_v, orig_sr) if has_sp else {}
-            ag = predict_age_gender(ag_proc, ag_mod, seg_v, orig_sr, device) if has_sp else {}
-            ser_emo, ser_conf = predict_ser_emotion(ser_fe, ser_mod, seg_v, orig_sr, device) if has_sp else ("neu", 0.0)
-            spk_emb = extract_speaker_embedding(spk_bundle, seg_v, orig_sr, device) if has_sp else None
-
-            # Multi-signal gender voting (acoustic + wav2vec2)
-            ac_g = feat.get("gender", "U")
-            w2v_g = ag.get("w2v_gender", "U")
-            if ac_g in ("M", "F") and w2v_g in ("M", "F") and ac_g != w2v_g:
-                # Only trust w2v over acoustic if w2v is very confident (>0.82) AND F0 is in ambiguous band 155-190Hz
-                f0_v = feat.get("f0_med") or 130.0
-                if 155.0 <= f0_v <= 190.0 and max(ag.get("female_prob", 0), ag.get("male_prob", 0)) >= 0.82:
-                    orig_g = w2v_g
-                else:
-                    orig_g = ac_g
-            else:
-                orig_g = ac_g if ac_g in ("M", "F") else (w2v_g if w2v_g in ("M", "F") else "M")
-
-            orig_age = vote_age_band(feat.get("f0_med"), orig_g, ag)
-            # Source ASR (if not already obtained from no-sub discovery)
-            if d.get("src_asr_init"):
-                ko_asr = d["src_asr_init"]
-            elif has_sp:
-                w16 = resample_audio(seg_v, orig_sr, 16000)
-                s_segs, _ = asr_model.transcribe(w16, beam_size=1, vad_filter=False)
-                ko_asr = " ".join(x.text.strip() for x in s_segs).strip()
-            else:
-                ko_asr = ""
-
-            snapped.append({
-                **d,
-                "has_speech": has_sp, "speech_evidence": sp_ev,
-                "snap_start": s0, "snap_end": s1,
-                "ko_active_start": ko_st, "ko_active_end": ko_en, "ko_pauses": ko_pauses,
-                "orig_vocals_rms_db": round(rms_db(seg_v), 2),
-                "orig_mix_rms_db": round(rms_db(seg_m), 2),
-                "orig_f0_hz": feat.get("f0_med"), "orig_gender": orig_g,
-                "orig_age_band": orig_age, "w2v_age": ag.get("age_years"), "w2v_child_prob": ag.get("child_prob", 0.0),
-                "ko_ser_emo": ser_emo, "ko_ser_conf": ser_conf,
-                "ko_acoustic_emo": feat.get("acoustic_emotion", "neutral"),
-                "ko_f0_contour": feat.get("f0_contour", np.zeros(0, dtype=np.float32)),
-                "ko_env_contour": feat.get("env_contour", np.zeros(0, dtype=np.float32)),
-                "spk_emb": spk_emb, "ko_asr": ko_asr,
-            })
-            print(f"[L2] {d['dialogue_id']} {ko_st:6.2f}-{ko_en:6.2f}s g={orig_g} f0={feat.get('f0_med')}Hz age={orig_age}({ag.get('age_years')}) emo={ser_emo} | {d['ref_text'][:45]}", flush=True)
-
-    # 6. Character Voice Lock (Global Speaker Clustering -> voice_bank.json)
-    with prof.track("speaker_clustering"):
-        _, voice_bank = cluster_characters(snapped, anchors)
-    (out_dir / f"voice_bank_{prefix}.json").write_text(json.dumps(voice_bank, indent=2), encoding="utf-8")
-
-    # 7. Optional TTS Benchmark (compare Turbo vs Full vs Multilingual vs IndexTTS2)
-    bench_report = None
-    chosen_tts = args.tts_model
-    if args.benchmark_tts or chosen_tts == "auto":
-        with prof.track("tts_benchmark"):
-            # Pick up to 4 diverse spoken lines (high F0 female, expressive/emotional, calm male, medium male)
-            spoken_only = [it for it in snapped if it["has_speech"]]
-            f_lines = [it for it in spoken_only if it["orig_gender"] == "F"]
-            m_lines = [it for it in spoken_only if it["orig_gender"] == "M"]
-            sample = []
-            if f_lines:
-                sample.append(f_lines[0])
-                if len(f_lines) > 1:
-                    sample.append(f_lines[-1])
-            for ml in m_lines:
-                if len(sample) >= 4:
-                    break
-                if ml["ko_ser_emo"] != "neu" or len(sample) < 3:
-                    sample.append(ml)
-            if len(sample) < 4:
-                for it in spoken_only:
-                    if it not in sample and len(sample) < 4:
-                        sample.append(it)
-            chosen_tts, bench_report = run_tts_benchmark(sample, anchors, asr_model, utmos_mod, ser_fe, ser_mod, device)
-            (out_dir / f"tts_benchmark_{prefix}.json").write_text(json.dumps(bench_report, indent=2), encoding="utf-8")
-
-    # 8. Load Winning TTS Model ONCE
-    with prof.track("load_tts"):
-        tts_model, tts_sr = load_specific_tts(chosen_tts, device)
-
-    # 9. Generic Name Pronunciation Map
-    probe_anch = next(iter(anchors.values()))["path"]
-    with prof.track("name_pronunciation_map"):
-        name_map = build_name_pronunciation_map(
-            [it["ref_text"] for it in snapped if it["has_speech"]],
-            llm_tok, llm_mod, tts_model, chosen_tts, tts_sr, asr_model, probe_anch
-        )
-
-    # 10. Per-Line Layered Dubbing Loop (Timing +/-150ms, Voice Lock, Emotion Feedback, Strict Meaning Gate)
-    dubbed_fg = np.zeros_like(no_vocals, dtype=np.float32)
-    report_rows = []
-    srt_entries = []
-    skipped_cues = []
-    t3 = time.time()
-
-    def eval_candidate(cand_text: str, meaning_ok: bool, meaning_sim: float, meaning_verdict: str,
-                       anchor_key: str, seed: int, temp: float, exag: float, cfg_w: float,
-                       item: dict, hard_max_end: float, target_db: float, rw_iter: int) -> dict:
-        torch.manual_seed(seed)
-        if torch.cuda.is_available():
-            torch.cuda.manual_seed_all(seed)
-        tts_in = apply_name_respelling(cand_text, name_map)
-        with prof.track("l3_tts_synth"):
-            wav = synth_tts(tts_model, chosen_tts, tts_in, anchors[anchor_key]["path"], temp, exag, cfg_w)
-            wav = trim_silence(wav, tts_sr, thresh_db=-42.0, pad_s=0.020)
-        raw_dur = wav.size / tts_sr
-
-        with prof.track("l3_back_asr"):
-            heard, w_words = transcribe_16k_full(asr_model, wav, tts_sr, need_words=True, language="en")
-        word_ov = compute_word_overlap(cand_text, heard)
-        has_rep = detect_repetition(normalize_words(heard))
-        noun_ok = check_proper_nouns_heard(cand_text, heard)
-        gate_b = (word_ov >= 0.85) and (not has_rep) and noun_ok
-
-        with prof.track("l3_voice_feat"):
-            fast_f = analyze_voice_fast(wav, tts_sr)
-        dub_f0 = fast_f["f0_med"]
-        dub_g = fast_f["gender"] if fast_f["gender"] in ("M", "F") else item["orig_gender"]
-        gate_c = (dub_g == item["orig_gender"])
-
-        with prof.track("l3_audio_dsp"):
-            wav_44 = resample_audio(wav, tts_sr, orig_sr)
-            wav_44 = apply_clarity_eq_and_compression_fast(wav_44, orig_sr)
-            wav_44 = calibrate_loudness(wav_44, target_db)
-
-        clause_aligned, clips, starts, pl_st, pl_en, trunc_s, pauses_ms = simulate_placement_with_natural_pause(
-            wav_44, orig_sr, item["sub_cues"], w_words, item["ko_pauses"],
-            item["snap_start"], item["ko_active_end"], hard_max_end, n_samples
-        )
-        end_delta_ms = round((pl_en - item["ko_active_end"]) * 1000.0)
-        gate_end = abs(end_delta_ms) <= 150
-        gate_cut = trunc_s <= 0.05
-
-        # Quick UTMOS on candidates that pass core gates
-        ut = None
-        if gate_b and gate_cut:
-            with prof.track("l3_utmos"):
-                ut = predict_utmos(utmos_mod, wav, tts_sr, device)
-        gate_nat = (ut is None) or (ut >= 3.4)
-
-        score = (
-            (500.0 if meaning_ok else -1000.0)
-            + (200.0 if gate_b else 0.0)
-            + (90.0 if gate_cut else -90.0 * trunc_s)
-            + (60.0 if gate_c else 0.0)
-            + (110.0 if gate_end else 0.0)
-            + word_ov * 40.0
-            + meaning_sim * 15.0
-            + (80.0 if gate_nat else -120.0) + ((ut or 3.8) - 3.5) * 22.0
-            - min(3000.0, abs(end_delta_ms)) * 0.12
-        )
-        return {
-            "tts_text": cand_text, "tts_phonetic_in": tts_in, "wav_raw": wav, "wav_44": wav_44,
-            "raw_dur": raw_dur, "heard": heard, "word_overlap": word_ov, "has_repetition": has_rep,
-            "gate_b": gate_b, "gate_c": gate_c, "gate_end": gate_end, "gate_cut": gate_cut, "gate_nat": gate_nat,
-            "meaning_ok": meaning_ok, "meaning_sim": meaning_sim, "meaning_verdict": meaning_verdict,
-            "anchor": anchor_key, "temp": temp, "exag": exag, "cfg_w": cfg_w, "seed": seed,
-            "clause_aligned": clause_aligned, "clips": clips, "starts": starts,
-            "placed_start": pl_st, "placed_end": pl_en, "truncated_s": trunc_s,
-            "pauses_ms": pauses_ms, "end_delta_ms": end_delta_ms,
-            "dub_f0": dub_f0, "dub_g": dub_g, "utmos": ut, "attempts": rw_iter + 1, "score": score,
-        }
-
-    for i, item in enumerate(snapped):
-        did = item["dialogue_id"]
-        if not item.get("has_speech", True):
-            ev = item.get("speech_evidence", {})
-            print(f"[L3] {i+1:02d}/{len(snapped)} {did} NO_SPEECH_SKIP | ev={ev}", flush=True)
-            skipped_cues.append({"dialogue_id": did, "start": item["start"], "end": item["end"], "ref_text": item["ref_text"], "evidence": ev})
-            continue
-
-        ref_text = item["ref_text"]
-        ko_asr = item["ko_asr"]
-        ko_en = item["ko_active_end"]
-        next_s0 = snapped[i + 1]["snap_start"] if i + 1 < len(snapped) else total_dur
-        hard_max_end = min(total_dur, next_s0 - 0.04)
-        locked_anch = item["locked_anchor"]
-
-        orig_v_db = item["orig_vocals_rms_db"]
-        orig_m_db = item["orig_mix_rms_db"]
-        if orig_v_db < -40.0:
-            orig_v_db = orig_m_db - 1.5
-        target_db = orig_v_db + 1.5 if orig_v_db < -18.0 else orig_v_db
-        target_db = max(-19.5, min(-12.5, target_db))
-        target_db = min(target_db, orig_m_db + 2.8)
-
-        base_temp, base_exag, base_cfg = emotion_to_tts_params(item["ko_ser_emo"], item["ko_acoustic_emo"])
-        prev_ref = snapped[i - 1]["ref_text"] if i > 0 else ""
-        next_ref = snapped[i + 1]["ref_text"] if i + 1 < len(snapped) else ""
-
-        best = None
-        total_tts_calls = 0
-
-        # Round 0: up to 3 seeds on exact ref_text (100% faithful, varying pacing/cfg_weight)
-        seed_cfgs = [
-            (101, base_temp, base_exag, base_cfg),
-            (202, max(0.28, base_temp - 0.10), base_exag, min(0.68, base_cfg + 0.10)),
-            (303, min(0.62, base_temp + 0.10), min(0.85, base_exag + 0.12), max(0.32, base_cfg - 0.10)),
-        ]
-        for sd, tp, ex, cw in seed_cfgs:
-            total_tts_calls += 1
-            cand = eval_candidate(ref_text, True, 1.0, "faithful", locked_anch, sd, tp, ex, cw, item, hard_max_end, target_db, 0)
-            cand["meaning_justification"] = "Exact original reference English."
-            cand["rewrite_reason"] = "exact ref"
-            if best is None or cand["score"] > best["score"]:
-                best = cand
-            if cand["gate_b"] and cand["gate_c"] and cand["gate_end"] and cand["gate_cut"] and cand["gate_nat"]:
-                break
-        init_end_delta_ms = best["end_delta_ms"]
-        syl_rate = max(2.5, min(6.0, estimate_syllables(ref_text) / max(0.30, best["raw_dur"])))
-
-        # Rounds 1..3: ONLY if line still fails +/-150ms or back-ASR/cut, capped by --max-tts-calls!
-        if not (best["gate_b"] and best["gate_c"] and best["gate_end"] and best["gate_cut"] and best["gate_nat"]):
-            for rw_iter in range(1, 4):
-                if total_tts_calls >= args.max_tts_calls:
-                    break
-                pauses_s = sum(best["pauses_ms"]) / 1000.0
-                target_speech_dur = max(0.35, (ko_en - best["placed_start"]) - pauses_s)
-                need_ms = round((target_speech_dur - best["raw_dur"]) * 1000.0)
-                rw_reason = f"needed {'longer' if need_ms > 0 else 'shorter'} by {abs(need_ms)}ms (init={init_end_delta_ms:+d}ms)"
-                with prof.track("l3_llm_rewrite"):
-                    raw_cands = generate_graded_rewrites(llm_tok, llm_mod, ko_asr, ref_text, best["tts_text"], best["raw_dur"], target_speech_dur, rw_iter)
-                # Rank rewrites by syllable-budget length match so we judge & synth closest length first
-                raw_cands.sort(key=lambda c: abs((estimate_syllables(c) / syl_rate) - target_speech_dur))
-                passed = []
-                for rc in raw_cands:
-                    with prof.track("l3_llm_judge"):
-                        m_ok, m_sim, m_verd, m_just = strict_meaning_gate(llm_tok, llm_mod, emb_tok, emb_mod, ko_asr, ref_text, rc, prev_ref, next_ref)
-                    if m_ok:
-                        passed.append((rc, m_sim, m_verd, m_just))
-                        if len(passed) >= 2:
-                            break
-                if not passed:
-                    continue
-                for r_idx, (rc, m_sim, m_verd, m_just) in enumerate(passed[:2]):
-                    seeds_for_rc = ((501 + rw_iter * 19, base_temp, 0.0), (607 + rw_iter * 29, max(0.30, base_temp - 0.08), -0.08 if need_ms < 0 else 0.08)) if r_idx == 0 else ((501 + rw_iter * 19, base_temp, 0.0),)
-                    for sd, tp, cw_off in seeds_for_rc:
-                        if total_tts_calls >= args.max_tts_calls:
-                            break
-                        total_tts_calls += 1
-                        cand = eval_candidate(rc, True, m_sim, m_verd, locked_anch, sd, tp, base_exag, max(0.30, min(0.70, base_cfg + cw_off)), item, hard_max_end, target_db, rw_iter)
-                        cand["meaning_justification"] = m_just
-                        cand["rewrite_reason"] = rw_reason
-                        if cand["score"] > best["score"]:
-                            best = cand
-                        if cand["gate_b"] and cand["gate_c"] and cand["gate_end"] and cand["gate_cut"] and cand["gate_nat"]:
-                            break
