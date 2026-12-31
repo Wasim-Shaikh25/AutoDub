@@ -83,6 +83,11 @@ class Settings(BaseSettings):
     # against this repo's own voice samples is required before trusting this value in production
     # (see audio/voice_identity.py's module docstring).
     voice_identity_match_cos: float = 0.82
+    # Phase B (unification plan): run the post-TTS voice-identity retry loop
+    # (tts/identity_gate.py) on Stage 5's chosen takes. Requires torch/transformers for the
+    # WavLM-SV embedding; silently skipped (logged once) when those aren't available, same as
+    # the registry match in stages/speakers.py already does.
+    verify_tts_voice_identity: bool = True
     neural_gender: bool = True
     neural_gender_model: str = "alefiury/wav2vec2-large-xlsr-53-gender-recognition-audio"
     face_gender: bool = True

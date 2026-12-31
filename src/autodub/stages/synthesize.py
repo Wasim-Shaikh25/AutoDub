@@ -86,6 +86,7 @@ from autodub.tts.guard import (
     score_take,
     tighter_tts_params,
 )
+from autodub.tts.identity_gate import MAX_IDENTITY_RETRIES, tts_identity_gate
 from autodub.tts.parallel import synthesize_jobs_parallel
 
 logger = logging.getLogger(__name__)
@@ -324,6 +325,16 @@ def run_synthesize(
             settings,
             cached_ids,
             window_by_id,
+            tts_owned,
+            workers=workers,
+            faults=faults,
+        )
+        tts_owned = _guard_voice_identity_takes(
+            prepared,
+            settings,
+            cached_ids,
+            window_by_id,
+            refs,
             tts_owned,
             workers=workers,
             faults=faults,
@@ -1842,12 +1853,11 @@ def _guard_runaway_takes(
             item["tts_guard"]["chosen_attempt"] = chosen.attempt
             item["tts_guard"]["chosen_duration"] = chosen.duration
             item["tts_guard"]["runaway"] = chosen.runaway
-            # TODO(phase-b, unification plan): this loop is a duration/runaway gate only (see
-            # tts/guard.py) -- no per-line post-TTS voice-identity re-verification happens here.
-            # Phase A (this change) adds the fingerprint registry (audio/voice_identity.py) the
-            # gate needs, but the gate itself -- tts_identity_gate()'s re-embed/cosine-compare/
-            # rerender loop, wired through a not-yet-ported late-line timing guard so a rerender
-            # can't reintroduce a late-line regression -- is Phase B's job, not this one's.
+            # Phase B (unification plan) resolves this seam: per-line post-TTS voice-identity
+            # re-verification now runs in _guard_voice_identity_takes (called right after this
+            # loop and _guard_unintelligible_takes finish, from run_stage5), wired through
+            # tts/timing_guard.py's late-line guard so a rerender can't reintroduce the
+            # late-line regression layer_pipeline items 48/50/51 already fixed once.
             if item["seg"].id in cached_ids:
                 cached_ids.discard(item["seg"].id)
                 item.pop("cached", None)
@@ -1861,6 +1871,144 @@ def _guard_runaway_takes(
     finally:
         pass
     # Never hand a newly built main-process TTS instance to later rewrite work.
+    return tts
+
+
+def _guard_voice_identity_takes(
+    prepared: list[dict],
+    settings: Settings,
+    cached_ids: set[str],
+    window_by_id: dict,
+    refs: dict,
+    tts: TTSBackend | None,
+    *,
+    workers: int,
+    faults: list[dict],
+) -> TTSBackend | None:
+    """Post-TTS voice-identity retry loop (Phase B, unification plan).
+
+    Re-embeds each line's chosen raw take (after the duration and intelligibility guards have
+    already run) and, if it is closer to another character's reference voice than its own,
+    rerenders with tighter params -- bounded by MAX_IDENTITY_RETRIES -- via
+    ``tts.identity_gate.tts_identity_gate``. Every rerender is checked by that gate against
+    ``tts.timing_guard.fits_available_window`` before being accepted, so this loop can never
+    accept a rerender that blows the line's placement window or late-tolerance budget.
+
+    Builds on Phase A's WavLM-SV registry (``audio/voice_identity.py``); silently a no-op (one
+    warning, not per-line) when torch/transformers aren't available, or when fewer than two
+    characters' reference clips can be embedded (nothing to be mismatched against).
+    """
+    if not bool(getattr(settings, "verify_tts_voice_identity", True)):
+        return tts
+    try:
+        from autodub.audio.voice_identity import MATCH_COS_THRESHOLD, embed_speaker
+    except Exception as exc:  # pragma: no cover - import should always succeed
+        logger.warning("Voice-identity gate unavailable (import failed): %s", exc)
+        return tts
+
+    fp_cache: dict[str, np.ndarray | None] = {}
+
+    def _speaker_fp(speaker: str, ref_path) -> np.ndarray | None:
+        if speaker in fp_cache:
+            return fp_cache[speaker]
+        fp = None
+        if ref_path:
+            try:
+                ref_audio, ref_sr = load_wav(Path(ref_path))
+                fp = embed_speaker(to_mono(ref_audio), ref_sr)
+            except Exception as exc:  # noqa: BLE001 - e.g. torch/transformers missing
+                logger.warning("Voice-identity gate: could not embed reference for %s: %s", speaker, exc)
+        fp_cache[speaker] = fp
+        return fp
+
+    all_fps: dict[str, np.ndarray] = {}
+    for speaker, ref_path in (refs or {}).items():
+        fp = _speaker_fp(speaker, ref_path)
+        if fp is not None:
+            all_fps[speaker] = fp
+
+    if len(all_fps) < 2:
+        # Nothing to be mismatched against (0 or 1 embeddable character): the gate is a no-op.
+        return tts
+
+    threshold = float(getattr(settings, "voice_identity_match_cos", MATCH_COS_THRESHOLD))
+
+    for item in prepared:
+        raw_path = Path(item["raw_path"])
+        if not raw_path.exists():
+            continue
+        seg = item["seg"]
+        own_fp = all_fps.get(seg.speaker)
+        if own_fp is None:
+            continue
+        other_fps = {k: v for k, v in all_fps.items() if k != seg.speaker}
+        if not other_fps:
+            continue
+        try:
+            dub_audio, dub_sr = load_wav(raw_path)
+        except Exception:
+            continue
+        dub_mono = to_mono(dub_audio)
+        window = float(window_by_id.get(seg.id, seg.duration) or seg.duration)
+        own_duration = float(seg.duration)
+
+        def _rerender(attempt_no: int, item=item) -> np.ndarray | None:
+            mapped = item.get("mapped") or {}
+            params = tighter_tts_params(
+                exaggeration=float(mapped.get("exaggeration") or settings.chatterbox_exaggeration),
+                cfg_weight=float(mapped.get("cfg_weight") or settings.chatterbox_cfg),
+                attempt=attempt_no,
+            )
+            retry_text = clean_tts_punctuation(item.get("text") or "")
+            retry_path = Path(item["raw_path"]).with_name(f"{item['seg'].id}_idgate{attempt_no}.wav")
+            job = _tts_job(item, retry_text, retry_path, settings, job_id=f"{item['seg'].id}_idgate{attempt_no}")
+            job["exaggeration"] = params["exaggeration"]
+            job["cfg_weight"] = params["cfg_weight"]
+            job["temperature"] = params["temperature"]
+            try:
+                retry_tts = tts or _cached_stage5_tts(settings)
+                synthesize_jobs_parallel([job], settings, workers=1, tts=retry_tts)
+                _trim_wav_path(retry_path, item, settings)
+                audio, _sr = load_wav(retry_path)
+                return to_mono(audio)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning(
+                    "Voice-identity rerender %s for %s failed: %s", attempt_no, item["seg"].id, exc
+                )
+                faults.append(
+                    {
+                        "segment_id": item["seg"].id,
+                        "stage": 5,
+                        "error": f"voice_identity_rerender: {exc}",
+                        "fallback": "previous_take",
+                    }
+                )
+                return None
+
+        result = tts_identity_gate(
+            embed_speaker,
+            dub_mono,
+            dub_sr,
+            own_fp,
+            other_fps,
+            available_window_s=window,
+            own_source_duration_s=own_duration,
+            rerender=_rerender,
+            max_retries=MAX_IDENTITY_RETRIES,
+            threshold=threshold,
+        )
+        item["tts_voice_identity"] = result.ledger
+        if result.replaced:
+            save_wav(raw_path, result.wav, dub_sr)
+            if seg.id in cached_ids:
+                cached_ids.discard(seg.id)
+                item.pop("cached", None)
+        if result.status == "FLAG":
+            logger.warning(
+                "Voice-identity gate FLAG for %s after %s attempt(s)",
+                seg.id,
+                result.ledger.get("attempts"),
+            )
     return tts
 
 
