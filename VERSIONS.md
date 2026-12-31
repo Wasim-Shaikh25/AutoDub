@@ -10,6 +10,45 @@ and `NOTES.md`.
 of experimental, feature-by-feature work. This file starts a fresh, append-only ledger for
 every version released from here on, each with one clear explanation.
 
+### 1.12.0 — 2026-12-31
+
+**What this is**: Phase A of the `pipeline/layer_pipeline` -> `src/autodub` unification plan
+(`pipeline/layer_pipeline/UNIFICATION_PLAN.md`, PR #83) — voice identity & per-character stems.
+MINOR, not PATCH: this adds a genuine new capability (`src/autodub` had none of this before),
+not a bugfix to existing behavior.
+
+- **New `src/autodub/audio/char_stems.py`** — per-character audio-source separation, ported from
+  `pipeline/layer_pipeline`'s `_shared/char_stems.py`: speech-activity detection, short-window
+  WavLM-SV clustering, SepFormer-based overlap-region separation, and the character-stem
+  assembly/pruning/merge passes. `src/autodub`'s diarization clusters speakers but never
+  separated overlapping audio into individual stems before this.
+- **New `src/autodub/audio/voice_identity.py`** — replaces `stages/speakers.py`'s `VoiceBank`
+  (a hand-built MFCC+F0 fingerprint, cosine-matched at a hard-coded `threshold=0.94`, written
+  once per speaker and never re-checked per line) with a WavLM-SV embedding registry
+  (`VoiceIdentityRegistry`), ported from `_shared/voice_fingerprint_gate.py`. Keeps
+  `VoiceBank.match()`'s cross-episode-reuse *behavior* (same-gender filter, best-cosine match,
+  reuse the matched speaker's reference clip), re-targeted at the new embedding space.
+  **`MATCH_COS_THRESHOLD`/`Settings.voice_identity_match_cos` (0.82) is an explicit, documented
+  placeholder, not a verified number** — neither layer_pipeline's `0.82` nor `VoiceBank`'s old
+  `0.94` is valid in this new embedding space; a real recalibration pass against this repo's own
+  voice samples is still needed (see that module's docstring).
+- **New `src/autodub/audio/voice_reference.py`** — merges `speakers.py`'s existing reference
+  scoring (`best_reference`/`expressiveness`, formerly private `_best_reference`/
+  `_expressiveness`) with two ported quality fixes `speakers.py` had no equivalent for:
+  `find_misassigned`/`strong_match` (catch a low-F0 outlier inside an otherwise high-pitched
+  character, and let a fingerprint match override a disagreeing gender vote) and the
+  SNR-based double-denoise pass (`MIN_REF_SNR_DB = 18.0`, layer_pipeline item 25's "robotic
+  voice" fix) in `build_reference_audio`.
+- `stages/speakers.py` updated to call the new modules (`VoiceIdentityRegistry` in place of
+  `VoiceBank`, `voice_reference.best_reference` in place of the old private helpers).
+- **Not ported** (left for Phase B per the unification plan): `tts_identity_gate()`'s post-TTS
+  retry loop, and the full episode-wide `fallback_reference()` search. A `# TODO(phase-b)`
+  marks the seam in `stages/synthesize.py`'s TTS-guard loop.
+- `tests/test_batch_b_regressions.py`'s old `VoiceBank` test updated to exercise
+  `VoiceIdentityRegistry`'s equivalent gender-gating behavior (via a monkeypatched deterministic
+  embedding function, since the real WavLM-SV model needs network/GPU access this sandbox
+  doesn't reliably have for a unit test).
+
 ### 1.11.4 — 2026-12-31
 
 **What this is**: closes `ISSUES.md` **#85** (monolith breakup of M's entry point), and fixes

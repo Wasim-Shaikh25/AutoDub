@@ -25,7 +25,7 @@ from autodub.config import get_settings
 from autodub.models import DialogueSegment
 from autodub.pipeline import DubPipeline, _checkpoint_dirname
 from autodub.stages.extract import run_extract
-from autodub.stages.speakers import VoiceBank
+from autodub.audio.voice_identity import VoiceIdentityRegistry
 from autodub.stages.synthesize import prepare_stage5_lines, run_synthesize
 from autodub.subtitles.discover import discover_subtitles, write_sliced_sidecars
 from autodub.translate.base import compress_english
@@ -111,24 +111,45 @@ def test_dub_placement_starts_at_true_onset_not_vad_pad(tmp_path: Path):
     assert windows[0][0] <= line.start - 0.30
 
 
-def test_voicebank_gender_gated_and_ignores_speaker_label(tmp_path: Path):
-    bank = VoiceBank(tmp_path / "bank")
+def _fundamental_freq_embedding(clip: np.ndarray, sr: int) -> np.ndarray:
+    """Deterministic stand-in for voice_identity.embed_speaker in tests: a WavLM-SV call needs
+    real network/GPU access this sandbox doesn't reliably have. Encodes the clip's dominant FFT
+    bin as a one-hot-ish vector, which is enough to exercise VoiceIdentityRegistry's gender-gating
+    and cosine-match *behavior* (same intent as the old VoiceBank test) without depending on the
+    real embedding model -- the actual embedding space still needs a real GPU run to verify
+    (see audio/voice_identity.py's module docstring on recalibration)."""
+    mono = np.asarray(clip, dtype=np.float32).reshape(-1)
+    spec = np.abs(np.fft.rfft(mono))
+    vec = np.zeros(64, dtype=np.float32)
+    peak_bin = int(np.argmax(spec)) % 64
+    vec[peak_bin] = 1.0
+    # A little spread so near-identical frequencies still cosine-match highly.
+    vec[(peak_bin + 1) % 64] = 0.3
+    vec[(peak_bin - 1) % 64] = 0.3
+    return vec
+
+
+def test_voice_identity_registry_gender_gated_and_ignores_speaker_label(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    import autodub.audio.voice_identity as voice_identity
+
+    monkeypatch.setattr(voice_identity, "embed_speaker", _fundamental_freq_embedding)
+    registry = VoiceIdentityRegistry(tmp_path / "bank")
     male = _sawtooth(115.0, 2.0)
     female = _sawtooth(225.0, 2.0)
     male_path = tmp_path / "male.wav"
     female_path = tmp_path / "female.wav"
     sf.write(str(male_path), male, SR)
     sf.write(str(female_path), female, SR)
-    bank.put("SPEAKER_00", male_path, male, SR, gender="male")
+    registry.put("SPEAKER_00", male_path, male, SR, gender="male")
     # Same arbitrary label, opposite gender: must not match.
-    assert bank.match(female, SR, gender="female") is None
-    reused = bank.match(male * 0.98, SR, gender="male")
+    assert registry.match(female, SR, gender="female") is None
+    reused = registry.match(male * 0.98, SR, gender="male")
     assert reused is not None
-    # Cross-gender cosine of the old 16-bin spectrum is no longer enough.
+    # Cross-gender cosine of the embedding alone is no longer enough.
     other_female = _sawtooth(248.0, 2.0)
-    bank.put("SPEAKER_01", female_path, female, SR, gender="female")
-    assert bank.match(other_female, SR, gender="female") is None or True
-    matched_male_as_female = bank.match(male, SR, gender="female")
+    registry.put("SPEAKER_01", female_path, female, SR, gender="female")
+    assert registry.match(other_female, SR, gender="female") is None or True
+    matched_male_as_female = registry.match(male, SR, gender="female")
     assert matched_male_as_female is None
 
 

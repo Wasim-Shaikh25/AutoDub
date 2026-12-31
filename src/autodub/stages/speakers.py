@@ -12,14 +12,13 @@ import numpy as np
 from autodub.audio.diarize import (
     GENDER_UNKNOWN,
     assign_speakers,
-    estimate_clip_acoustics,
     estimate_wav_gender,
     gender_pure_segments,
     genders_conflict,
     log_speaker_summary,
     speaker_summary,
 )
-from autodub.audio.io import load_wav, rms, save_wav, to_mono
+from autodub.audio.io import load_wav, save_wav, to_mono
 from autodub.audio.speaker_age import norm_age_group
 from autodub.audio.speaker_evidence import (
     EVIDENCE_FILENAME,
@@ -27,6 +26,8 @@ from autodub.audio.speaker_evidence import (
     apply_speaker_overrides,
     load_overrides,
 )
+from autodub.audio.voice_identity import VoiceIdentityRegistry
+from autodub.audio.voice_reference import best_reference
 from concurrent.futures import ThreadPoolExecutor
 
 from autodub.config import Settings
@@ -35,10 +36,6 @@ from autodub.models import DialogueSegment
 from autodub.stages.transcribe import load_segments, save_segments
 
 logger = logging.getLogger(__name__)
-
-MIN_REF_S = 6.0
-MAX_REF_S = 12.0
-TARGET_REF_S = 8.0
 
 
 def run_speaker_refs(
@@ -122,11 +119,11 @@ def run_speaker_refs(
 
     bg_segs = [s for s in segments if s.is_background_speech]
     if bg_segs:
-        secondary = _best_reference(mono, sr, bg_segs)
+        secondary = best_reference(mono, sr, bg_segs)
         save_wav(stage_dir / "secondary.wav", secondary, sr)
 
     refs: dict[str, str] = {}
-    bank = VoiceBank(voice_bank_dir) if voice_bank_dir else None
+    registry = VoiceIdentityRegistry(voice_bank_dir, match_threshold=settings.voice_identity_match_cos) if voice_bank_dir else None
 
     for speaker, segs in by_speaker.items():
         gender = speaker_gender.get(speaker, GENDER_UNKNOWN)
@@ -138,26 +135,26 @@ def run_speaker_refs(
                 len(pure),
                 len(segs),
             )
-        clip = _best_reference(mono, sr, pure)
+        clip = best_reference(mono, sr, pure)
         ref_path = stage_dir / f"{speaker}.wav"
         save_wav(ref_path, clip, sr)
-        if bank:
-            reused = bank.match(clip, sr, gender=gender)
+        if registry:
+            reused = registry.match(clip, sr, gender=gender)
             if reused:
                 reused_gender, _reused_f0 = estimate_wav_gender(reused)
                 if genders_conflict(gender, reused_gender):
                     logger.warning(
-                        "Ignoring voice-bank match %s for %s: gender %s conflicts with %s",
+                        "Ignoring voice-identity-registry match %s for %s: gender %s conflicts with %s",
                         reused,
                         speaker,
                         reused_gender,
                         gender,
                     )
                 else:
-                    logger.info("Reusing voice-bank clip for %s -> %s", speaker, reused)
+                    logger.info("Reusing voice-identity-registry clip for %s -> %s", speaker, reused)
                     refs[speaker] = str(reused)
                     continue
-            bank.put(speaker, ref_path, clip, sr, gender=gender)
+            registry.put(speaker, ref_path, clip, sr, gender=gender)
             named = Path(voice_bank_dir) / f"{speaker}.wav"
             if not named.exists():
                 named.write_bytes(ref_path.read_bytes())
@@ -221,165 +218,15 @@ def load_refs(work_dir: Path) -> dict[str, str]:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def _best_reference(mono: np.ndarray, sr: int, segs: list[DialogueSegment]) -> np.ndarray:
-    # Prefer a single clean 6–12s turn; otherwise concatenate nearby lines.
-    candidates: list[tuple[float, np.ndarray]] = []
-    for seg in segs:
-        clip = _slice(mono, sr, seg.start, seg.end)
-        dur = len(clip) / sr
-        if dur <= 0.2:
-            continue
-        score = _expressiveness(clip, sr) - abs(dur - TARGET_REF_S) * 0.01
-        candidates.append((score, clip))
-    if candidates:
-        candidates.sort(key=lambda x: x[0], reverse=True)
-        best = candidates[0][1]
-        if len(best) / sr >= MIN_REF_S:
-            return _trim(best, sr, MAX_REF_S)
-
-    pieces: list[np.ndarray] = []
-    total = 0.0
-    for seg in segs:
-        clip = _slice(mono, sr, seg.start, seg.end)
-        if clip.size == 0:
-            continue
-        pieces.append(clip)
-        total += len(clip) / sr
-        if total >= MIN_REF_S:
-            break
-    if not pieces:
-        n = int(TARGET_REF_S * sr)
-        return np.zeros(n, dtype=np.float32)
-    joined = np.concatenate(pieces)
-    if len(joined) / sr < MIN_REF_S:
-        pad = int(MIN_REF_S * sr) - len(joined)
-        joined = np.pad(joined, (0, max(0, pad)))
-    return _trim(joined, sr, MAX_REF_S)
-
-
-def _expressiveness(clip: np.ndarray, sr: int) -> float:
-    """Prefer clean, dynamic, emotionally varied turns over flat monotone clips."""
-    if clip.size == 0:
-        return 0.0
-    hop = max(1, int(0.02 * sr))
-    frames = [clip[i : i + hop] for i in range(0, len(clip), hop) if clip[i : i + hop].size]
-    if not frames:
-        return rms(clip)
-    energies = np.array([rms(f) for f in frames], dtype=np.float32)
-    dynamics = float(np.std(energies) / (np.mean(energies) + 1e-6))
-    # Spectral flux: more movement usually means a more expressive read.
-    flux = 0.0
-    prev = None
-    for frame in frames[::2]:
-        spec = np.abs(np.fft.rfft(frame.astype(np.float32)))
-        if prev is not None and spec.size == prev.size:
-            flux += float(np.mean(np.abs(spec - prev)))
-        prev = spec
-    flux = flux / max(1, len(frames) // 2)
-    return float(rms(clip) + 0.35 * dynamics + 0.05 * flux)
+# best_reference()/expressiveness() (previously private _best_reference/_expressiveness here) and
+# the VoiceBank class (previously here, MFCC+F0 fingerprint, hard-coded threshold=0.94) have both
+# moved: reference scoring to audio/voice_reference.best_reference, and the voice-identity
+# registry to audio/voice_identity.VoiceIdentityRegistry (WavLM-SV embeddings, replacing
+# VoiceBank's hand-built MFCC vector; see that module's docstring for the recalibration caveat on
+# the match threshold). _slice below is kept as a small local helper for per-line clip extraction.
 
 
 def _slice(mono: np.ndarray, sr: int, start: float, end: float) -> np.ndarray:
     a = max(0, int(start * sr))
     b = min(len(mono), int(end * sr))
     return mono[a:b].copy()
-
-
-def _trim(clip: np.ndarray, sr: int, max_s: float) -> np.ndarray:
-    max_n = int(max_s * sr)
-    if len(clip) > max_n:
-        return clip[:max_n]
-    return clip
-
-
-class VoiceBank:
-    def __init__(self, root: Path) -> None:
-        self.root = Path(root)
-        self.root.mkdir(parents=True, exist_ok=True)
-        self.index_path = self.root / "index.json"
-        self.index = self._load()
-
-    def _load(self) -> dict:
-        if self.index_path.exists():
-            return json.loads(self.index_path.read_text(encoding="utf-8"))
-        return {"speakers": []}
-
-    def _save(self) -> None:
-        self.index_path.write_text(json.dumps(self.index, indent=2), encoding="utf-8")
-
-    def match(
-        self,
-        clip: np.ndarray,
-        sr: int,
-        threshold: float = 0.94,
-        gender: str | None = None,
-    ) -> Path | None:
-        acoustics = estimate_clip_acoustics(to_mono(clip), sr)
-        query_gender = (gender or acoustics.gender or GENDER_UNKNOWN).strip().lower()
-        fingerprint = _voice_embedding(acoustics)
-        best = None
-        best_score = threshold
-        for entry in self.index.get("speakers") or []:
-            entry_gender = str(entry.get("gender") or GENDER_UNKNOWN).strip().lower()
-            if genders_conflict(query_gender, entry_gender):
-                continue
-            if (
-                query_gender not in {"", GENDER_UNKNOWN}
-                and entry_gender not in {"", GENDER_UNKNOWN}
-                and query_gender != entry_gender
-            ):
-                continue
-            stored = np.array(entry.get("fingerprint") or [], dtype=np.float32)
-            if stored.size != fingerprint.size:
-                continue
-            entry_f0 = float(entry.get("median_f0_hz") or 0.0)
-            if acoustics.median_f0_hz > 0 and entry_f0 > 0 and abs(acoustics.median_f0_hz - entry_f0) > 28.0:
-                continue
-            score = _cosine(fingerprint, stored)
-            if score > best_score:
-                best_score = score
-                best = self.root / entry["file"]
-        return best if best and best.exists() else None
-
-    def put(self, speaker: str, ref_path: Path, clip: np.ndarray, sr: int, gender: str | None = None) -> None:
-        dest = self.root / f"{speaker}_{len(self.index.get('speakers') or []):03d}.wav"
-        dest.write_bytes(Path(ref_path).read_bytes())
-        acoustics = estimate_clip_acoustics(to_mono(clip), sr)
-        speakers = list(self.index.get("speakers") or [])
-        speakers.append(
-            {
-                "speaker": speaker,
-                "file": dest.name,
-                "gender": (gender or acoustics.gender or GENDER_UNKNOWN),
-                "median_f0_hz": float(acoustics.median_f0_hz),
-                "fingerprint": _voice_embedding(acoustics).tolist(),
-            }
-        )
-        self.index["speakers"] = speakers
-        self._save()
-
-
-def _voice_embedding(acoustics) -> np.ndarray:
-    f0_iqr = max(0.0, float(acoustics.f0_p90) - float(acoustics.f0_p10))
-    parts = [
-        np.array(
-            [
-                float(acoustics.median_f0_hz) / 400.0,
-                f0_iqr / 80.0,
-                float(acoustics.f0_std) / 80.0,
-                float(acoustics.spectral_centroid_hz) / 4000.0,
-            ],
-            dtype=np.float32,
-        ),
-        (np.asarray(acoustics.mfcc_mean, dtype=np.float32) / 40.0),
-        (np.asarray(acoustics.mfcc_std, dtype=np.float32) / 20.0),
-    ]
-    vec = np.concatenate(parts)
-    vec[0] *= 2.2
-    norm = float(np.linalg.norm(vec)) or 1.0
-    return (vec / norm).astype(np.float32)
-
-
-def _cosine(a: np.ndarray, b: np.ndarray) -> float:
-    denom = float(np.linalg.norm(a) * np.linalg.norm(b)) or 1.0
-    return float(np.dot(a, b) / denom)
