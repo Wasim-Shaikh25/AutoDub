@@ -352,3 +352,137 @@ stub 88→?, diarize/intelligibility/prosody/qa/stages touched too.
 **asr/ + discovery/ complete: 6/6 files read.**
 
 ---
+## Package: `audio/` (part 1)
+
+### `audio/__init__.py` (18 lines) — re-exports; none found.
+
+### `audio/align.py` (253 lines) — read in full
+- Purpose: snap ASR segments to true acoustic bounds via VAD; split on internal gaps;
+  separate overlaps; compute bleed windows; vad_alignment.json read/write.
+- Findings:
+  - **F-003 CONFIRMED → HIGH**: `vad_alignment.json` is produced here (whole-episode
+    times) and consumed by `stages/assemble.py:48 load_bleed_windows(work_dir)`. The
+    chunks seeder copies it verbatim into a chunk's stage2 while segments.json is shifted
+    by -k → chunk runs apply whole-episode bleed windows to a 0-based timeline:
+    suppression at wrong times + missed real bleed. Real business-logic bug in chunk mode.
+    Same concern for subtitle_meta.json / subtitle_crosscheck.json / asr_telemetry.json
+    copies (consumers checked later).
+  - **F-026** (medium, confirmed, duplication/hardcoded-value): module constants
+    `DEFAULT_PAD_S=0.35`, `search_s=0.70`, `DEFAULT_MIN_GAP_S=0.04`,
+    `INTERNAL_GAP_SPLIT_S=0.90` duplicate Settings fields `vad_pad_s`, `vad_search_s`,
+    `same_speaker_gap_ms` (40ms), `pause_split_s` — verify transcribe.py passes settings;
+    if not, those Settings fields are dead config (see Settings audit).
+  - nit: line 62 comment "Pad unsubtitled Korean" — stale Korean-specific wording post-
+    generalization (cosmetic; lang-section note).
+  - `_speech_pieces_in_window` a==0 start-offset quirk verified harmless (<10ms).
+
+### `audio/bleed.py` (188 lines) — read in full
+- Purpose: vocal-bleed suppression on BGM stem — vocal-aware spectral gate + time-domain
+  subtraction blended 62/38 inside padded windows.
+- Findings: constants carry rationale comments (v8 hole regression documented).
+  np.hanning OK under pinned numpy<2. `_resample_stereo` linear interp — duplicated
+  resample helper (cross-file note: also buses.py, cinema.py x2, diarize._resample_linear,
+  chunks _merge_wavs... roughly 5 local resamplers).
+
+### `audio/buses.py` (187 lines) — read in full
+- Purpose: non-speech vocal recovery (laughs/breaths kept, residual speech muted), room-
+  tone hole filling, master-bus glue comp+limiter, leak mask.
+- Findings:
+  - `source_speech_leak_mask` docstring says "leftover Korean speech" — stale wording
+    (lang-section cosmetic).
+  - `load_optional_stem` resample = 2nd duplicated linear resampler.
+  - Leak-detector thresholds (f0≥80, harmonic≥0.42, crest<6.5, thresh*1.15) — calibrated
+    constants, documented.
+
+### `audio/char_stems.py` (750 lines) — read in full (CONFIRMED ORPHAN, ISSUES #102)
+- Purpose: per-character overlap separation (VAD windows → WavLM-SV clustering →
+  SepFormer overlap splits → per-character stems) + dub-side stem stacking.
+- Findings:
+  - **F-027** (low, confirmed, bug — latent): `load_sepformer` hardcodes
+    `run_opts={"device": "cpu"}` — whenever this gets wired (ISSUE-102), SepFormer runs
+    CPU-only even on GPU pods. Deliberate or oversight? Latent until wired.
+  - Orphan status re-confirmed: no production call sites (per template + repo docs).
+  - Calibrated constants carry "not yet recalibrated" caveats — honest.
+  - SpeechBrain SepFormer import is lazy; check packaging: is `speechbrain`/`librosa`
+    in pyproject deps? (packaging item.)
+
+### `audio/cinema.py` (158 lines) — read in full
+- Purpose: per-clip cinema blend — spectrum match to original, air rolloff, early
+  reflections, edge fades.
+- Findings:
+  - `blend_clip_for_cinema` silently keeps native sr when caller passes mismatched
+    sample_rate — documented.
+  - Two more inline nearest-neighbor resamplers (ref path) — same duplication note.
+  - Per-layer constants (wet 0.08/0.16, air 0.18/0.28, delay 18/28ms) documented.
+
+### `audio/diarize.py` (1416 lines) — read in full
+- Purpose: ungated acoustic speaker clustering — YIN F0 (+CUDA batch path), MFCC feature
+  vectors, gender guards, fragment consolidation, gender locks, evidence fusion hookup.
+- Findings:
+  - **F-028** (nit, confirmed, dead-code): `TARGET_SPEAKER_MIN=6` and `_feature_spread()`
+    defined but never referenced anywhere.
+  - `assign_speakers(..., llm_adapter=None)` forwards to `speaker_age.fuse_all_ages` —
+    verified both call sites (transcribe.py:245-249, speakers.py:61-69) pass
+    `build_llm_adapter(settings) if settings.age_estimation else None`. PR-91 wiring REAL.
+  - `consolidate_fragmented_speakers` `fragment` predicate mixes `or`/`and` without
+    parens — reads as `dur<=2.4 or (lines<=2 and dur<4.0)` — intended, but fragile (nit).
+  - CPU YIN `_yin_frame` vs CUDA `_f0_from_cmnd` duplicate the cmnd scan logic —
+    necessary-evil duplication (note).
+  - `_split_bucket`/`_split_mixed_gender_clusters` gender guards internally consistent.
+
+### `audio/dynamics.py` (164 lines) — read in full
+- Purpose: feed-forward comp (soft knee), tanh soft limiter, envelope followers, RMS norm.
+- Findings: none found (soft-knee math verified).
+
+### `audio/emotion_dims.py` (132 lines) — read in full (unwired by design — Phase D)
+- Purpose: audeering wav2vec2 A/D/V + 1024-d embedding wrapper; neutral fallback, never
+  raises.
+- Findings:
+  - `torch.load(pytorch_model.bin)` fallback path — fine under the repo's
+    TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD env, worth noting (weights-unverified-by-torch path).
+  - head state keys `classifier.*` assumed — unverified mapping but failure is caught by
+    the never-raises contract; downstream sees neutral 0.5s (note, not a bug).
+
+### `audio/envelope.py` (96 lines) — read in full
+- Purpose: intensity-envelope transfer original→TTS with bounded gain + floor rescue.
+- Findings: none found.
+
+### `audio/face_gender.py` (132 lines) — read in full
+- Purpose: InsightFace gender+age voter over single-face frames; OpenCV seek per sample;
+  abstains gracefully.
+- Findings: none found (cache keyed by 10ms quanta; `voter.close` attached for cleanup).
+
+### `audio/ffmpeg.py` (636 lines) — read in full
+- Purpose: ffmpeg/ffprobe wrappers w/ retry+timeout, AV-start-time probing/alignment,
+  loudnorm two-pass, mux (copy→re-encode→NVENC→libx264 chain), atempo filter builder.
+- Findings:
+  - **F-029** (low, confirmed, dead-code+bug): `mux_video` line 475
+    `audio_codec = "aac" if suffix in {".mp4",".m4v",".mov"} else "aac"` — both branches
+    identical (dead conditional); and for `.webm`/`.mkv` outputs AAC is still passed —
+    mkv accepts AAC, but **WebM does not** (opus/vorbis only) → mux fails, re-encode
+    fallback uses the same codec → fails again. Verify if any output path can produce
+    .webm (check assemble.py output suffix).
+  - retries_exhausted flag + FFmpegTimeout in no_retry — consistent nested-retry design.
+  - `delay_wav_for_video_start`/`normalize_container_pts`/`align_wav_to_video_timeline`
+    verified consistent with the t=0-first-frame convention the rest of the repo uses.
+
+### `audio/flow.py` (142 lines) — read in full
+- Purpose: per-minute flow report (dialogue/music levels, voice switches, drift, clicks).
+- Findings: none found.
+
+### `audio/gating.py` (179 lines) — read in full
+- Purpose: 3-layer segment classification (foreground/bg-speech/ambient) from active-RMS
+  SNR + ASR intelligibility; sets original_db/target_db.
+- Findings:
+  - **F-030** (medium, confirmed, duplication/hardcoded-value): defaults
+    `asr_min_logprob=-1.0`, `asr_max_no_speech=0.45` — a THIRD set of values for the same
+    quantities (Settings: -1.2/0.65; hallucination defaults: -1.2/0.65; here: -1.0/0.45).
+    If the caller doesn't thread Settings, these are silently different gates. Verify
+    transcribe.py's call. `fg_snr_db`/`bg_speech_snr_db` do match Settings (8.0/3.0).
+  - `_looks_like_laugh_or_murmur` token list is English-only, applied unconditionally —
+    lang-section note (laugh/murmur detection blind for non-EN transcripts).
+  - `classify_vocal_roles` compat alias — check for remaining callers (possible dead).
+
+### `audio/hwcodec.py` (73 lines) — read in full
+- Purpose: lru_cached NVDEC/NVENC probes + encoder pick.
+- Findings: none found.
