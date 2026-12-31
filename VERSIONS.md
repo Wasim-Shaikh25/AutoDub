@@ -741,9 +741,24 @@ break the `v3.2` reproducibility baseline (`HANDOFF.md` item 18).
 
 <!-- Newest first. Add new entries directly below this line, above 1.0.0. -->
 
-### 1.8.2 — 2026-12-31
+### 1.16.1 — 2026-12-31
 
 **Status: current stable**
+
+**What this is**: two docs-only fixes. (1) Merging PR #83 (the unification plan doc)
+after Phase E's deletion of `pipeline/layer_pipeline/` had already landed accidentally
+resurrected a single file at that deleted path — `pipeline/layer_pipeline/
+UNIFICATION_PLAN.md`. Moved to `docs/UNIFICATION_PLAN.md`; the resurrected directory is
+removed again. (2) Added a full documentation index to `AGENTS.md` — every `.md` file
+in the repo, what it's for, and whether it's a living document or a historical record —
+plus rewrote the stale "two separate products" section to reflect that
+`pipeline/layer_pipeline/` no longer exists. Also adds `AUDIT_LINE_BY_LINE.md`, a new
+file-by-file audit checklist template for `src/autodub/` (in progress, not yet filled
+in).
+
+**Why PATCH**: docs and a stray-file relocation only, no code behavior change.
+
+### 1.8.2 — 2026-12-31
 
 **What this is**: naming-cleanup refactor of the actively-maintained experimental
 pipeline code under `pipeline/layer_pipeline/v3.x/v3.5.3/` (`M`) and

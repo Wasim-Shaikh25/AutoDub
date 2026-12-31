@@ -27,22 +27,127 @@ patches. Nothing under `ISSUES/` is wired into the real pipeline or imported by 
 
 Full detail: `ISSUES/README.md`.
 
-## Two separate products in this repo — do not merge their trees
+## One product now — `pipeline/layer_pipeline/` is gone
 
-- `src/autodub/` — the shipped CLI + web UI product (`autodub` command, Docker image,
-  RunPod deployment via `RUNPOD_GUIDE.md`). Issue history: `ISSUES_AND_SOLUTIONS.md`.
-- `pipeline/layer_pipeline/` (on `feature/clean-versioning`; `experiments/layer_pipeline/`
-  on `main`) — the experimental Korean-drama dubbing pipeline this session's work
-  lives in. Issue tracker: `ISSUES.md`. **Not yet ported into `src/autodub/`** — see
-  `HANDOFF.md`.
+Until the 5-phase unification effort (Phases A–E, see `docs/UNIFICATION_PLAN.md`),
+this repo held two separate trees: `src/autodub/` (the shipped CLI + web UI product)
+and `pipeline/layer_pipeline/` (a 447-file experimental pipeline, called
+`experiments/layer_pipeline/` on `main`, where most of this project's real fix work
+actually happened). **That is no longer true.** Phase E deleted
+`pipeline/layer_pipeline/` entirely after Phases A–D ported every genuinely-working
+mechanism from it into `src/autodub/` — voice identity/stems, TTS selection/timing/
+identity-gate, sync late-tolerance/overlap-audio/emotion-fusion, discovery/nonverbal
+wiring. `src/autodub/` is now the one real codebase.
 
-These are kept as separate top-level trees on purpose, not an accident of history.
-Do not move one into the other, and do not merge their issue trackers or RunPod guides
-into one file — they track genuinely different things for genuinely different
-products. If a doc file looks redundant, check which product it belongs to first.
+**This matters for reading old docs**: `ISSUES.md`, `HANDOFF.md`, and
+`docs/UNIFICATION_PLAN.md` all talk about `pipeline/layer_pipeline/` extensively — that
+tree no longer exists on `feature/clean-versioning`. Those files are historical
+records of how the unification happened, not a description of where code lives today.
+See the Documentation Index below for what's current vs. historical.
+
+`main` still has the old, unmerged `experiments/layer_pipeline/` tree and its own,
+differently-restructured `ISSUES.md` — that branch has not been touched by this
+unification effort yet (see `docs/UNIFICATION_PLAN.md` and `VERSIONS.md` for the plan
+to eventually promote `feature/clean-versioning` to `main`).
 
 ## Naming conventions
 
 No version-baked or cryptic naming (`_v34`, `_v353`, `layer_dub_v35.py`-style
 prefixes) in new or restructured code. Use plain, descriptive `snake_case`/`PascalCase`
 names. Version history belongs in `VERSIONS.md` and git tags, not filenames.
+
+## Documentation index — every `.md` file in this repo, what it's for, when to read it
+
+Read this before adding a new doc file, or before trusting an old one's claims about
+current code. Several of these are deliberately historical records, not living
+descriptions of `src/autodub/` today — using the wrong one as a source of truth is a
+repeated mistake this project has made.
+
+### Living / current — trust these for "what is true right now"
+
+- **`README.md`** — the project's own front door: what AutoDub does, how to install
+  and run it, the CLI/web-UI surface. Read first if you're new to the repo or need
+  user-facing behavior (flags, requirements, GPU/CPU expectations).
+- **`AGENTS.md`** (this file) — binding rules for anyone (human or agent) working in
+  this repo: the issue-registry workflow, naming conventions, and this index. Read
+  before starting any nontrivial change.
+- **`VERSIONS.md`** — the single source of truth for the clean semver history
+  (`1.0.0` = old `v3.2`, counting up). Read to find out what version introduced or
+  fixed something, or to see the full chronological changelog of this branch. Append
+  a new entry here for any change that deserves a version bump — don't invent a
+  parallel changelog elsewhere.
+- **`ISSUES/README.md`** + **`ISSUES/ISSUE-<N>/README.md`** — the issue-registry
+  staging ground described above. Read `ISSUES/ISSUE-<N>/` before resuming work on a
+  specific open item — it holds that item's current state, notes, and scripts.
+- **`RUNPOD_GUIDE.md`** — the practical, current guide to running `src/autodub/` on a
+  RunPod GPU pod: picking a card, caching models, running a test clip, downloading
+  results, terminating the pod. Includes an appendix with the docker-compose /
+  container-start-script material that used to live in a separate, now-deleted
+  `RUNPOD.md`. Read before spinning up a real GPU pod for this product.
+- **`AUDIT_LINE_BY_LINE.md`** — a currently-in-progress, exhaustive file-by-file audit
+  checklist of every file in `src/autodub/`. Not a historical record — it's a live
+  working document being filled in. Read it to see what's already been checked, or to
+  continue filling it in; don't treat an unchecked row as "verified clean."
+
+### Historical — accurate about a *past* state, not current code; useful for context, not for current facts
+
+- **`HANDOFF.md`** — Grok Bot's original handoff to Claude (written 2026-12-30), describing
+  the state of `main` at that specific commit, the branch layout at that moment, and a
+  49-item priority list for what to work on next. Almost everything in its branch-layout
+  and "what's next" sections has since happened or changed — read it for the *origin
+  story* and the original intent behind later work, not for current repo state.
+- **`ISSUES.md`** — a 101-item issue tracker, but **it tracks `pipeline/layer_pipeline/`'s
+  own internal history, a tree that no longer exists** (see "One product now" above).
+  Item 102 is the one entry that actually names an `src/autodub/` path. Read this for
+  *why* a piece of `src/autodub/` code looks the way it does (most of its fixes were
+  later ported forward), never as a live status board for the shipped product.
+- **`ISSUES_AND_SOLUTIONS.md`** — a production issue log for `src/autodub/` itself (v1–v8
+  of the shipped product): symptom, root cause, fix, with PR links. This one DOES track
+  `src/autodub/`, unlike `ISSUES.md` above — don't confuse the two by name alone. Still
+  historical in the sense that it stops at v8; nothing here is being actively updated.
+- **`FINDINGS.md`** — a short audit log from backfilling the `v3.2`→`v3.6-rca` version
+  tags onto `feature/clean-versioning`'s new semver scheme. Narrow scope (repo/tag
+  structure only, explicitly not pipeline logic) — read only if you need to know why a
+  specific old tag maps to a specific new version number.
+- **`docs/UNIFICATION_PLAN.md`** — the blueprint for the 5-phase port that eliminated
+  `pipeline/layer_pipeline/` (Phases A–E: voice identity/stems, TTS selection/timing,
+  sync/emotion, discovery/orchestration, deletion). The plan is fully executed; this
+  file is now a record of the reasoning behind decisions baked into current
+  `src/autodub/` code (e.g. why `late_tolerance_ms` exists, why `emotion_fusion.py`
+  isn't a package). Read it to understand *why* something in `src/autodub/` is shaped
+  the way it is; don't read it expecting `pipeline/layer_pipeline/` to exist.
+- **`docs/ARCHITECTURE_REVIEW.md`** — a full read-through review of `main` at commit
+  `2c09c80` (before the Turbo TTS backend PR). Cites specific line numbers that no
+  longer match current `src/autodub/` (confirmed by a later audit — e.g. `pipeline.py`
+  has been restructured since). Read for the *reasoning* behind a past blocker/fix,
+  never for a current line number or function shape.
+- **`docs/ARCHITECTURE_PROPOSALS.md`** — a proposals document scoped to `main` at commit
+  `1eb16cb`. Some proposals (splitting `stages/synthesize.py`, a `ModelManager`) may
+  still be legitimate open asks for today's code, but its own cited evidence (line
+  counts, file sizes) is from that old commit and unverified against current code —
+  re-check any number before acting on it.
+- **`docs/V9_ANALYSIS_AND_PLAN.md`** — an analysis pass reading specific files at a
+  specific old commit, including the `lipsync/` feature, which **has since been fully
+  removed from `src/autodub/`** (confirmed by audit — zero references remain). Large
+  parts of this file now describe code that doesn't exist. Read only for historical
+  context on a decision, never as a current-state reference.
+- **`docs/CHUNKING_DESIGN.md`** — explains the `--chunks` stage-level chunking feature:
+  what state is shared vs. per-chunk, and how to measure it (`scripts/measure_chunking.py`).
+  Honest about its own limits ("tested with stubs and synthetic media only, nothing
+  timed or listened to on a real episode"). More current than the other `docs/` files,
+  but still unverified against today's exact code — check before relying on specifics.
+- **`docs/REQUIREMENTS_CHECKLIST.md`** — a running checklist of user-stated requirements
+  and feedback across the whole project (generic naming, CLI/web-UI parity, timing
+  rules, etc.), not an architecture snapshot, so it ages more slowly than the other
+  `docs/` files. Still, some items (e.g. "Korean is the default source language") are
+  mid-change as of the in-progress language-generalization work — check the current
+  branch state before trusting an item that names a specific language or old default.
+
+### A rule of thumb for telling the two apart
+
+If a doc cites a specific commit hash, a specific line number, or describes
+`pipeline/layer_pipeline/` as if it still exists, treat it as historical — verify any
+factual claim against the actual current code before relying on it. If a doc has no
+such anchor and is actively maintained (appended to, not just written once), it's
+living. When in doubt, `git log --follow -p -- <file>` the doc itself — a file with
+one commit from months ago and nothing since is a strong historical signal.
