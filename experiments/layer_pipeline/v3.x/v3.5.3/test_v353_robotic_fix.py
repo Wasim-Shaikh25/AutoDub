@@ -7,10 +7,16 @@ import itertools
 
 from emotion_and_chunking import (
     EMO_TO_STYLE,
-    MAX_EXAG_ROBUST,
-    MIN_CFG_W_ROBUST,
     emotion_to_tts_controls_v35,
 )
+
+# Issue #97: pin the expected literal safety-cap values here instead of importing
+# MAX_EXAG_ROBUST/MIN_CFG_W_ROBUST from the module under test. Importing them meant a regression
+# that weakened the caps in emotion_and_chunking.py would silently re-import the weakened value and
+# this test would keep "passing" against whatever the module now says, instead of against the
+# values it was actually written to enforce.
+EXPECTED_MAX_EXAG_ROBUST = 0.75
+EXPECTED_MIN_CFG_W_ROBUST = 0.30
 
 
 def main():
@@ -19,8 +25,8 @@ def main():
         emotions, ("M", "F"), (0.0, 0.3, 0.6, 1.0), (0.0, 0.45, 0.8, 1.0)
     ):
         temp, exag, cfg_w, style = emotion_to_tts_controls_v35(emo, inten, aro, 0.0, gender)
-        assert exag <= MAX_EXAG_ROBUST + 1e-9, (emo, gender, inten, aro, exag)
-        assert cfg_w >= MIN_CFG_W_ROBUST - 1e-9, (emo, gender, inten, aro, cfg_w)
+        assert exag <= EXPECTED_MAX_EXAG_ROBUST + 1e-9, (emo, gender, inten, aro, exag)
+        assert cfg_w >= EXPECTED_MIN_CFG_W_ROBUST - 1e-9, (emo, gender, inten, aro, cfg_w)
         assert 0.0 < temp <= 1.0
     print("EXAGGERATION/CFG_WEIGHT CAP TESTS PASS")
 
