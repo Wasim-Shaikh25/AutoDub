@@ -756,3 +756,103 @@ stub 88→?, diarize/intelligibility/prosody/qa/stages touched too.
   - `repair_translations_before_tts` verified: sanity→retranslate→verify chain.
   - splice keeps fg/mixed stems consistent; rejected-overlap path honored.
   - `emotion = "angry"` guess for intensity/prosody mismatches — heuristic (nit).
+## Package: `subtitles/`
+
+### `subtitles/__init__.py`, `models.py`, `meta.py` — none found.
+
+### `subtitles/parse.py` (155) — read in full
+- Purpose: SRT/ASS/VTT parsing + cue-text cleaning (tags, SDH, speaker prefixes).
+- Findings:
+  - **F-054 (lang-generalization)**: `_is_nonspeech` accepts only A-Za-z + Hangul +
+    kana + CJK — a cue in Arabic, Cyrillic, Devanagari, Thai, or Hebrew tokenizes
+    to empty → cue dropped at parse time. Language-agnostic claim breaks for
+    ru/ar/hi/th subtitles even though language.py's SCRIPT_LANGS detects them.
+  - `_SDH_PAREN` is an English SDH token list (sighs, music, laughs...) —
+    non-English parenthesised cues survive cleaning (lang note, minor).
+  - `_SPEAKER_PREFIX` ASCII-only — non-Latin speaker labels pass through (minor).
+
+### `subtitles/language.py` (239) — read in full
+- Purpose: script-first language detection + stop-word voting + track verify.
+- Findings:
+  - **F-055 (lang)**: vi/id are in LATIN_LANGS but have no stopword entries —
+    detect_text_language returns "latin" for them and `cue_matches_language`
+    accepts "latin" for ANY Latin target → a Vietnamese/Indonesian track is
+    accepted as e.g. English. Same for any unlisted Latin-script language.
+    Mislabeled-track acceptance gap (medium-suspected).
+  - SCRIPT_LANGS itself is fine for its covered langs.
+
+### `subtitles/crosscheck.py` (143), `export.py` (46) — read in full
+- Offset estimator + optional sentence-transformers meaning check + leak-proof
+  export filter. Both params threaded; none found.
+
+### `subtitles/discover.py` (468) — read in full
+- Purpose: sidecar/embedded discovery, language verify, slice-offset handling.
+- Findings:
+  - LANG_ALIASES covers only en/ko/ja/zh/es/fr/de — ISO-3 tags for ar/ru/hi/th/
+    id/vi/pt ("rus","ara","vie"...) don't normalize → tagged-match degrades to
+    "unknown"; cue-text fallback still rescues most cases (minor, lang).
+  - `_read_slice_meta` missing → `Path("").parent` = "." added to search_dirs —
+    harmless (dedup by `seen`), nit.
+
+### `subtitles/align.py` (268) — read in full [one of the 6 named lang files]
+- Verdict: cue→vocal binding is purely timing/overlap-driven — no silent
+  language assumptions in the core. Two nits:
+  - `meaning_mismatch` `len(cue.text.split()) >= 8` — whitespace words; a spaceless
+    ja/zh cue never trips this check (F-034 class).
+  - Comment "a shifted English line cannot steal a neighbour's Korean window" —
+    stale framing (cosmetic).
+  - `_split_window` compat wrapper — check test-only callers.
+
+## Package: `sync/`
+
+### `sync/__init__.py`, `pauses.py`, `rewrite.py` — none found.
+
+### `sync/length.py` (84) — read in full
+- Purpose: per-line target word budget scaled by the actor's own syllable pace.
+- Findings:
+  - **F-056 (lang)**: `count_syllables` covers Hangul/kana/Han/Latin-vowels only —
+    ru/ar/th/hi source text → rate 0 → pace-adaptive sizing silently degrades to
+    flat 2.6 wps for those sources. Graceful, but the feature silently doesn't
+    apply; docstring still says "English word budget" (cosmetic).
+  - MIN_WPS/MAX_WPS calibrated constants (fine).
+
+### `sync/engine.py` (482) — read in full
+- Purpose: placement planning (natural/exact), slack borrow, gap + overlap +
+  late-tolerance enforcement.
+- Findings: `_ = n` dead binding :183 (nit). Otherwise coherent; extensive honest
+  comments about ported constants (min_gap vs late_tolerance both 150 by
+  coincidence — documented).
+
+### `sync/frames.py` (177), `scenes.py` (117) — read in full
+- Frame-snap + cut-avoidance; consistent ordering (snap → cut-fix → re-snap per
+  synthesize.py). None found.
+
+### `sync/turns.py` (282) — read in full
+- Purpose: merge continuation cues into speaker turns.
+- Findings:
+  - `TERMINAL_PUNCT_RE` misses CJK "。！？" → ja/zh turns merge more aggressively
+    via the no-terminal-punct path (lang, minor).
+  - `starts_as_continuation` islower() never fires for caseless scripts (minor,
+    same area).
+  - `word_count` whitespace-based (F-034 class).
+
+### `sync/variants.py` (295) — read in full [PR-91 focal file]
+- Purpose: tight/standard/expanded variant generation, ranking, LLM variants.
+- Verified: `target_lang` is REQUIRED (no default) and threads generate_rule_
+  variants→_tighten/_expand→compress/expand_target_text; English rule tables
+  correctly no-op for non-en (docstring admits this openly ✓).
+- Findings (RESIDUALS the docstring does not admit):
+  - **F-057 (lang)**: `estimate_syllables`/`predicted_duration`/
+    `speaker_syllable_rate` are Latin-only (`[A-Za-z']+`, `[aeiouy]+`). For a
+    non-Latin TARGET (ko/ja/zh/ar/ru/hi/th) estimate_syllables→0 → predicted
+    duration floors at 0.12s → rank_variants' overrun/underrun scoring is
+    meaningless → variant ranking effectively arbitrary for non-Latin targets.
+  - **F-058 (lang)**: `meaning_overlap` tokenizes `[A-Za-z']+` only → empty src
+    set → returns 1.0 for any non-empty candidate → the meaning-preservation
+    penalty in score_fitted_variant is vacuous for non-Latin targets (same class
+    as F-031's _WORD_RE, different consequence).
+  - **F-059 (lang)**: `llm_variant_prompt` still says "Rewrite this spoken
+    ENGLISH dialogue" — `target_lang` is accepted by request_llm_variants but
+    never injected into the prompt; for target=ja the LLM is told the line is
+    English (medium — prompt may produce English variants).
+  - `parse_llm_variants` fallback hardcodes window_s=2.0 (nit).
