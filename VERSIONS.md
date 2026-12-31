@@ -10,6 +10,71 @@ and `NOTES.md`.
 of experimental, feature-by-feature work. This file starts a fresh, append-only ledger for
 every version released from here on, each with one clear explanation.
 
+### 1.13.0 — 2026-12-31
+
+**What this is**: Phase B of the `pipeline/layer_pipeline` -> `src/autodub` unification plan
+(`pipeline/layer_pipeline/UNIFICATION_PLAN.md`, PR #83) — TTS backend selection + synthesis.
+MINOR, not PATCH: this adds genuinely new capabilities (a multi-gate selector, a post-TTS
+identity retry loop, and a late-line timing guard) on top of Phase A's fingerprint registry,
+not a bugfix to existing behavior.
+
+- **New `src/autodub/tts/timing_guard.py`** — ported from `pipeline/layer_pipeline`'s
+  `v3.x/v3.6/late_line_fix.py` (ISSUES.md items 43/48/50/51): `compute_hard_max_end`,
+  `should_accept_hybrid_full_take`, and `identity_rerender_fits_window`, ported verbatim in
+  the absolute-timestamp domain (for Phase C's eventual `sync.engine` integration), with their
+  original `test_late_line_fix.py` regression cases ported to `tests/test_timing_guard.py`.
+  Renamed the ported `timing_rule` strings from `"v3.5.1"`/`"v3.2"` to the enum values
+  `"strict"`/`"legacy"` (per this repo's no-version-numbered-names rule and the unification
+  plan's own risk note on that exact string). Also adds `fits_available_window`, a
+  pre-placement duration-domain cousin of `identity_rerender_fits_window` for the actual Stage
+  5 call site (see the "genuine design ambiguity" note below).
+- **New `src/autodub/tts/identity_gate.py`** — ported `tts_identity_gate()` (the post-TTS
+  re-embed/cosine-compare/rerender retry loop) from `_shared/voice_fingerprint_gate.py`, built
+  on Phase A's `audio/voice_identity.py` (WavLM-SV embeddings), NOT layer_pipeline's own
+  fingerprint representation. Every accepted rerender is routed through
+  `timing_guard.fits_available_window` first — the mandatory wrapper the unification plan
+  flagged: porting the fingerprint gate alone, without it, reintroduces the exact late-line
+  regression items 48/50/51 already fixed once upstream.
+- **New `src/autodub/tts/selection.py`** — a genuine merge, not an append: `tts/guard.py`'s
+  existing duration/runaway gate (`TakeScore`/`pick_best_take`) becomes gate 1 of a 4-gate
+  waterfall ported from `v3.x/v3.6/tts_backends.py`'s `select_best_of_n()` (timing -> back-ASR
+  -> identity -> expression-rank). Gate 2 (back-ASR) hooks into this repo's own real
+  `audio/intelligibility.py` check (not a reimplementation — layer_pipeline had no
+  src/autodub equivalent to merge against). Gate 3 (identity) hooks into the new
+  `identity_gate.py`. Gate 4 (expression rank) is an optional hook (`expr_score: float |
+  None`); src/autodub has no expression-quality scorer today, so with no score it falls back to
+  gate 1's existing duration-rank tie-break rather than fabricating a metric.
+- **`stages/synthesize.py`** — resolves the `# TODO(phase-b)` seam Phase A left in the TTS-guard
+  loop: a new `_guard_voice_identity_takes()` runs after the existing duration and
+  intelligibility guards, embedding each line's chosen raw take against every character's
+  reference-clip fingerprint and rerendering (bounded, via the mandatory timing-guard wrapper)
+  on a cross-character mismatch. New `Settings.verify_tts_voice_identity` (default `True`)
+  gates it; it is also a safe no-op (one warning, not per-line) when torch/transformers aren't
+  installed or fewer than two characters' references can be embedded — same pattern
+  `stages/speakers.py`'s registry match already uses.
+- **Confirmed redundant, not ported**: layer_pipeline's `energy_envelope_transfer()`
+  (`v3.x/v3.6/tts_backends.py`). `src/autodub/audio/envelope.py:transfer_intensity_envelope`
+  (already wired into `stages/synthesize.py`) is strictly more capable — median-normalized
+  contour matching, gain smoothing/clamping, peak limiting, silence-floor protection — and is
+  real production code already in the per-line synthesis path, not a duration-preserving
+  RMS-only transfer with none of those safeguards. Porting the layer_pipeline version would
+  have created a confusing, weaker duplicate.
+- **Genuine design ambiguity, flagged rather than guessed silently** (full writeup in
+  `tts/timing_guard.py`'s module docstring and the PR description): layer_pipeline's
+  `identity_rerender_fits_window` operates on ABSOLUTE placed-timeline timestamps because its
+  synthesis and placement steps are interleaved in one pass. `src/autodub`'s Stage 5 guard loop
+  (where this phase's identity gate had to be wired in) runs BEFORE
+  `sync.engine.plan_placements()` computes any line's absolute `placed_start`/`placed_end` — at
+  that point only a duration budget (`available_window`) and the line's own original source
+  duration exist, no absolute timeline position. The conservative choice made here:
+  `fits_available_window` translates the same late-tolerance semantic into that duration-only
+  domain (reject a rerender that either blows the available placement window, or runs more than
+  150ms longer than the line's own original duration under the strict rule) rather than
+  inventing a fake absolute timeline. This is an approximation, not a provably-equivalent
+  translation — running the identity gate after real placement is a larger restructuring of
+  Stage 5's call order than this phase's scope covers; `late_tolerance_ms` landing properly
+  inside `sync.engine` itself is Phase C's job.
+
 ### 1.12.0 — 2026-12-31
 
 **What this is**: Phase A of the `pipeline/layer_pipeline` -> `src/autodub` unification plan
