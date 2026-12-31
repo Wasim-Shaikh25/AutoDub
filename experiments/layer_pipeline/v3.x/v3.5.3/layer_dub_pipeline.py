@@ -14,7 +14,7 @@ Upgrades over v3.4:
 10. Wasim's silence-based chunking + N-thread shared-model single-GPU execution (zero per-worker model copies).
 """
 from __future__ import annotations
-import argparse, concurrent.futures, json, os, re, subprocess, sys, threading, time
+import argparse, concurrent.futures, json, os, re, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 import numpy as np
 import soundfile as sf
@@ -417,8 +417,16 @@ def run_pipeline(args, shared_models: dict | None = None):
 
     prof = v34.StageProfiler()
     ledger = PipelineLedger(prefix)
+    import nonverbal_gate as nvgate
     from emotion_fusion import resolve_models, fuse_emotion
-    from emotion_speaker_detectors import load_wavlm_large_speaker_bundle, install_wavlm_large_speaker_support
+    from emotion_speaker_detectors import (
+        load_wavlm_large_speaker_bundle,
+        install_wavlm_large_speaker_support,
+        load_sensevoice,
+        predict_sensevoice,
+        load_emotion2vec,
+        predict_emotion2vec,
+    )
     from emotion_fusion import WAVLM_LARGE_COS_MIN
     install_wavlm_large_speaker_support(v34)
     model_sel = resolve_models(args, baseline=getattr(args, "baseline", "v3.5"))
@@ -505,6 +513,36 @@ def run_pipeline(args, shared_models: dict | None = None):
                 spk_bundle = load_speaker_embedder_v35(device)
             if shared_models is not None:
                 sm["spk"] = spk_bundle
+    # v3.6 (closes item 26 "flat emotion"): load SenseVoice (category owner) and emotion2vec+
+    # (tie-breaker) only when the fusion path that is actually designed to use them is active.
+    # Both are optional -- if either fails to load (no GPU/network/model cache), fall back to the
+    # dims/legacy-only fusion that already existed, same broad-except pattern as the other optional
+    # detectors in this file (e.g. overlap_speaker_split above).
+    sv_model = None
+    e2v_model = None
+    _detectors_on = model_sel.get("emotion_fusion") == "auto" and cfg.baseline != "v3.2"
+    if _detectors_on:
+        with prof.track("load_emotion_category_detectors"):
+            if "sv" in sm:
+                sv_model = sm["sv"]
+            else:
+                try:
+                    sv_model = load_sensevoice(device)
+                except Exception as _e:
+                    print(f"[DET] SenseVoice unavailable, emotion fusion will skip the sensevoice vote: {_e}", flush=True)
+                    sv_model = None
+                if shared_models is not None:
+                    sm["sv"] = sv_model
+            if "e2v" in sm:
+                e2v_model = sm["e2v"]
+            else:
+                try:
+                    e2v_model = load_emotion2vec()
+                except Exception as _e:
+                    print(f"[DET] emotion2vec+ unavailable, emotion fusion will skip the emotion2vec vote: {_e}", flush=True)
+                    e2v_model = None
+                if shared_models is not None:
+                    sm["e2v"] = e2v_model
 
     # ==================== GLOBAL PHASE 3: Dialogue Discovery / Overlap Split / Unsubtitled BG Speech ====================
     src_lang = args.source_lang
@@ -636,6 +674,39 @@ def run_pipeline(args, shared_models: dict | None = None):
             emo_dim = predict_emo_dim(emo_proc, emo_mod, seg_an, orig_sr, device, v34.resample_audio) if has_sp else {"arousal": 0.5, "dominance": 0.5, "valence": 0.5, "emo_emb": None}
             spk_emb = v34.extract_speaker_embedding(spk_bundle, seg_an, orig_sr, device) if has_sp else None
 
+            # v3.6 (closes item 26 "flat emotion"): actually invoke the sensevoice/emotion2vec category
+            # detectors that fuse_emotion() is designed to combine, instead of only ever feeding it
+            # dims/legacy votes. Both write their analysis segment to a short-lived temp wav because
+            # predict_sensevoice/predict_emotion2vec take a file path, same as every other FunASR call
+            # in this codebase; the temp file is removed right after the call either way.
+            sv_vote, e2v_vote = None, None
+            if has_sp and (sv_model is not None or e2v_model is not None):
+                _det_tmp = None
+                try:
+                    _det_fd, _det_tmp = tempfile.mkstemp(suffix=".wav")
+                    os.close(_det_fd)
+                    sf.write(_det_tmp, seg_an, orig_sr, subtype="PCM_16")
+                    if sv_model is not None:
+                        try:
+                            sv_vote = predict_sensevoice(sv_model, _det_tmp, lang=src_lang)
+                        except Exception as _e:
+                            print(f"[DET] sensevoice failed for this line, vote skipped: {_e}", flush=True)
+                            sv_vote = None
+                    if e2v_model is not None:
+                        try:
+                            e2v_vote = predict_emotion2vec(e2v_model, _det_tmp)
+                        except Exception as _e:
+                            print(f"[DET] emotion2vec failed for this line, vote skipped: {_e}", flush=True)
+                            e2v_vote = None
+                except Exception as _e:
+                    print(f"[DET] sensevoice/emotion2vec analysis segment could not be written, both votes skipped: {_e}", flush=True)
+                finally:
+                    if _det_tmp is not None:
+                        try:
+                            os.remove(_det_tmp)
+                        except OSError:
+                            pass
+
             ac_g = feat.get("gender", "U")
             w2v_g = ag.get("w2v_gender", "U")
             w2v_conf = float(ag.get("w2v_gender_conf", 0.0))
@@ -687,6 +758,8 @@ def run_pipeline(args, shared_models: dict | None = None):
                 "ko_f0_contour": feat.get("f0_contour", np.zeros(16, dtype=np.float32)),
                 "ko_env_contour": feat.get("env_contour", np.zeros(16, dtype=np.float32)),
                 "spk_emb": spk_emb,
+                "sensevoice_vote": sv_vote,
+                "emotion2vec_vote": e2v_vote,
             })
 
     # Freeze Step 1 (Speech Detect) & Step 2 (Source ASR) into Ledger
@@ -726,6 +799,10 @@ def run_pipeline(args, shared_models: dict | None = None):
                     "scene_text": {"cat": it.get("target_emo_cat")},
                     "legacy": {"cat": it.get("ko_ser_emo")},
                 }
+                if it.get("sensevoice_vote"):
+                    _votes["sensevoice"] = it["sensevoice_vote"]
+                if it.get("emotion2vec_vote"):
+                    _votes["emotion2vec"] = it["emotion2vec_vote"]
                 _fused = fuse_emotion(_votes, lang=src_lang)
                 it["emotion_votes"] = _votes
                 it["emotion_fusion"] = _fused
@@ -780,6 +857,30 @@ def run_pipeline(args, shared_models: dict | None = None):
         _, voice_bank, ds_drift = cluster_characters_v35(
             snapped, anchors, spk_kind=('wavlm' if spk_bundle[0] == 'wavlm_large' else spk_bundle[0]), cos_min=(WAVLM_LARGE_COS_MIN if spk_bundle[0] == 'wavlm_large' else 0.82), max_f0_diff_hz=40.0, show_dataset=show_ds
         )
+    # v3.6: never stack a background-chatter line on a foreground line of the same character --
+    # drop_bg_same_character() was fully written but never actually called anywhere in the real
+    # pipeline. character_id is only known after cluster_characters_v35 above, which is exactly
+    # the "after voice lock" point its own docstring calls for.
+    with prof.track("drop_bg_same_character"):
+        _, _bg_same_char_dropped = fx353.drop_bg_same_character(snapped)
+        if _bg_same_char_dropped:
+            _dropped_ids = {d["dialogue_id"] for d in _bg_same_char_dropped}
+            for it in snapped:
+                if it["dialogue_id"] in _dropped_ids:
+                    # Same convention as every other skip decision in this loop: leave the item
+                    # in `snapped` (ledger/step bookkeeping already expects one entry per
+                    # dialogue_id) but mark it as not having speech to dub, so every downstream
+                    # "if not it.get('has_speech', True): continue" guard skips it.
+                    it["has_speech"] = False
+                    it["bg_same_character_dropped"] = True
+            for _d in _bg_same_char_dropped:
+                print(f"[BG-SAME-CHAR] {_d['dialogue_id']} dropped: {_d['reason']}", flush=True)
+                try:
+                    ledger.freeze(_d["dialogue_id"], "step_1b_bg_same_character_drop", {
+                        "dropped": True, "reason": _d["reason"],
+                    })
+                except Exception as _e:
+                    print(f"[BG-SAME-CHAR] ledger write skipped for {_d['dialogue_id']}: {_e}", flush=True)
     if not cfg.voice_lock:
         for it in snapped:
             if it.get("has_speech", True):
@@ -855,6 +956,38 @@ def run_pipeline(args, shared_models: dict | None = None):
                     did = it["dialogue_id"]
                     _src_txt = it.get("ko_asr") or it.get("ref_text", "")
                     _nv = fx353.classify_nonverbal_v353(_src_txt, subtitle=it.get("ref_text", ""))
+                    # v3.6 (Finding D): nonverbal_gate.py's classify()/split_mixed() implement item
+                    # 40's own documented "split a segment that mixes real words with a laugh" case,
+                    # but were previously reachable only from preflight_check.py's import-sanity
+                    # check and their own test file -- never from a real line decision. Run the
+                    # richer classifier here too (same inputs as the v353 one above) so a line that
+                    # mixes words and a vocalisation is actually detected as such by the real
+                    # pipeline, and compute the word/vocalisation split for the record.
+                    _nv_gate = nvgate.classify(
+                        {"dialogue_id": did, "start": it["start"], "end": it["end"],
+                         "src_asr": _src_txt, "ref_text": it.get("ref_text", "")},
+                        sv_events=(it.get("sensevoice_vote") or {}).get("events"),
+                        prior_nonverbal=bool(_nv["nonverbal"]), prior_reason=_nv.get("reason", ""),
+                        policy=getattr(args, "nonverbal_policy", "keep_original"),
+                    )
+                    it["nonverbal_gate"] = _nv_gate
+                    if _nv_gate.get("mixed_words_and_vocalisation"):
+                        _mix_a = float(it.get("snap_start", it["start"]))
+                        _mix_b = float(it.get("snap_end", it["end"]))
+                        _word_spans = None
+                        try:
+                            _mix_seg = v34.slice_time(vocals_mono, orig_sr, _mix_a, _mix_b)
+                            _, _mix_words = v34.transcribe_16k_full(
+                                asr_model, _mix_seg, orig_sr, need_words=True,
+                                language=(None if src_lang == "auto" else src_lang))
+                            _word_spans = [(_mix_a + w["start"], _mix_a + w["end"]) for w in (_mix_words or [])]
+                        except Exception as _e:
+                            print(f"[NONVERBAL-GATE] {did}: could not get word timestamps for the mixed "
+                                  f"words+vocalisation split, split_mixed will note 'no timestamps': {_e}", flush=True)
+                        it["mixed_nonverbal_split"] = nvgate.split_mixed(
+                            {"start": _mix_a, "end": _mix_b}, vocals_mono, orig_sr, word_spans=_word_spans)
+                        print(f"[NONVERBAL-GATE] {did}: mixed words+{_nv_gate.get('evidence')} detected; "
+                              f"vocalisation_spans={it['mixed_nonverbal_split'].get('vocalisation_spans')}", flush=True)
                     _has_words = bool(it.get("has_speech", True)) and bool((it.get("ref_text") or "").strip()) and not _nv["nonverbal"]
                     _br = vfp353.decide_line_voice(lookup=_lk, has_words=_has_words, nonverbal=bool(_nv["nonverbal"]),
                                                    nonverbal_reason=_nv.get("reason", ""),
@@ -878,6 +1011,7 @@ def run_pipeline(args, shared_models: dict | None = None):
                             "voice_branch": _br["branch"], "voice": _br["voice"], "reason": _br["reason"],
                             "nonverbal": bool(_nv["nonverbal"]), "nonverbal_reason": _nv.get("reason", ""),
                             "keep_original_enforced": _enforced,
+                            "mixed_words_and_vocalisation": bool(_nv_gate.get("mixed_words_and_vocalisation")),
                         })
                     except Exception as _e:
                         print(f"[VOICE-ORDER] ledger write skipped for {did}: {_e}", flush=True)

@@ -10,6 +10,63 @@ and `NOTES.md`.
 of experimental, feature-by-feature work. This file starts a fresh, append-only ledger for
 every version released from here on, each with one clear explanation.
 
+### 1.11.0 — 2026-12-31
+
+**What this is**: wires 4 pieces of good, already-written code into the real pipeline
+(`layer_dub_pipeline.py`) that a deep code review found sitting unused -- no new design, just
+correctly connecting existing code (plus one real bug fixed along the way in item 30's
+back-ASR check). No change to default output for a run that never hits these paths' edge
+cases; all 4 are additive wiring at existing decision points.
+
+- **Finding A (closes item 26 "flat emotion")**: `predict_sensevoice`/`predict_emotion2vec`
+  (`emotion_speaker_detectors.py`) were fully implemented but never called anywhere in the
+  real pipeline, so `fuse_emotion()`'s `_votes` dict only ever got `dims`/`scene_text`/
+  `legacy` -- two of the three detectors the fusion logic is designed to combine never ran,
+  even though `resolve_models()` reported `emotion_category_model: "sensevoice"` into the
+  ledger as if they had. Both detectors are now loaded (gated on the same
+  `emotion_fusion == "auto" and baseline != "v3.2"` condition `fuse_emotion()` itself already
+  used) and called per line on a short-lived temp wav of the analysis segment, with their
+  votes added to `_votes["sensevoice"]`/`_votes["emotion2vec"]`; either detector failing to
+  load/predict falls back to the pre-existing dims/legacy-only fusion (same broad-except
+  pattern as the file's other optional detectors). `test_emotion_detector_wiring_v36.py`
+  (new, CPU-only, 8/8) proves the votes reach `fuse_emotion()` and that the real pipeline
+  source actually calls both `predict_*` functions, not just imports them.
+- **Finding B (improves item 30)**: `check_proper_nouns_heard`'s own docstring said "at least
+  half of a name's tokens must match" but the code only ever checked `hits != 0` (any single
+  token), and that single-token check used a raw substring test (`t in h_norm`) that let a
+  short token like "rin" match inside an unrelated word ("ring"). Fixed both: matching is now
+  against whole heard words (tokenized, not a substring of the raw string) and the threshold
+  is `ceil(len(tokens)/2)`. Separately, `v34.apply_name_respelling` -- which the real pipeline
+  already calls for the final TTS-input text (`tts_in = v34.apply_name_respelling(cand_text,
+  name_map)`) -- did an unanchored, unordered `str.replace` over the combined name map; it is
+  now a word-boundary-safe, longest-key-first replace (same safety properties as
+  `multi_character_fixes.apply_name_map_v353`, which the pipeline already uses earlier for
+  `ref_text` canonicalization only). `test_name_fix_wiring_v36.py` (new, CPU-only, 8/8) covers
+  the rin/ring false positive, a genuine half-or-more-tokens-heard pass, a 1-of-3-tokens now
+  correctly failing, and the respelling safety properties; `test_name_fix_v36.py` (existing,
+  7/7) still passes unchanged.
+- **Finding C**: `multi_character_fixes.drop_bg_same_character` (never stack a background-
+  chatter line on a foreground line of the same character) was fully written but called
+  nowhere. Wired in right after `cluster_characters_v35` (the first point `character_id` is
+  known), dropping lines are marked `has_speech = False` -- the same convention every other
+  skip decision in this file already uses -- and a `step_1b_bg_same_character_drop` ledger
+  entry records the reason. `test_drop_bg_same_character_wiring_v36.py` (new, CPU-only, 6/6).
+- **Finding D (extends item 40)**: `nonverbal_gate.py`'s `classify()`/`split_mixed()`
+  implement splitting a segment that mixes real words with a non-verbal sound (e.g. a laugh
+  mid-sentence), but were only ever imported by `preflight_check.py`'s import-sanity check and
+  their own test file. `classify()` now also runs at the real per-line voice-branch decision
+  (next to the existing `fx353.classify_nonverbal_v353` call); when it flags
+  `mixed_words_and_vocalisation`, the line's own segment gets a `need_words=True` re-ASR pass
+  (same `transcribe_16k_full` call already used elsewhere in this file) to get real word
+  timestamps, and `split_mixed()` computes the word/vocalisation spans, recorded on the item
+  and frozen to the ledger. **Caveat, not swept under the rug**: this makes the module's logic
+  actually reachable and exercised with real data from the real pipeline, as asked -- it does
+  NOT yet re-splice the final audio mix to dub only the word spans and keep the vocalisation
+  spans original, because the per-line TTS placement system places exactly one clip per whole
+  dialogue line; carving that into sub-spans is a design change beyond this wiring fix and was
+  intentionally left out rather than forced in. `test_nonverbal_gate_wiring_v36.py` (new,
+  CPU-only, 7/7); `test_nonverbal_classifier.py` (existing) still passes unchanged.
+
 ### 1.10.0 — 2026-12-31
 
 **What this is**: ports the logic (not just the text diff) of 5 fix PRs that merged into
