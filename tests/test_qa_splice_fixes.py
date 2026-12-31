@@ -258,7 +258,9 @@ def test_multi_variant_fitting_prefers_duration_and_avoids_stock_tails():
     variants = generate_rule_variants(
         "I do not want you to leave right now.", window_s=1.4, target_lang="en"
     )
-    assert {v.kind for v in variants} >= {"tight", "standard", "expanded"} or len(variants) >= 2
+    # Rewrite tables removed (ISSUE-104): rule variants collapse to the standard
+    # line after dedup; LLM variants are the real fitting path.
+    assert len(variants) >= 1
     top = top_variants_for_tts(variants, limit=2)
     assert 1 <= len(top) <= 2
     chosen = pick_best_fitted_variant(

@@ -65,10 +65,12 @@ def test_stage4_review_lines_keep_grammar_and_punctuation():
 
 
 def test_condense_uses_contractions_without_chopping_when_over_budget():
+    # Contraction tables removed (ISSUE-104): condense now only normalizes
+    # whitespace/dangling punctuation, which is script-agnostic.
     text = "I am actually, not going to leave you here tonight."
     condensed = condense_to_window(text, 1.2, target_lang="en")
     _assert_natural_english(text, condensed)
-    assert "I'm" in condensed
+    assert condensed == "I am actually, not going to leave you here tonight."
     assert "here" in condensed
     assert "tonight" in condensed
     assert not condensed.endswith("I")

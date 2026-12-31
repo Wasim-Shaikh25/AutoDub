@@ -13,6 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ValidationError
 
 from autodub.config import get_settings
+from autodub.languages import DEFAULT_SOURCE_LANG, DEFAULT_TARGET_LANG
 from autodub.device import describe_device, resolve_device
 from autodub.gpu import describe_profile
 from autodub.server.jobs import get_store, public_job_dict, resolve_job_llm_credentials, settings_from_job_config
@@ -166,8 +167,8 @@ async def create_job(
     video: UploadFile | None = File(default=None),
     subtitle: UploadFile | None = File(default=None),
     media_path: str | None = Form(default=None),
-    source_lang: str = Form(default="ko"),
-    target_lang: str = Form(default="en"),
+    source_lang: str = Form(default=DEFAULT_SOURCE_LANG),
+    target_lang: str = Form(default=DEFAULT_TARGET_LANG),
     sync_mode: str = Form(default="natural"),
     tts: str = Form(default="chatterbox"),
     translator: str = Form(default="nllb"),

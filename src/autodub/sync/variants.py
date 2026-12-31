@@ -1,12 +1,11 @@
 """Multi-variant dialogue length fitting by rewriting, never by hard stretch.
 
-Known limitation: CONTRACTIONS/EXPANSIONS/COMPRESS_TABLE/STOCK_TAILS/EXPAND_MARKERS
-below are English-only rule tables. ``target_lang`` is now a required parameter
-threaded through ``generate_rule_variants``/``_tighten``/``_expand``/
-``request_llm_variants``/``parse_llm_variants``, and for any non-English target these
-rule-based tightening/expansion steps no-op (return the text unchanged) instead of
-silently applying English rules to another language's text. See ISSUES/ for actually
-generalizing these rule tables per target language.
+The per-language rule tables (contractions, compress/expand maps, stock tails,
+discourse fillers) were removed -- static regex/word-list heuristics silently
+mis-applied to other languages; ISSUES/ISSUE-104 tracks the LLM-based dynamic
+replacement. ``_tighten``/``_expand`` currently return text unchanged, so the
+rule-generated variants collapse to the standard line; LLM variant requests
+remain the real fitting path.
 """
 
 from __future__ import annotations
@@ -16,55 +15,9 @@ import logging
 import re
 from dataclasses import dataclass
 
-from autodub.translate.base import compress_target_text, expand_target_text
+from autodub.sync.length import count_syllables
 
 logger = logging.getLogger(__name__)
-
-STOCK_TAILS = ("right now", "over here")
-CONTRACTIONS = (
-    (re.compile(r"\bdo not\b", re.I), "don't"),
-    (re.compile(r"\bcannot\b", re.I), "can't"),
-    (re.compile(r"\bwill not\b", re.I), "won't"),
-    (re.compile(r"\bit is\b", re.I), "it's"),
-    (re.compile(r"\bthat is\b", re.I), "that's"),
-    (re.compile(r"\bi am\b", re.I), "I'm"),
-    (re.compile(r"\bwe are\b", re.I), "we're"),
-    (re.compile(r"\byou are\b", re.I), "you're"),
-    (re.compile(r"\bthey are\b", re.I), "they're"),
-    (re.compile(r"\bis not\b", re.I), "isn't"),
-    (re.compile(r"\bare not\b", re.I), "aren't"),
-    (re.compile(r"\bI will\b"), "I'll"),
-    (re.compile(r"\bwe will\b", re.I), "we'll"),
-)
-EXPANSIONS = (
-    (re.compile(r"\bdon't\b", re.I), "do not"),
-    (re.compile(r"\bcan't\b", re.I), "cannot"),
-    (re.compile(r"\bwon't\b", re.I), "will not"),
-    (re.compile(r"\bit's\b", re.I), "it is"),
-    (re.compile(r"\bthat's\b", re.I), "that is"),
-    (re.compile(r"\bI'm\b"), "I am"),
-    (re.compile(r"\bwe're\b", re.I), "we are"),
-    (re.compile(r"\byou're\b", re.I), "you are"),
-    (re.compile(r"\bisn't\b", re.I), "is not"),
-)
-COMPRESS_TABLE = (
-    (re.compile(r"\bI want you to\b", re.I), "Please"),
-    (re.compile(r"\bgoing to\b", re.I), "gonna"),
-    (re.compile(r"\bwant to\b", re.I), "wanna"),
-    (re.compile(r"\ba lot of\b", re.I), "lots of"),
-    (re.compile(r"\bin order to\b", re.I), "to"),
-    (re.compile(r"\bas well as\b", re.I), "and"),
-)
-EXPAND_MARKERS = (
-    "Listen,",
-    "Look,",
-    "Please,",
-    "Come on,",
-)
-DISCOURSE_TIGHT = (
-    re.compile(r"\b(just|really|actually|basically|literally)\b", re.I),
-)
-
 
 @dataclass
 class DialogueVariant:
@@ -75,12 +28,13 @@ class DialogueVariant:
 
 
 def estimate_syllables(text: str) -> int:
-    words = [w for w in re.findall(r"[A-Za-z']+", text or "") if w]
-    total = 0
-    for word in words:
-        groups = re.findall(r"[aeiouy]+", word.lower())
-        total += max(1, len(groups))
-    return max(1, total) if words else 0
+    # Was a Latin-only vowel-group count: any non-Latin target scored 0, which floored
+    # predicted_duration at 0.12s and made variant ranking meaningless. Delegates to the
+    # script-aware count_syllables; contract kept: 0 for empty text, >=1 otherwise.
+    value = (text or "").strip()
+    if not value:
+        return 0
+    return max(1, count_syllables(value))
 
 
 def predicted_duration(text: str, *, syllables_per_second: float = 4.2) -> float:
@@ -134,8 +88,6 @@ def rank_variants(
         overrun = max(0.0, pred - window)
         underrun = max(0.0, window * 0.72 - pred)
         score = overrun * 4.0 + underrun * 1.2 + abs(pred - window) * 0.4
-        if any(tail in text.lower() for tail in STOCK_TAILS):
-            score += 1.5
         ranked.append(DialogueVariant(item.kind, text, pred, score))
     ranked.sort(key=lambda row: (row.rank_score, abs(row.predicted_duration - window)))
     return ranked
@@ -161,8 +113,7 @@ def score_fitted_variant(
     else:
         duration_penalty = (1.0 - ratio) * 1.4
     meaning = meaning_overlap(original_text, text)
-    natural = 0.0 if not any(tail in (text or "").lower() for tail in STOCK_TAILS) else 0.8
-    return duration_penalty + (1.0 - meaning) * 2.0 + natural
+    return duration_penalty + (1.0 - meaning) * 2.0
 
 
 def pick_best_fitted_variant(rows: list[dict], *, window: float, original_text: str) -> dict:
@@ -183,17 +134,23 @@ def pick_best_fitted_variant(rows: list[dict], *, window: float, original_text: 
     return chosen
 
 
+_WORD_TOKEN_RE = re.compile(r"[^\W_']+(?:'[^\W_]+)*", re.UNICODE)
+
+
 def meaning_overlap(original: str, candidate: str) -> float:
-    src = {tok.lower() for tok in re.findall(r"[A-Za-z']+", original or "") if len(tok) > 2}
-    dst = {tok.lower() for tok in re.findall(r"[A-Za-z']+", candidate or "") if len(tok) > 2}
+    # Was Latin-only ([A-Za-z']+): any non-Latin text produced an empty source set and the
+    # function returned 1.0 for anything non-empty -- the meaning-preservation penalty was
+    # vacuous for every non-Latin target.
+    src = {tok.lower() for tok in _WORD_TOKEN_RE.findall(original or "") if len(tok) > 2}
+    dst = {tok.lower() for tok in _WORD_TOKEN_RE.findall(candidate or "") if len(tok) > 2}
     if not src:
         return 1.0 if candidate.strip() else 0.0
     return len(src & dst) / float(len(src))
 
 
-def llm_variant_prompt(text: str, *, window_s: float, speaker: str = "") -> str:
+def llm_variant_prompt(text: str, *, window_s: float, speaker: str = "", target_lang: str) -> str:
     return (
-        "Rewrite this spoken English dialogue as three natural phrasing variants that keep "
+        f"Rewrite this spoken {target_lang} dialogue as three natural phrasing variants that keep "
         "the same meaning, tone, names, and intent.\n"
         f"Speaker: {speaker or 'unknown'}. Target window: {window_s:.2f} seconds.\n"
         "tight = shorter spoken phrasing; standard = natural delivery; expanded = slightly fuller.\n"
@@ -203,7 +160,9 @@ def llm_variant_prompt(text: str, *, window_s: float, speaker: str = "") -> str:
     )
 
 
-def parse_llm_variants(raw: str, fallback: str, *, target_lang: str) -> list[DialogueVariant]:
+def parse_llm_variants(
+    raw: str, fallback: str, *, target_lang: str, window_s: float = 2.0
+) -> list[DialogueVariant]:
     payload = _extract_json(raw)
     variants = []
     for kind in ("tight", "standard", "expanded"):
@@ -211,7 +170,7 @@ def parse_llm_variants(raw: str, fallback: str, *, target_lang: str) -> list[Dia
         if text:
             variants.append(DialogueVariant(kind, text))
     if len(variants) < 2:
-        return generate_rule_variants(fallback, window_s=2.0, target_lang=target_lang)
+        return generate_rule_variants(fallback, window_s=window_s, target_lang=target_lang)
     if not any(item.kind == "standard" for item in variants):
         variants.append(DialogueVariant("standard", _clean(fallback)))
     return variants
@@ -220,7 +179,7 @@ def parse_llm_variants(raw: str, fallback: str, *, target_lang: str) -> list[Dia
 def request_llm_variants(
     translator, text: str, *, window_s: float, speaker: str = "", target_lang: str
 ) -> list[DialogueVariant]:
-    prompt = llm_variant_prompt(text, window_s=window_s, speaker=speaker)
+    prompt = llm_variant_prompt(text, window_s=window_s, speaker=speaker, target_lang=target_lang)
     raw = ""
     try:
         if hasattr(translator, "_complete_raw"):
@@ -231,44 +190,21 @@ def request_llm_variants(
         logger.warning("LLM variant request failed: %s", exc)
         raw = ""
     if raw:
-        parsed = parse_llm_variants(raw, text, target_lang=target_lang)
+        parsed = parse_llm_variants(raw, text, target_lang=target_lang, window_s=window_s)
         if parsed:
             return parsed
     return generate_rule_variants(text, window_s=window_s, target_lang=target_lang)
 
 
 def _tighten(text: str, window_s: float, *, target_lang: str) -> str:
-    if (target_lang or "en").lower()[:2] != "en":
-        return text
-    out = text
-    for pattern, repl in CONTRACTIONS:
-        out = pattern.sub(repl, out)
-    for pattern, repl in COMPRESS_TABLE:
-        out = pattern.sub(repl, out)
-    for pattern in DISCOURSE_TIGHT:
-        out = pattern.sub(" ", out)
-    out = compress_target_text(out, max(0.4, window_s), target_lang=target_lang)
-    return _clean(out) or text
+    # Per-language rewrite tables removed -- ISSUES/ISSUE-104 tracks the
+    # LLM-based dynamic replacement. Returns text unchanged for now.
+    return text
 
 
 def _expand(text: str, window_s: float, *, target_lang: str) -> str:
-    if (target_lang or "en").lower()[:2] != "en":
-        return text
-    out = text
-    for pattern, repl in EXPANSIONS:
-        out = pattern.sub(repl, out)
-    predicted = predicted_duration(out)
-    if predicted < window_s * 0.82:
-        marker = EXPAND_MARKERS[sum(ord(ch) for ch in out) % len(EXPAND_MARKERS)]
-        body = out[0].lower() + out[1:] if out[:1].isupper() and not out.lower().startswith(("i ", "i'")) else out
-        candidate = f"{marker} {body}".strip()
-        if not any(tail in candidate.lower() for tail in STOCK_TAILS):
-            out = candidate
-        else:
-            out = expand_target_text(out, window_s, target_lang=target_lang)
-            for tail in STOCK_TAILS:
-                out = re.sub(rf"\b{re.escape(tail)}\b", "", out, flags=re.I)
-    return _clean(out) or text
+    # Same as _tighten: tables removed, abstains until the LLM path lands.
+    return text
 
 
 def _clean(text: str) -> str:

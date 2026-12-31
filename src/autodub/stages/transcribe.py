@@ -246,7 +246,8 @@ def run_transcribe(
 
             segments = assign_speakers(segments, vocals, collapsed_hint=collapsed, evidence_out=evidence,
                                        estimate_age=bool(settings.age_estimation),
-                                       llm_adapter=build_llm_adapter(settings) if settings.age_estimation else None)
+                                       llm_adapter=build_llm_adapter(settings) if settings.age_estimation else None,
+                                       source_lang=settings.source_lang)
     finally:
         for voter in voters:
             close = getattr(voter, "close", None)
@@ -308,6 +309,7 @@ def _discover_background_speech(
         transcribe_fn,
         dialogues=segments,
         existing_ids=existing_ids,
+        max_compression=settings.asr_max_compression,
     )
     meta = {
         "enabled": True,
@@ -467,6 +469,10 @@ def _stub_transcribe(vocals: Path) -> list[DialogueSegment]:
 def _whisper_transcribe(vocals: Path, settings: Settings, source_lang: str) -> list[DialogueSegment]:
     device = resolve_device(settings.device)
     language = whisper_code(source_lang)
+    if language == "auto":
+        # whisper_code("auto") returns the literal "auto", which neither WhisperX nor
+        # faster-whisper accepts -- they want None for auto-detect.
+        language = None
     prepare_asr_cuda_runtime()
     try:
         return _whisperx_transcribe(vocals, settings, device, language)
@@ -496,7 +502,7 @@ def _whisper_transcribe(vocals: Path, settings: Settings, source_lang: str) -> l
 
 
 def _whisperx_transcribe(
-    vocals: Path, settings: Settings, device: str, language: str
+    vocals: Path, settings: Settings, device: str, language: str | None
 ) -> list[DialogueSegment]:
     prepare_asr_cuda_runtime()
     import whisperx
@@ -508,7 +514,10 @@ def _whisperx_transcribe(
     result = model.transcribe(audio, batch_size=auto_whisper_batch_size(device), language=language)
     unload(model)
 
-    align_model, metadata = whisperx.load_align_model(language_code=language, device=device)
+    # With source_lang="auto" (language=None) whisperx reports the detected language on the
+    # result -- the align model needs that real code, not None.
+    align_language = language or result.get("language")
+    align_model, metadata = whisperx.load_align_model(language_code=align_language, device=device)
     result = whisperx.align(result["segments"], align_model, metadata, audio, device, return_char_alignments=False)
     unload(align_model)
 
@@ -527,7 +536,7 @@ def _whisperx_transcribe(
 
 
 def _faster_whisper_transcribe(
-    vocals: Path, settings: Settings, device: str, language: str
+    vocals: Path, settings: Settings, device: str, language: str | None
 ) -> list[DialogueSegment]:
     prepare_asr_cuda_runtime()
     from faster_whisper import WhisperModel

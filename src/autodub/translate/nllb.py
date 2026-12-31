@@ -117,7 +117,7 @@ class NLLBTranslator(Translator):
                     float(item.get("duration_s") or 1.0),
                     target_lang=target_lang,
                 )
-                tag = infer_emotion_offline(text)
+                tag = infer_emotion_offline(text, lang=source_lang)
                 results.append(TranslationResult(translated, tag.emotion, tag.intensity))
         return results
 
@@ -142,7 +142,7 @@ class NLLBTranslator(Translator):
             duration_s,
             target_lang=target_lang,
         )
-        tag = infer_emotion_offline(text)
+        tag = infer_emotion_offline(text, lang=source_lang)
         return TranslationResult(translated, tag.emotion, tag.intensity)
 
     def rewrite_concise(

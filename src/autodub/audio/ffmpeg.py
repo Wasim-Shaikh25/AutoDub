@@ -472,7 +472,9 @@ def mux_video(video: Path, audio: Path, output: Path, subtitle: Path | None = No
     """Mux dubbed audio with the original video stream (copy, no re-encode)."""
     output.parent.mkdir(parents=True, exist_ok=True)
     suffix = output.suffix.lower()
-    audio_codec = "aac" if suffix in {".mp4", ".m4v", ".mov"} else "aac"
+    # WebM accepts only VP8/VP9/AV1 + Opus/Vorbis -- an AAC or copied H.264 stream makes
+    # ffmpeg fail at header write.
+    audio_codec = "libopus" if suffix == ".webm" else "aac"
     mux_audio = Path(audio)
     delayed = None
     try:
@@ -517,10 +519,17 @@ def mux_video(video: Path, audio: Path, output: Path, subtitle: Path | None = No
         args.extend(["-i", str(subtitle), "-map", "2:0", "-c:s", subtitle_codec_for_container(output)])
     args.append(str(output))
     try:
-        run_ffmpeg(args)
-    except FFmpegError:
-        logger.warning("Stream-copy mux failed; re-encoding video")
-        _mux_video_reencode(video, mux_audio, output, subtitle=subtitle, audio_codec=audio_codec)
+        if suffix == ".webm":
+            # No valid stream-copy target exists for typical H.264 input -- go straight
+            # to the re-encode path with WebM-legal codecs.
+            logger.info("WebM output requires VP9 + Opus; re-encoding video")
+            _mux_video_reencode(video, mux_audio, output, subtitle=subtitle, audio_codec=audio_codec, video_codec="libvpx-vp9")
+        else:
+            try:
+                run_ffmpeg(args)
+            except FFmpegError:
+                logger.warning("Stream-copy mux failed; re-encoding video")
+                _mux_video_reencode(video, mux_audio, output, subtitle=subtitle, audio_codec=audio_codec)
     finally:
         if delayed is not None:
             delayed.unlink(missing_ok=True)
@@ -534,10 +543,11 @@ def _mux_video_reencode(
     *,
     subtitle: Path | None,
     audio_codec: str,
+    video_codec: str | None = None,
 ) -> None:
     from autodub.audio.hwcodec import video_encoder
 
-    encoder = video_encoder()
+    encoder = video_codec or video_encoder()
     args = [
         "-i",
         str(video),

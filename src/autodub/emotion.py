@@ -63,37 +63,6 @@ _CHATTERBOX: dict[str, tuple[float, float, float]] = {
     "playful": (0.66, 0.30, 0.30),
 }
 
-_KO_CUES: list[tuple[str, tuple[str, ...]]] = [
-    ("angry", ("닥쳐", "뭐야", "씨발", "짜증", "화가", "꺼져", "미쳤")),
-    ("sad", ("미안", "슬프", "울", "보고 싶", "그리워", "아프")),
-    ("happy", ("사랑", "좋아", "행복", "고마워", "기뻐")),
-    ("fearful", ("무서", "안돼", "살려", "도망")),
-    ("urgent", ("빨리", "지금", "당장", "위험")),
-    ("whisper", ("쉿", "조용", "비밀")),
-    ("surprised", ("헉", "어머", "세상에", "진짜?", "설마", "깜짝", "대박")),
-    ("disgusted", ("역겨", "더러", "징그", "혐오", "토할")),
-    ("tender", ("괜찮아", "걱정 마", "고생했", "소중", "안아", "곁에 있")),
-    ("anxious", ("불안", "어떡해", "걱정", "떨려", "초조")),
-    ("determined", ("반드시", "꼭 할", "포기 안", "끝까지", "약속할")),
-    ("playful", ("ㅋㅋ", "장난", "놀리", "농담")),
-]
-
-_EN_CUES: list[tuple[str, tuple[str, ...]]] = [
-    ("angry", ("shut up", "damn", "angry", "hate", "idiot", "get out", "how dare")),
-    ("sad", ("sorry", "sad", "cry", "miss you", "hurt", "please don't")),
-    ("happy", ("love", "happy", "thank", "glad")),
-    ("fearful", ("scared", "afraid", "help", "run")),
-    ("urgent", ("hurry", "now", "quickly", "danger", "call 911", "right now")),
-    ("whisper", ("quiet", "whisper", "secret")),
-    ("excited", ("wow", "amazing", "let's go", "yes!")),
-    ("surprised", ("what?!", "no way", "you're kidding", "oh my god", "seriously?", "can't be")),
-    ("disgusted", ("disgusting", "gross", "sick of", "revolting", "how could you")),
-    ("tender", ("it's okay", "it's alright", "i'm here", "you did well", "take care", "my dear", "sweetheart")),
-    ("anxious", ("what if", "i'm worried", "nervous", "oh no", "i don't know what to do")),
-    ("determined", ("i will", "i won't give up", "i promise", "no matter what", "i'll make sure")),
-    ("playful", ("just kidding", "teasing", "come on,", "haha", "silly")),
-]
-
 HIGH_EMOTIONS = frozenset({"angry", "excited", "urgent", "fearful", "shouting", "crying"})
 HIGH_INTENSITY = 0.55
 
@@ -152,17 +121,16 @@ def clamp_intensity(value: float | int | str | None, default: float = 0.4) -> fl
     return max(0.0, min(1.0, number))
 
 
-def infer_emotion_offline(text: str) -> EmotionTag:
-    """Heuristic tags for NLLB / stub runs that have no LLM emotion head."""
+def infer_emotion_offline(text: str, *, lang: str = "") -> EmotionTag:
+    """Heuristic tags for NLLB / stub runs that have no LLM emotion head.
+
+    Lexical cue tables were removed (static word lists silently mislabeled other
+    languages' text) -- ISSUES/ISSUE-104 tracks the LLM-based replacement. ``lang``
+    is accepted for API compat until then; punctuation rules stay language-agnostic.
+    """
     raw = text or ""
-    lowered = raw.lower()
     emotion = "neutral"
     intensity = 0.35
-    for label, cues in _KO_CUES + _EN_CUES:
-        if any(cue in raw or cue in lowered for cue in cues):
-            emotion = label
-            intensity = 0.62
-            break
     if raw.strip().endswith("!"):
         if emotion == "neutral":
             emotion = "excited"
@@ -310,9 +278,9 @@ def classify_line_emotion(
         if emotion in {"sad", "whisper"} and intensity < 0.7:
             pass
         elif tone == "high" or emotion == "angry" or raw.strip().endswith("!"):
-            emotion = "angry" if (emotion in {"angry", "neutral", "urgent"} or shouted) else emotion
-            if emotion == "neutral":
-                emotion = "angry"
+            # `shouted` is guaranteed True inside this branch, so the result is always
+            # "angry" (the old `if emotion == "neutral"` fallback below was unreachable).
+            emotion = "angry"
         elif emotion == "neutral":
             emotion = "excited"
         intensity = max(intensity, 0.62 if intensity_class == "loud" else 0.78)

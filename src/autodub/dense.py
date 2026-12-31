@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 
 from autodub.audio.ffmpeg import extract_audio, probe_duration
+from autodub.languages import DEFAULT_SOURCE_LANG, DEFAULT_TARGET_LANG
 from autodub.audio.io import load_wav, to_mono
 from autodub.subtitles.discover import discover_subtitles
 from autodub.subtitles.parse import parse_subtitle_file
@@ -17,8 +18,8 @@ def find_dense_window(
     video: Path,
     *,
     seconds: float = 600.0,
-    source_lang: str = "ko",
-    target_lang: str = "en",
+    source_lang: str = DEFAULT_SOURCE_LANG,
+    target_lang: str = DEFAULT_TARGET_LANG,
     subtitle: Path | None = None,
     work_dir: Path | None = None,
 ) -> dict:

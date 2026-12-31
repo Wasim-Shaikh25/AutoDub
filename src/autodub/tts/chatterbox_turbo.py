@@ -11,6 +11,7 @@ from pathlib import Path
 import numpy as np
 
 from autodub.audio.ffmpeg import convert_to_wav
+from autodub.languages import turbo_supports
 from autodub.audio.io import duration_seconds, load_wav, save_wav, to_mono
 from autodub.gpu import clear_cuda_cache
 from autodub.tts.base import TTSBackend
@@ -184,6 +185,14 @@ class ChatterboxTurboTTSBackend(TTSBackend):
         temperature: float | None,
     ) -> Path:
         assert self._model is not None
+        if language and not turbo_supports(language):
+            # Turbo is an English-only checkpoint and takes no language_id kwarg
+            # (_TURBO_BLOCKED_KWARGS) -- previously `language` was accepted then silently
+            # dropped, so a non-English target hit an English voice with no warning.
+            logger.warning(
+                "Chatterbox-Turbo is English-only; synthesizing %r text without a language hint",
+                language,
+            )
         spoken = inject_turbo_paralinguistics(
             text,
             emotion=emotion,
@@ -200,7 +209,7 @@ class ChatterboxTurboTTSBackend(TTSBackend):
             kwargs["audio_prompt_path"] = str(ensure_turbo_audio_prompt(Path(prompt)))
         if temperature is not None:
             kwargs["temperature"] = float(temperature)
-        wav = self._generate_with_retry(spoken, kwargs=kwargs)
+        wav = self._generate_with_retry(spoken, language=language, kwargs=kwargs)
         output_wav = Path(output_wav)
         raw = output_wav.with_suffix(".raw.wav")
         audio = wav.detach().cpu().numpy() if hasattr(wav, "detach") else wav
@@ -210,11 +219,11 @@ class ChatterboxTurboTTSBackend(TTSBackend):
         raw.unlink(missing_ok=True)
         return output_wav
 
-    def _generate_with_retry(self, text: str, *, kwargs: dict):
+    def _generate_with_retry(self, text: str, *, language: str, kwargs: dict):
         last: BaseException | None = None
         generate = self._model.generate
         supported = filter_turbo_generate_kwargs(generate, kwargs)
-        candidates = utterance_candidates(text)
+        candidates = utterance_candidates(text, language=language)
         params = _generate_param_names(generate)
         for candidate in candidates:
             for attempt in range(CHATTERBOX_RETRY_ATTEMPTS):

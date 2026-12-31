@@ -50,9 +50,6 @@ def render_dialogue_stem(
     return output_path
 
 
-def clear_clip_cache() -> None:
-    """Drop resampled Stage 6 clip files' identity; next mix reloads from disk."""
-    return None
 
 
 def mix_timeline(
@@ -100,7 +97,6 @@ def mix_timeline(
     bg_clips = list(background_clips or [])
     dubbed = fg_clips + bg_clips
 
-    clear_clip_cache()
     bgm_rs = work / "bgm_stereo.wav"
     resample_wav(bgm_path, bgm_rs, sample_rate=sample_rate, channels=2)
     bgm, sr = load_wav(bgm_rs)

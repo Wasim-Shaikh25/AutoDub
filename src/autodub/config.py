@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from autodub.languages import DEFAULT_SOURCE_LANG, DEFAULT_TARGET_LANG
 from pathlib import Path
 from typing import Literal, Optional
 
@@ -33,8 +34,8 @@ class Settings(BaseSettings):
     backend: BackendProfile = "auto"
     api_token: str = ""
 
-    source_lang: str = "ko"
-    target_lang: str = "en"
+    source_lang: str = DEFAULT_SOURCE_LANG
+    target_lang: str = DEFAULT_TARGET_LANG
     sync_mode: SyncMode = "natural"
     tts: TTSBackendName = "chatterbox"
     translator: TranslatorName = "nllb"
@@ -153,7 +154,8 @@ class Settings(BaseSettings):
     chatterbox_exaggeration: float = 0.5
     chatterbox_cfg: float = 0.5
     turbo_paralinguistics: bool = False
-    edge_voice: str = "en-US-JennyNeural"
+    # Empty = pick from languages.EDGE_VOICES by target_lang; set to override.
+    edge_voice: str = ""
     use_line_emotion_ref: bool = True
     hybrid_expressive: bool = True
     indextts_model_dir: Path = Path("./models/indextts2")
@@ -308,6 +310,14 @@ def apply_settings_overrides(settings: Settings, overrides: dict[str, object]) -
     cleaned = {k: v for k, v in overrides.items() if v is not None}
     if not cleaned:
         return settings
+    unknown = sorted(set(cleaned) - set(Settings.model_fields))
+    if unknown:
+        # extra="ignore" would silently drop these — a mistyped override key must warn
+        import logging
+
+        logging.getLogger(__name__).warning(
+            "Ignoring unknown Settings override keys: %s", ", ".join(unknown)
+        )
     if "tts" in cleaned:
         cleaned["tts"] = normalize_tts_name(cleaned["tts"])
     if "llm_verify" in cleaned:

@@ -67,6 +67,7 @@ def run_speaker_refs(
             evidence_out=evidence,
             estimate_age=bool(settings.age_estimation),
             llm_adapter=build_llm_adapter(settings) if settings.age_estimation else None,
+            source_lang=settings.source_lang,
         )
     overrides = load_overrides(
         settings.speaker_overrides if settings.speaker_overrides else work_dir / OVERRIDES_FILENAME

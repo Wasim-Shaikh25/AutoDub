@@ -10,6 +10,33 @@ and `NOTES.md`.
 of experimental, feature-by-feature work. This file starts a fresh, append-only ledger for
 every version released from here on, each with one clear explanation.
 
+### 1.18.0 — 2026-12-31
+
+**What this is**: post-audit cleanup that takes the language-agnostic work to its
+conclusion — one registry file, zero heuristics. `src/autodub/languages.py` is now
+the ONLY module containing ISO codes, language names, or language-keyed data, and
+it holds mechanical identifier mappings only (backend code tables, voice/label
+ids, capability sets, alias normalization). Every static language approximation
+was deleted rather than ported: script-range regexes, Latin stop-word detection,
+KO/EN emotion cue lists, kinship terms, meta-chatter patterns, English
+contraction/expansion/discourse tables, hallucination phrase lists, interjection
+allowlists, literal-gloss checks, carrier-phrase retries, and the stub's KO->EN
+phrase map. Consumers abstain honestly (detection returns "unknown", voters
+return 0 votes, fitting helpers pass text through); the LLM-based dynamic
+replacements are tracked per-feature in `ISSUES/ISSUE-104/`. Product defaults
+(`--source-lang`/`--target-lang`, Settings fields, web form) resolve through
+`DEFAULT_SOURCE_LANG`/`DEFAULT_TARGET_LANG` constants in the registry.
+
+Also in this pass: per-line verification now applies to `translate_batch`
+results (F-060), `.webm` outputs mux VP9+Opus instead of failing on h264+AAC
+(F-029), unguarded `import librosa` in voice_identity is guarded (F-072),
+whisper `auto` language normalizes before model/align calls (F-038), Edge voice
+table is live again via empty `edge_voice` default (F-063), dead code removed
+(`_feature_spread`, `clear_clip_cache`, `_show_cfg`, CHOICES constants,
+`_token_key`/`_restore_terminal_punct`), terminal-punctuation detection covers
+CJK fullwidth stops (F-077), version-baked test filenames renamed, and
+`pyproject.toml` version re-synced to this ledger (F-001).
+
 ### 1.17.0 — 2026-12-31
 
 **What this is**: generalize the pipeline off its Korean-source/English-target assumptions

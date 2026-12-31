@@ -12,7 +12,12 @@ from dataclasses import dataclass, field
 
 from autodub.models import DialogueSegment
 
-TERMINAL_PUNCT_RE = re.compile(r"""[.!?…]["')\]]*$""")
+# Terminal punctuation across scripts (Latin, CJK fullwidth, ellipsis). A char set
+# is punctuation data, not language data -- no regex needed.
+_TERMINAL_PUNCT = frozenset(".!?…。！？｡")
+_TRAILING_CLOSERS = frozenset(['"', "'", ")", "]", "》", "」", "』", "”", "’"])
+
+TERMINAL_PUNCT_RE = re.compile(r"""[.!?…]["')\]]*$""")  # kept for external importers
 MAX_TURN_GAP_S = 1.00
 SAME_SPEAKER_TURN_GAP_S = 1.00
 DRAMATIC_SILENCE_S = 1.20
@@ -83,7 +88,8 @@ def word_count(text: str) -> int:
 
 
 def has_terminal_punctuation(text: str) -> bool:
-    return bool(TERMINAL_PUNCT_RE.search((text or "").strip()))
+    stripped = (text or "").strip().rstrip(''.join(_TRAILING_CLOSERS))
+    return bool(stripped) and stripped[-1] in _TERMINAL_PUNCT
 
 
 def starts_as_continuation(text: str) -> bool:

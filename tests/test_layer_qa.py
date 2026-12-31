@@ -40,6 +40,7 @@ def test_layer_compare_flags_gender_mismatch_and_rushed_pace():
         start_drift_s=0.0,
         end_overrun_s=0.0,
         transcribe_fn=lambda path: "Please stay with me tonight.",
+        target_lang="en",
     )
     assert result["gender_mismatch"] is True
     assert "gender_mismatch" in result["reasons"]
@@ -62,6 +63,7 @@ def test_layer_compare_flags_missing_words(tmp_path: Path):
         dubbed_duration=1.0,
         transcribe_fn=lambda path: "",
         dubbed_wav=wav,
+        target_lang="en",
     )
     assert result["intelligibility_ok"] is False
     assert "intelligibility" in result["reasons"]

@@ -75,13 +75,13 @@ def test_tiny_en_loads_once_across_intelligibility_checks(tmp_path: Path, monkey
 
     wav = write_tone(tmp_path / "line.wav", 0.8)
     for _ in range(5):
-        result = check_intelligibility(wav, "Don't go please.")
+        result = check_intelligibility(wav, "Don't go please.", target_lang="en")
         assert result.method == "whisper"
         assert result.ok
     assert loads["n"] == 1
     assert intelligibility_load_count() == 1
     unload_intelligibility_model()
-    check_intelligibility(wav, "Don't go please.")
+    check_intelligibility(wav, "Don't go please.", target_lang="en")
     assert loads["n"] == 2
     assert intelligibility_load_count() == 2
 
@@ -317,6 +317,7 @@ def test_cached_intelligibility_skips_whisper_in_layer_compare():
         dubbed_duration=1.0,
         cached_intelligibility={"ok": True, "wer": 0.0, "text": "Please stay with me tonight.", "transcript": "Please stay with me tonight."},
         dubbed_wav=Path("/tmp/does-not-need-to-exist.wav"),
+        target_lang="en",
     )
     assert result["intelligibility_ok"] is True
     assert result["transcript"] == "Please stay with me tonight."

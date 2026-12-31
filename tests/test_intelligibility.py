@@ -30,11 +30,11 @@ def test_wer_and_overlap_on_garbled_vs_clean_transcripts():
 def test_signal_fallback_fails_silent_and_passes_audible_stub(tmp_path: Path):
     silent = tmp_path / "silent.wav"
     sf.write(str(silent), np.zeros(44100, dtype=np.float32), 44100)
-    failed = check_intelligibility(silent, "Don't go please.")
+    failed = check_intelligibility(silent, "Don't go please.", target_lang="en")
     assert failed.method == "signal"
     assert not failed.ok
     audible = write_tone(tmp_path / "tone.wav", 0.9)
-    passed = check_intelligibility(audible, "Don't go please.")
+    passed = check_intelligibility(audible, "Don't go please.", target_lang="en")
     assert passed.ok
     assert passed.method == "signal"
 
@@ -45,6 +45,7 @@ def test_injected_transcriber_flags_blabber_and_suspect_mode(tmp_path: Path):
         wav,
         "Stay with me tonight.",
         transcribe_fn=lambda _path: "mmm mmm mmm mmm",
+        target_lang="en",
     )
     assert not result.ok
     assert result.wer > 0.55

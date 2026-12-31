@@ -79,7 +79,7 @@ A stream-copy cut can keep the source timestamps. HEVC clips have shown:
 - `video start_time = 1.888s`
 - `audio start_time = -0.006s`
 
-If you dub that file without correction, English starts at `0.000s` and drifts ~1.88 s off the picture. AutoDub now probes both `start_time`s, realigns extracted audio to the first video frame, and pads muxed audio when the copied video PTS is still non-zero. Still cut cleanly so you are not debugging timestamps.
+If you dub that file without correction, the dubbed track starts at `0.000s` and drifts ~1.88 s off the picture. AutoDub now probes both `start_time`s, realigns extracted audio to the first video frame, and pads muxed audio when the copied video PTS is still non-zero. Still cut cleanly so you are not debugging timestamps.
 
 ### Preferred: find the window, then re-encode the cut
 
@@ -189,7 +189,7 @@ Check sync before you dub the full season:
 
 - `qa_report.json` → `summary.max_start_drift_s` should be ≤ 0.25
 - angry scenes should not all be `emotion: neutral` at intensity ~0.3
-- picture and English should hit together on the first line
+- picture and dubbed dialogue should hit together on the first line
 
 ## 7. Mandatory shutdown and cost checklist
 

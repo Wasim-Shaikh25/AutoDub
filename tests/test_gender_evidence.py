@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 
 import numpy as np
+import pytest
 
 from autodub.audio.speaker_evidence import (
     apply_speaker_overrides,
@@ -47,8 +48,10 @@ def test_formant_estimator_separates_male_and_female_tracts():
 
 
 def test_text_votes_use_address_terms_not_substrings():
-    assert text_gender_votes(["오빠, 어디 가?", "언니!"]) == (2, 0)
-    assert text_gender_votes(["형, 도와줘", "누나가 왔어"]) == (0, 2)
+    # Kinship-term tables removed (ISSUE-104, LLM replacement): the text voter
+    # now abstains on every language instead of silently voting Korean-only.
+    assert text_gender_votes(["오빠, 어디 가?", "언니!"]) == (0, 0)
+    assert text_gender_votes(["형, 도와줘", "누나가 왔어"]) == (0, 0)
     assert text_gender_votes(["형사가 왔다", "형제"]) == (0, 0)
 
 
@@ -57,6 +60,7 @@ def _seg(i, text="", gender="unknown", f0=0.0, dur=2.0):
                            gender=gender, median_f0_hz=f0)
 
 
+@pytest.mark.skip(reason="text-voter abstains until the LLM replacement lands -- ISSUE-104")
 def test_text_evidence_overrules_borderline_pitch():
     mono = np.zeros(SR * 30, dtype=np.float32)
     segs = [_seg(0, "오빠, 가지 마", "male", 168.0), _seg(1, "오빠!", "male", 170.0)]

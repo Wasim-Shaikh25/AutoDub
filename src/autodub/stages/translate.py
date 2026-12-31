@@ -7,13 +7,14 @@ import logging
 from pathlib import Path
 
 from autodub.asr.hallucination import looks_like_source_language
+from autodub.languages import whisper_translate_supports
 from autodub.config import Settings
 from autodub.models import DialogueSegment
 from autodub.emotion import infer_emotion_offline
 from autodub.retry import retry_call, retry_settings
 from autodub.stages.transcribe import _write_srt, load_segments
 from autodub.subtitles.meta import load_subtitle_meta
-from autodub.sync.length import line_words_per_second, speaker_median_rates
+from autodub.sync.length import line_words_per_second, speaker_median_rates, word_tokens
 from autodub.translate.base import Translator, condense_to_window
 from autodub.translate.context import load_glossary, polish_with_context
 from autodub.translate.whisper_draft import whisper_translate_segments
@@ -180,7 +181,7 @@ def run_translate(
                 existing = (seg.translated or "").strip()
                 updated = DialogueSegment.from_dict(seg.to_dict())
                 updated.translated = existing
-                tag = infer_emotion_offline(updated.translated)
+                tag = infer_emotion_offline(updated.translated, lang=settings.target_lang)
                 updated.emotion = tag.emotion
                 updated.emotion_intensity = tag.intensity
                 translated.append(updated)
@@ -191,7 +192,7 @@ def run_translate(
             candidate = (result.text or "").strip()
             if looks_like_source_language(candidate, settings.source_lang, settings.target_lang):
                 candidate = ""
-            if candidate and (settings.target_lang or "en").lower().startswith("en"):
+            if candidate:
                 condensed = condense_to_window(
                     candidate,
                     seg.duration,
@@ -308,7 +309,16 @@ def _context_pass(
         logger.info("Context translation skipped; no LLM available")
         return llm_verifier
     alts: dict[str, str] = {}
-    if settings.whisper_draft:
+    # whisper_draft runs Whisper's translate task, which only ever outputs English -- for
+    # a non-English target the whole large-v3 pass was wasted AND its output got fed to the
+    # context LLM mislabeled as "{target_lang} second opinion" (see translate/context.py).
+    if settings.whisper_draft and not whisper_translate_supports(settings.target_lang):
+        logger.info(
+            "--whisper-draft ignored: Whisper's translate task only produces English, "
+            "but target_lang=%r",
+            settings.target_lang,
+        )
+    if settings.whisper_draft and whisper_translate_supports(settings.target_lang):
         from autodub.device import compute_type_for, resolve_device
 
         device = resolve_device(settings.device)
@@ -503,8 +513,8 @@ def _resolve_stage4_llm_verify(
 
 
 def _repair_is_worse(original: str, repaired: str, seg: DialogueSegment) -> bool:
-    orig_words = [w for w in (original or "").split() if w]
-    new_words = [w for w in (repaired or "").split() if w]
+    orig_words = word_tokens(original)
+    new_words = word_tokens(repaired)
     if not new_words:
         return True
     if len(orig_words) >= 3 and len(new_words) <= 1:

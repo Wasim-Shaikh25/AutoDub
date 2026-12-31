@@ -14,6 +14,7 @@ from autodub.audio.intelligibility import check_intelligibility
 from autodub.audio.intensity import active_speech_db, rms_to_db, slice_db
 from autodub.audio.io import duration_seconds, load_wav, save_wav, to_mono, to_stereo
 from autodub.audio.vad import frame_rms_envelope
+from autodub.sync.length import word_tokens
 from autodub.translate.verify import verify_translation_line
 
 DURATION_TOLERANCE_S = 0.10
@@ -229,7 +230,7 @@ def compare_vocal_layers(
     transcribe_fn=None,
     dubbed_wav: Path | None = None,
     cached_intelligibility: dict | None = None,
-    target_lang: str = "en",
+    target_lang: str,
 ) -> dict:
     """Compare separated original vocals against the dubbed vocal layer."""
     orig = to_mono(np.asarray(original_clip, dtype=np.float32))
@@ -398,13 +399,15 @@ def translation_sanity(
         reasons.append("empty")
     if looks_like_source_language(stripped, source_lang, target_lang):
         reasons.append("source_language")
-    words = [w.lower() for w in stripped.split() if w]
-    if len(words) >= 4 and len(set(words)) == 1:
+    # Spaceless scripts (ja/zh/th/lo/km) write without whitespace, so split() yields
+    # ~1 "word" per line — word_tokens counts each such character as one token instead.
+    tokens = word_tokens(stripped)
+    if len(tokens) >= 4 and len(set(tokens)) == 1:
         reasons.append("repeated_word_garbage")
     expected_words = max(1.0, float(duration_s) * 2.4)
-    if duration_s >= 0.8 and len(words) > max(14, expected_words * 3.2):
+    if duration_s >= 0.8 and len(tokens) > max(14, expected_words * 3.2):
         reasons.append("word_count_mismatch")
-    if duration_s >= 2.0 and len(words) <= 1:
+    if duration_s >= 2.0 and len(tokens) <= 1:
         reasons.append("word_count_mismatch")
     unique = []
     for reason in reasons:

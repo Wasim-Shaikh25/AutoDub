@@ -92,9 +92,19 @@ def embed_speaker(clip: np.ndarray, sr: int) -> np.ndarray:
         ) from exc
     mono = np.asarray(clip, dtype=np.float32).reshape(-1)
     if sr != 16000:
-        import librosa
+        try:
+            import librosa
 
-        mono = librosa.resample(mono, orig_sr=sr, target_sr=16000)
+            mono = librosa.resample(mono, orig_sr=sr, target_sr=16000)
+        except ImportError:
+            # librosa is optional and undeclared; fall back to the same linear-interp
+            # resample several other modules here use (bleed/buses/diarize).
+            n_out = int(round(len(mono) * 16000 / sr))
+            mono = np.interp(
+                np.linspace(0.0, len(mono) - 1, n_out),
+                np.arange(len(mono)),
+                mono,
+            ).astype(np.float32)
     inputs = extractor(mono, sampling_rate=16000, return_tensors="pt")
     with torch.no_grad():
         out = model(**inputs)

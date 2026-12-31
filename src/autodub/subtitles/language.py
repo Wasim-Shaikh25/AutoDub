@@ -1,51 +1,17 @@
-"""Lightweight subtitle language checks from cue text, not container tags."""
+"""Lightweight subtitle language checks from cue text, not container tags.
+
+All language-keyed data (script tables, stop-word lists, aliases, the Latin set)
+lives in ``autodub.languages`` — this module is detection logic only.
+"""
 
 from __future__ import annotations
 
-import re
 from collections import Counter
 from dataclasses import dataclass, field
 from typing import Iterable
 
+from autodub.languages import normalize_lang
 from autodub.subtitles.models import SubtitleCue
-
-LATIN_LANGS = {"en", "es", "fr", "de", "pt", "id", "vi"}
-SCRIPT_LANGS = {
-    "ko": re.compile(r"[\uac00-\ud7af]"),
-    "ja": re.compile(r"[\u3040-\u30ff]"),
-    "zh": re.compile(r"[\u4e00-\u9fff]"),
-    "ru": re.compile(r"[\u0400-\u04ff]"),
-    "ar": re.compile(r"[\u0600-\u06ff]"),
-    "hi": re.compile(r"[\u0900-\u097f]"),
-    "th": re.compile(r"[\u0e00-\u0e7f]"),
-}
-_LATIN_RE = re.compile(r"[A-Za-zÀ-ÿ]")
-_WORD_RE = re.compile(r"[A-Za-zÀ-ÿ']+")
-
-_STOPWORDS: dict[str, set[str]] = {
-    "en": {
-        "the", "and", "you", "that", "have", "for", "not", "with", "this", "are",
-        "was", "what", "don't", "i'm", "it's", "your", "from", "they", "will",
-        "hello", "there", "please", "sorry", "love", "wait",
-    },
-    "es": {
-        "el", "la", "los", "las", "que", "de", "en", "un", "una", "por", "para",
-        "con", "no", "es", "está", "qué", "cómo", "hola", "pero", "como", "más",
-        "yo", "tú", "usted", "gracias", "adiós",
-    },
-    "fr": {
-        "le", "la", "les", "des", "une", "est", "pas", "pour", "dans", "que",
-        "qui", "vous", "nous", "avec", "bonjour", "merci", "je", "tu", "oui",
-    },
-    "de": {
-        "der", "die", "das", "und", "ist", "nicht", "ein", "eine", "ich", "sie",
-        "wir", "mit", "auf", "für", "hallo", "danke", "nein", "ja",
-    },
-    "pt": {
-        "o", "a", "os", "as", "que", "de", "em", "um", "uma", "para", "com",
-        "não", "você", "olá", "obrigado", "por",
-    },
-}
 
 
 @dataclass
@@ -79,36 +45,22 @@ class LanguageCheck:
 
 
 def detect_text_language(text: str) -> str:
-    """Detect language from script first, then Latin stop-word votes."""
-    raw = text or ""
-    scores = {lang: len(pattern.findall(raw)) for lang, pattern in SCRIPT_LANGS.items()}
-    latin = len(_LATIN_RE.findall(raw))
-    scores["latin"] = latin
-    script, script_score = max(scores.items(), key=lambda item: item[1])
-    if script_score <= 0:
-        return ""
-    if script != "latin":
-        # Japanese often mixes kana + han; kana wins when present.
-        if scores.get("ja", 0) > 0:
-            return "ja"
-        return script
-    return _detect_latin_language(raw)
+    """Detect a cue line's language. Currently always "" -- the script-range and
+    stop-word heuristics were removed because they silently mis-gated other
+    languages; ISSUES/ISSUE-104 tracks the LLM-based replacement. An empty
+    return means "unknown", and callers treat unknown as accept (honest
+    abstention, not a guessed match)."""
+    return ""
 
 
 def cue_matches_language(text: str, language: str) -> bool:
-    expected = _normalize(language)
+    expected = normalize_lang(language)
     detected = detect_text_language(text)
     if not expected:
         return False
     if not detected:
         return True
-    if detected == expected:
-        return True
-    # Short Latin lines such as "Hello there" have no stop-words; accept them
-    # for Latin target languages unless another Latin language scored higher.
-    if detected == "latin" and expected in LATIN_LANGS:
-        return True
-    return False
+    return detected == expected
 
 
 def verify_cues_language(
@@ -123,10 +75,10 @@ def verify_cues_language(
     texts = [_cue_text(item) for item in cues]
     texts = [t for t in texts if t.strip()]
     sample = _sample(texts, sample_limit)
-    expected = _normalize(expected_lang)
-    source = _normalize(source_lang)
+    expected = normalize_lang(expected_lang)
+    source = normalize_lang(source_lang)
     check = LanguageCheck(
-        tagged_language=_normalize(tagged_language) or tagged_language,
+        tagged_language=normalize_lang(tagged_language) or tagged_language,
         expected_language=expected,
         sampled_cues=len(sample),
     )
@@ -136,10 +88,31 @@ def verify_cues_language(
 
     detected_votes = Counter(detect_text_language(text) or "und" for text in sample)
     check.detected_language = detected_votes.most_common(1)[0][0]
-    if check.detected_language == "latin" and expected in LATIN_LANGS:
-        check.detected_language = expected if all(
-            cue_matches_language(text, expected) for text in sample
-        ) else "latin"
+
+    # Detection abstains (ISSUE-104): a real container/filename tag is the only
+    # signal left, so it must govern — accepting a ".ko." file as target on a
+    # vacuous cue-text match would leak source text into the dub.
+    tagged = normalize_lang(tagged_language)
+    if check.detected_language == "und" and tagged:
+        if tagged == expected:
+            check.matched = True
+            check.accepted_as = "target"
+            check.reason = f"container tag {tagged_language!r} matches target {expected} (cue-text detection abstains)"
+        elif tagged == source or source in {"", "auto"}:
+            # Source unknown or matching: a file explicitly tagged with a
+            # non-target language is a source-language track by elimination.
+            check.accepted_as = "source"
+            check.reason = (
+                f"container tag {tagged_language!r} is not target {expected}; "
+                f"accepted as source track (cue-text detection abstains)"
+            )
+        else:
+            check.accepted_as = ""
+            check.reason = (
+                f"container tag {tagged_language!r} matches neither target {expected} "
+                f"nor source {source or 'n/a'} (cue-text detection abstains)"
+            )
+        return check
 
     target_hits = sum(1 for text in sample if cue_matches_language(text, expected))
     source_hits = sum(1 for text in sample if source and cue_matches_language(text, source) and not cue_matches_language(text, expected))
@@ -153,7 +126,7 @@ def verify_cues_language(
             f"cue text matches target language {expected} "
             f"({check.target_share:.0%} of {len(sample)} sampled cues)"
         )
-        if tagged_language and _normalize(tagged_language) not in {"", expected}:
+        if tagged_language and normalize_lang(tagged_language) not in {"", expected}:
             check.reason += f"; container tag {tagged_language!r} was ignored"
         return check
 
@@ -190,21 +163,6 @@ def filter_cues_for_language(
     return kept, dropped
 
 
-def _detect_latin_language(text: str) -> str:
-    words = [w.lower() for w in _WORD_RE.findall(text)]
-    if not words:
-        return "latin"
-    scores = {lang: sum(1 for w in words if w in vocab) for lang, vocab in _STOPWORDS.items()}
-    best, score = max(scores.items(), key=lambda item: item[1])
-    if score <= 0:
-        return "latin"
-    # Require a clear winner so a single shared token cannot flip English to Spanish.
-    ranked = sorted(scores.values(), reverse=True)
-    if len(ranked) > 1 and ranked[0] == ranked[1]:
-        return "latin"
-    return best
-
-
 def _sample(texts: list[str], limit: int) -> list[str]:
     if len(texts) <= limit:
         return texts
@@ -216,24 +174,3 @@ def _cue_text(item: SubtitleCue | str) -> str:
     if isinstance(item, SubtitleCue):
         return item.text or ""
     return str(item or "")
-
-
-def _normalize(lang: str) -> str:
-    value = (lang or "").strip().lower()
-    aliases = {
-        "eng": "en",
-        "english": "en",
-        "kor": "ko",
-        "korean": "ko",
-        "jpn": "ja",
-        "japanese": "ja",
-        "chi": "zh",
-        "zho": "zh",
-        "spa": "es",
-        "spanish": "es",
-        "fra": "fr",
-        "fre": "fr",
-        "deu": "de",
-        "ger": "de",
-    }
-    return aliases.get(value, value)

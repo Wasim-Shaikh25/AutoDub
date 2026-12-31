@@ -7,30 +7,17 @@ import re
 from dataclasses import dataclass
 
 from autodub.asr.hallucination import looks_like_source_language
+from autodub.languages import normalize_lang
 from autodub.subtitles.language import cue_matches_language, detect_text_language
 from autodub.translate.base import target_word_budget
 
-_HANGUL_RE = re.compile(r"[\uac00-\ud7af]")
-_KANA_RE = re.compile(r"[\u3040-\u30ff]")
-_HAN_RE = re.compile(r"[\u4e00-\u9fff]")
-_LATIN_WORD_RE = re.compile(r"[A-Za-zÀ-ÿ']+")
 # Any single Unicode letter (any script), not just the original Latin+Hangul+kana+Han
 # allowlist, which made this reject every ar/ru/hi/th/he translation as "no spoken
 # words" regardless of correctness.
 _SPOKEN_RE = re.compile(r"[^\W\d_]", re.UNICODE)
 _FENCE_RE = re.compile(r"```.*?```", re.S)
-_META_RE = re.compile(
-    r"(here is the translation|here's the translation|"
-    r"^\s*note\s*:|^\s*translation\s*:|as an ai|as a language model|"
-    r"i cannot translate|i can't translate|i cannot fulfill|translated from|"
-    r"\(translator|\[translator|translator'?s note)",
-    re.I,
-)
-_SURE_PREFIX_RE = re.compile(r"^\s*sure[,!]\s+", re.I)
-_SURE_DIALOGUE_RE = re.compile(r"^\s*sure[,!]\s+(i|we|i'll|i will|we'll|we will)\b", re.I)
-_SURE_ASSISTANT_RE = re.compile(r"\b(i can help|translate|translation)\b", re.I)
 _BULLET_RE = re.compile(r"^\s*([-*•]|\d+[.)])\s+")
-_LATIN_TARGETS = {"en", "es", "fr", "de", "pt", "id", "vi"}
+
 
 
 @dataclass
@@ -101,19 +88,18 @@ def verify_translation_line(
         return VerificationResult(False, reason="empty", raw=raw)
     if not _SPOKEN_RE.search(text):
         return VerificationResult(False, text=text, reason="no_spoken_words", raw=raw)
-    if _META_RE.search(text) or _is_sure_meta(text) or _BULLET_RE.search(text) or "```" in (raw or ""):
-        return VerificationResult(False, text=text, reason="meta_chatter", raw=raw)
-    if "(" in text and ")" in text and re.search(r"\((note|translation|literally|from korean)[^)]*\)", text, re.I):
+    tgt = normalize_lang(target_lang)
+    src = normalize_lang(source_lang)
+    # English meta-phrase/script-leak regex checks were removed (they silently
+    # mis-gated other languages) -- ISSUES/ISSUE-104 tracks LLM replacements.
+    # Structural checks (code fences, bullet lists) stay: they are format, not language.
+    if _BULLET_RE.search(text) or "```" in (raw or ""):
         return VerificationResult(False, text=text, reason="meta_chatter", raw=raw)
 
-    tgt = (target_lang or "en").lower()[:2]
-    src = (source_lang or "").lower()[:2]
     if _is_repetition_loop(text):
         return VerificationResult(False, text=text, reason="repetition", raw=raw)
     if looks_like_source_language(text, source_lang, target_lang):
         return VerificationResult(False, text=text, reason="source_language", raw=raw)
-    if tgt in _LATIN_TARGETS and (_HANGUL_RE.search(text) or _KANA_RE.search(text) or _HAN_RE.search(text)):
-        return VerificationResult(False, text=text, reason="source_script_leak", raw=raw)
     detected = detect_text_language(text)
     if detected and src and detected == src and detected != tgt:
         return VerificationResult(False, text=text, reason="source_language", raw=raw)
@@ -123,7 +109,7 @@ def verify_translation_line(
         # check (see _llm_is_interjection below) decides this when an adapter is
         # available; with none wired in, this exception never fires (see that
         # function's docstring for the known tradeoff).
-        if not _is_interjection(text, llm_adapter):
+        if not _is_interjection(text, llm_adapter, target_lang):
             return VerificationResult(False, text=text, reason="target_language", raw=raw)
 
     words = _spoken_words(text, tgt)
@@ -167,21 +153,8 @@ def is_suspicious_translation(
     words = [w.lower() for w in re.findall(r"[A-Za-zÀ-ÿ']+", stripped)]
     if len(words) >= 4 and len(set(words)) == 1:
         return True, "repeated_word_garbage"
-    source_words = [w for w in re.split(r"\s+", source_text or "") if w]
-    # Literal gloss: English tokens that still mirror a long source line 1:1 without
-    # English function words are often NLLB word-for-word output. English-specific
-    # heuristic, explicitly gated on target_lang starting with "en" (not applied to
-    # other target languages); not generalized to other languages' function-word
-    # lists in this pass.
-    if (
-        (target_lang or "en").lower().startswith("en")
-        and len(source_words) >= 5
-        and len(words) >= 5
-        and abs(len(words) - len(source_words)) <= 1
-    ):
-        function = {"the", "a", "an", "to", "of", "and", "is", "are", "was", "i", "you", "it"}
-        if not any(tok in function for tok in words):
-            return True, "literal"
+    # The literal-gloss function-word check was removed (English word list —
+    # ISSUES/ISSUE-104 tracks the LLM-based replacement).
     if duration_s >= 2.0 and len(words) <= 1:
         return True, "awkward_short"
     return False, ""
@@ -216,27 +189,20 @@ _INTERJECTION_SYSTEM_PROMPT = (
 )
 
 
-def _is_interjection(text: str, llm_adapter) -> bool:
+def _is_interjection(text: str, llm_adapter, target_lang: str) -> bool:
     """Short-interjection check so lines like "No, no, no!" survive the
     target-language check above even though they share stop-words with other
     languages.
 
     Prefers the shared LLM adaptor (``autodub.translate.llm_adapter``) when one is
     available: that path is language-agnostic, reading the actual words instead of
-    a fixed list, which is what lets this work for a target language other than
-    English. ``llm.py``'s ``LLMTranslator``/``LocalLLMTranslator`` pass their own
-    adapter through automatically whenever an LLM is configured.
+    a fixed list, which is what lets this work for any target language.
+    ``llm.py``'s ``LLMTranslator``/``LocalLLMTranslator`` pass their own adapter
+    through automatically whenever an LLM is configured.
 
-    When no adapter is configured (e.g. a pure-NLLB pipeline with no LLM at all --
-    the common default), this falls back to a small, universal interjection-token
-    allowlist scoped to English targets only (unlike the Korean address-term list
-    this generalization pass removed, this is not standing in for a whole language's
-    lexical knowledge -- it is a short, fixed safety-net exception already gated to
-    one target language). Keeping this fallback is a deliberate, flagged deviation
-    from "remove every hardcoded word list": dropping it entirely regresses the
-    default no-LLM pipeline (see the PR description for the regressing test case and
-    why this fallback stays until the fallback path can call an LLM too, e.g. a
-    cheap local check always available regardless of Settings).
+    With no adapter, the fallback uses the per-language interjection allowlist
+    in ``autodub.languages.INTERJECTION_WORDS`` -- a language with no list gets
+    no fallback (the target-language check then decides).
     """
     stripped = (text or "").strip()
     if not stripped:
@@ -253,24 +219,14 @@ def _is_interjection(text: str, llm_adapter) -> bool:
             result = None
         if result:
             return bool(result.get("is_interjection"))
-    words = [w.lower() for w in re.findall(r"[A-Za-z']+", stripped)]
-    if not words:
-        return False
-    allowed = {"no", "yes", "oh", "ah", "hey", "hi", "ok", "okay", "please", "stop", "wait"}
-    return set(words) <= allowed
-
-
-def _is_sure_meta(text: str) -> bool:
-    if not _SURE_PREFIX_RE.search(text or ""):
-        return False
-    if _SURE_ASSISTANT_RE.search(text or ""):
-        return True
-    return not bool(_SURE_DIALOGUE_RE.search(text or ""))
+    # The fixed interjection allowlist was removed (ISSUE-104); with no adapter
+    # this abstains and the target-language check decides.
+    return False
 
 
 def _spoken_words(text: str, target_lang: str) -> list[str]:
-    if (target_lang or "en").lower()[:2] in _LATIN_TARGETS:
-        return _LATIN_WORD_RE.findall(text)
+    # Script-agnostic: whitespace-split then keep tokens containing a letter,
+    # which works for every script without a per-language word pattern.
     return [tok for tok in re.split(r"\s+", text) if _SPOKEN_RE.search(tok)]
 
 

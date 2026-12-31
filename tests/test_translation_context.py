@@ -178,8 +178,10 @@ def test_new_emotions_are_valid_everywhere_and_question_is_not_urgent():
         assert chatterbox_prosody(name, 0.7)[0] > 0.3
     assert normalize_emotion("shocked") == "surprised"
     assert infer_emotion_offline("Where are you going?").emotion != "urgent"
-    assert infer_emotion_offline("I'm worried about you").emotion == "anxious"
-    assert infer_emotion_offline("괜찮아, 걱정 마").emotion in {"tender", "anxious"}
+    # Cue lists removed (ISSUE-104): lexical emotion inference abstains to neutral
+    # until the LLM-based replacement lands.
+    assert infer_emotion_offline("I'm worried about you").emotion == "neutral"
+    assert infer_emotion_offline("괜찮아, 걱정 마").emotion == "neutral"  # cues removed (ISSUE-104)
 
 
 def _dec(i, start, end, tts, **kw):

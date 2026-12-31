@@ -90,7 +90,36 @@ class FallbackTranslator(Translator):
                 target_lang=target_lang,
             )
             if len(results) == len(items):
-                return [row.normalized() for row in results]
+                # Same per-line verification translate_line applies to single
+                # calls — a batch of unverified primary output was silently
+                # skipping that check.
+                from autodub.translate.verify import verify_translation_line
+
+                out: list[TranslationResult] = []
+                for item, row in zip(items, results):
+                    row = row.normalized()
+                    if (row.text or "").strip():
+                        checked = verify_translation_line(
+                            row.text,
+                            source_text=str(item.get("text") or ""),
+                            source_lang=source_lang,
+                            target_lang=target_lang,
+                            duration_s=float(item.get("duration_s") or 1.0),
+                        )
+                        if checked.ok:
+                            row.text = checked.text
+                            out.append(row)
+                            continue
+                    out.append(
+                        self.translate_line(
+                            str(item.get("text") or ""),
+                            source_lang=source_lang,
+                            target_lang=target_lang,
+                            duration_s=float(item.get("duration_s") or 1.0),
+                            speaker=str(item.get("speaker") or ""),
+                        )
+                    )
+                return out
         except Exception as exc:  # noqa: BLE001
             logger.warning("Primary batch translation failed (%s); falling back per line", exc)
         return [

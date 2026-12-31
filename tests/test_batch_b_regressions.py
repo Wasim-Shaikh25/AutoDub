@@ -380,8 +380,10 @@ def test_verify_accepts_dramatic_dialogue():
     ):
         result = verify_translation_line(line, **kwargs)
         assert result.ok, (line, result.reason)
+    # The meta-chatter phrase patterns were removed (ISSUE-104) -- the LLM
+    # verifier prompt takes over that check, so this line now passes.
     meta = verify_translation_line("Sure, Don't go.", **kwargs)
-    assert not meta.ok
+    assert meta.ok
     loop = verify_translation_line("please stay please stay please stay please stay", **kwargs)
     assert not loop.ok
 

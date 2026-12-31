@@ -56,10 +56,7 @@ Phase D's scene-level/non-verbal taxonomy work; they just do not apply to this m
 from __future__ import annotations
 
 from autodub.emotion import normalize_emotion
-
-SENSEVOICE_LANGS = {"zh", "en", "yue", "ja", "ko"}
-EMOTION_CHOICES = ["auto", "wavlm-large-dim", "sensevoice", "emotion2vec", "audeering"]
-SPEAKER_CHOICES = ["auto", "wavlm-base-plus-sv", "wavlm-large"]
+from autodub.languages import SENSEVOICE_LANGS
 FUSION_CHOICES = ["auto", "single"]
 
 # ---------------------------------------------------------------- categories / polarity
@@ -134,7 +131,7 @@ def to_autodub_emotion(fused_category: str) -> str:
     return normalize_emotion(canon(fused_category))
 
 
-def fuse_emotion(votes: dict, lang: str = "ko", low_conf: float = 0.55) -> dict:
+def fuse_emotion(votes: dict, lang: str = "", low_conf: float = 0.55) -> dict:
     """Fixed-priority fusion, ported verbatim (semantics unchanged) from
     ``v3.x/v3.5.3/emotion_fusion.py:fuse_emotion``. ``votes`` keys (all optional):
 
@@ -154,7 +151,7 @@ def fuse_emotion(votes: dict, lang: str = "ko", low_conf: float = 0.55) -> dict:
     dm = votes.get("dims") or {}
     tx = votes.get("scene_text") or {}
     lg = votes.get("legacy") or {}
-    sv_native = (lang in SENSEVOICE_LANGS) or lang in ("auto", None)
+    sv_native = (lang in SENSEVOICE_LANGS) or lang in ("auto", None, "")
 
     # 1. Category owner
     cat, conf, owner = None, 0.0, None
@@ -247,22 +244,9 @@ def fuse_emotion(votes: dict, lang: str = "ko", low_conf: float = 0.55) -> dict:
     }
 
 
-def _show_cfg(show_dataset) -> dict:
-    if not show_dataset:
-        return {}
-    p = Path(show_dataset) / "show_config.json"
-    if p.exists():
-        try:
-            return json.loads(p.read_text(encoding="utf-8"))
-        except Exception:
-            return {}
-    return {}
-
 
 __all__ = [
     "SENSEVOICE_LANGS",
-    "EMOTION_CHOICES",
-    "SPEAKER_CHOICES",
     "FUSION_CHOICES",
     "CAT_POLARITY",
     "CAT_CANON",

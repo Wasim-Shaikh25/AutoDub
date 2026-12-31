@@ -31,9 +31,11 @@ def test_confidence_gates_drop_low_quality_whisper_segments():
 
 def test_repeated_phrase_and_credit_spam_are_hallucinations():
     assert is_hallucinated_text("thank you thank you thank you")
-    assert is_hallucinated_text("MBC 뉴스")
+    # Single-occurrence KO/EN phrase matches and the subtitle-credit regex were
+    # removed (ISSUE-104, LLM replacement) -- structural loops still caught below.
+    assert not is_hallucinated_text("MBC 뉴스")
     assert is_hallucinated_text("MBC 뉴스 MBC 뉴스 MBC 뉴스")
-    assert is_hallucinated_text("Subtitles by Amara.org")
+    assert not is_hallucinated_text("Subtitles by Amara.org")
     assert is_hallucinated_text("아아아아")
     assert is_hallucinated_text("la la la la")
     assert not is_hallucinated_text("Thank you.")

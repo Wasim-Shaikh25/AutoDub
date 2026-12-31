@@ -136,19 +136,14 @@ def build_optional_voters(settings, video=None) -> list:
 
 # --- text evidence -------------------------------------------------------------
 
-# Speaker-relative kinship terms: who says them reveals the speaker's own gender.
-_FEMALE_SPEAKER_TERMS = re.compile(r"(?<![가-힣])(?:오빠|언니)(?:님|가|는|를|한테|야|도|,|!|\?|\.|\s|$)")
-_MALE_SPEAKER_TERMS = re.compile(r"(?<![가-힣])(?:형|누나)(?:님|이|가|은|는|을|를|한테|도|야|,|!|\?|\.|\s|$)")
+def text_gender_votes(texts: list[str], *, lang: str = "") -> tuple[int, int]:
+    """Count (female_hits, male_hits) from source-language address terms.
 
-
-def text_gender_votes(texts: list[str]) -> tuple[int, int]:
-    """Count (female_hits, male_hits) from source-language address terms."""
-    female = male = 0
-    for text in texts:
-        value = text or ""
-        female += len(_FEMALE_SPEAKER_TERMS.findall(value))
-        male += len(_MALE_SPEAKER_TERMS.findall(value))
-    return female, male
+    The static kinship-term tables were removed (they were Korean-only and
+    silently contributed zero votes elsewhere) -- ISSUES/ISSUE-104 tracks an
+    LLM-based dynamic replacement. Until then this voter abstains.
+    """
+    return 0, 0
 
 
 # --- formant evidence ----------------------------------------------------------
@@ -275,6 +270,7 @@ def fuse_speaker_gender(
     *,
     f0_gender: str,
     f0_hz: float,
+    source_lang: str = "",
 ) -> GenderDecision:
     votes: list[Vote] = []
     clean_s = float(sum(s.duration for s in segs if s.duration >= 0.9)) or float(sum(s.duration for s in segs))
@@ -287,7 +283,7 @@ def fuse_speaker_gender(
     fv = formant_vote(audio, sr) if audio.size else None
     if fv is not None:
         votes.append(fv)
-    female_hits, male_hits = text_gender_votes([s.text for s in segs])
+    female_hits, male_hits = text_gender_votes([s.text for s in segs], lang=source_lang)
     if female_hits:
         votes.append(Vote("text", GENDER_FEMALE, min(3.0, float(female_hits)), f"{female_hits} female address term(s)"))
     if male_hits:
@@ -326,11 +322,14 @@ def fuse_all_speakers(
     sr: int,
     *,
     f0_by_speaker: dict[str, tuple[str, float]],
+    source_lang: str = "",
 ) -> dict[str, GenderDecision]:
     decisions: dict[str, GenderDecision] = {}
     for speaker, segs in groups.items():
         f0_gender, f0_hz = f0_by_speaker.get(speaker, (GENDER_UNKNOWN, 0.0))
-        decision = fuse_speaker_gender(speaker, segs, mono, sr, f0_gender=f0_gender, f0_hz=f0_hz)
+        decision = fuse_speaker_gender(
+            speaker, segs, mono, sr, f0_gender=f0_gender, f0_hz=f0_hz, source_lang=source_lang
+        )
         decisions[speaker] = decision
         if decision.gender != GENDER_UNKNOWN:
             for seg in segs:

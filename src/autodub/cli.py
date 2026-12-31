@@ -11,6 +11,7 @@ from rich.console import Console
 from rich.progress import BarColumn, Progress, SpinnerColumn, TextColumn, TimeElapsedColumn
 
 from autodub.batch import run_batch
+from autodub.languages import DEFAULT_SOURCE_LANG, DEFAULT_TARGET_LANG
 from autodub.chunks import merge_chunks, prepare_shared_voice_bank, run_chunked_episode
 from autodub.config import get_settings
 from autodub.cost import format_batch_cost_report
@@ -35,8 +36,8 @@ def _settings_from_flags(**kwargs):
 @app.command()
 def dub(
     video: Path = typer.Argument(..., exists=True, readable=True, help="Episode video file"),
-    source_lang: str = typer.Option("ko", "--source-lang"),
-    target_lang: str = typer.Option("en", "--target-lang"),
+    source_lang: str = typer.Option(DEFAULT_SOURCE_LANG, "--source-lang"),
+    target_lang: str = typer.Option(DEFAULT_TARGET_LANG, "--target-lang"),
     sync_mode: str = typer.Option("natural", "--sync-mode", help="natural | exact"),
     tts: str = typer.Option("chatterbox", "--tts", help="chatterbox-turbo | chatterbox | indextts2 | edge | stub"),
     translator: str = typer.Option("nllb", "--translator", help="nllb | llm | stub"),
@@ -102,7 +103,7 @@ def dub(
         tts=tts,
         translator="llm" if one_shot_llm else translator,
         audio_only=audio_only,
-        one_shot_llm=one_shot_llm or translator == "llm",
+        one_shot_llm=one_shot_llm,
         llm_verify=llm_verify,
         verify_tts_intelligibility=verify_tts,
         device=device,
@@ -202,8 +203,8 @@ def dub(
 def batch(
     input_dir: Path = typer.Argument(..., exists=True, file_okay=False, help="Folder of episodes"),
     out: Path = typer.Option(..., "--out", help="Output directory for the season"),
-    source_lang: str = typer.Option("ko", "--source-lang"),
-    target_lang: str = typer.Option("en", "--target-lang"),
+    source_lang: str = typer.Option(DEFAULT_SOURCE_LANG, "--source-lang"),
+    target_lang: str = typer.Option(DEFAULT_TARGET_LANG, "--target-lang"),
     sync_mode: str = typer.Option("natural", "--sync-mode"),
     tts: str = typer.Option("chatterbox", "--tts", help="chatterbox-turbo | chatterbox | indextts2 | edge | stub"),
     translator: str = typer.Option("nllb", "--translator"),
@@ -260,7 +261,7 @@ def batch(
         tts=tts,
         translator="llm" if one_shot_llm else translator,
         audio_only=audio_only,
-        one_shot_llm=one_shot_llm or translator == "llm",
+        one_shot_llm=one_shot_llm,
         llm_verify=llm_verify,
         verify_tts_intelligibility=verify_tts,
         device=device,
@@ -311,8 +312,8 @@ def batch(
 def find_dense_window_cmd(
     video: Path = typer.Argument(..., exists=True, readable=True),
     seconds: float = typer.Option(600.0, "--seconds", help="Window length in seconds"),
-    source_lang: str = typer.Option("ko", "--source-lang"),
-    target_lang: str = typer.Option("en", "--target-lang"),
+    source_lang: str = typer.Option(DEFAULT_SOURCE_LANG, "--source-lang"),
+    target_lang: str = typer.Option(DEFAULT_TARGET_LANG, "--target-lang"),
     subtitle: Optional[Path] = typer.Option(None, "--subtitle", exists=True, readable=True),
     output: Optional[Path] = typer.Option(None, "--output", "-o"),
 ) -> None:
@@ -333,8 +334,8 @@ def find_dense_window_cmd(
 def prepare_voice_bank_cmd(
     video: Path = typer.Argument(..., exists=True, readable=True),
     output: Path = typer.Option(Path("./outputs/prepare"), "--output", "-o"),
-    source_lang: str = typer.Option("ko", "--source-lang"),
-    target_lang: str = typer.Option("en", "--target-lang"),
+    source_lang: str = typer.Option(DEFAULT_SOURCE_LANG, "--source-lang"),
+    target_lang: str = typer.Option(DEFAULT_TARGET_LANG, "--target-lang"),
     backend: str = typer.Option("auto", "--backend"),
     device: str = typer.Option("auto", "--device"),
     verbose: bool = typer.Option(False, "--verbose", "-v"),

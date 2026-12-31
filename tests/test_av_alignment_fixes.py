@@ -259,7 +259,7 @@ def test_tiny_en_loads_once_under_concurrent_threads(tmp_path: Path, monkeypatch
     def _worker():
         try:
             started.wait(timeout=5)
-            result = check_intelligibility(wav, "Don't go please.")
+            result = check_intelligibility(wav, "Don't go please.", target_lang="en")
             assert result.method == "whisper"
         except BaseException as exc:  # noqa: BLE001
             errors.append(exc)
@@ -290,6 +290,7 @@ def test_layer_qa_flags_intensity_and_prosody_mismatch():
         start_drift_s=0.28,
         end_overrun_s=0.40,
         transcribe_fn=lambda path: "Get out of here now",
+        target_lang="en",
     )
     assert "start_drift" in result["reasons"]
     assert "end_overrun" in result["reasons"]

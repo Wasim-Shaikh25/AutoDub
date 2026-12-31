@@ -9,6 +9,7 @@ from pathlib import Path
 from autodub.audio.ffmpeg import convert_to_wav
 from autodub.audio.io import save_wav
 from autodub.emotion import chatterbox_prosody
+from autodub.languages import chatterbox_lang_id
 from autodub.gpu import clear_cuda_cache
 from autodub.tts.base import TTSBackend
 from autodub.vram import unload
@@ -108,7 +109,7 @@ class ChatterboxTTSBackend(TTSBackend):
             params = set(inspect.signature(generate).parameters)
         except (TypeError, ValueError):
             params = set()
-        candidates = utterance_candidates(text)
+        candidates = utterance_candidates(text, language=language)
         supported = {k: v for k, v in kwargs.items() if not params or k in params}
         for candidate in candidates:
             for attempt in range(CHATTERBOX_RETRY_ATTEMPTS):
@@ -119,7 +120,7 @@ class ChatterboxTTSBackend(TTSBackend):
                         call_kwargs["temperature"] = 0.8 + 0.05 * attempt
                 try:
                     if getattr(self, "_multilingual", False):
-                        wav = generate(candidate, language_id=_chatterbox_lang(language), **call_kwargs)
+                        wav = generate(candidate, language_id=chatterbox_lang_id(language), **call_kwargs)
                     else:
                         wav = generate(candidate, **call_kwargs)
                     if candidate != (text or "").strip():
@@ -174,7 +175,7 @@ def is_short_utterance(text: str) -> bool:
     return len(tokens) <= 1 or len(cleaned) <= 8
 
 
-def utterance_candidates(text: str) -> list[str]:
+def utterance_candidates(text: str, *, language: str = "") -> list[str]:
     """Original text plus safer phrasings for 1-word Chatterbox crashes."""
     original = (text or "").strip() or "..."
     candidates = [original]
@@ -190,9 +191,9 @@ def utterance_candidates(text: str) -> list[str]:
         f"{stem}...",
         f"{stem}.",
         f"{stem}, {stem}.",
-        f"Well, {stem}.",
-        f"{stem} now.",
     ]
+    # Carrier-phrase templates were removed (static language data — ISSUE-104);
+    # crash-retry variants are punctuation only now.
     seen = {original.lower()}
     for item in extras:
         key = item.lower()
@@ -208,13 +209,5 @@ def _is_empty_reduction_error(exc: BaseException) -> bool:
 
 
 def _chatterbox_lang(language: str) -> str:
-    mapping = {
-        "en": "en",
-        "ko": "ko",
-        "ja": "ja",
-        "zh": "zh",
-        "es": "es",
-        "fr": "fr",
-        "de": "de",
-    }
-    return mapping.get((language or "en").lower(), "en")
+    """Back-compat wrapper; the supported-id table lives in autodub.languages."""
+    return chatterbox_lang_id(language)

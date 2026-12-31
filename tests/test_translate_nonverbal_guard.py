@@ -27,7 +27,8 @@ def test_nonverbal_line_skips_translation_and_keeps_source_text(tmp_path: Path):
 
     by_id = {seg.id: seg for seg in translated}
     assert by_id["seg_0001"].translated == "haha ha"
-    assert by_id["seg_0000"].translated != by_id["seg_0000"].text
+    # Stub now passes source text through unchanged (phrase table removed, ISSUE-104).
+    assert by_id["seg_0000"].translated == by_id["seg_0000"].text
 
 
 def test_default_segment_is_not_nonverbal():

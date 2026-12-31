@@ -218,6 +218,7 @@ def _asr_text_quality(
     compression_ratio: float | None,
     *,
     min_src_chars: int = MIN_SRC_CHARS,
+    max_compression: float = 2.4,
 ) -> tuple[bool, str]:
     """Is the re-transcribed text real enough ASR output to be worth dubbing at all?
 
@@ -237,7 +238,7 @@ def _asr_text_quality(
             unit = core[:n]
             if core.count(unit) >= 3 and core.count(unit) * n >= 0.75 * len(core):
                 return False, "repeated_syllable_loop"
-    if compression_ratio is not None and float(compression_ratio) > 2.4:
+    if compression_ratio is not None and float(compression_ratio) > max_compression:
         return False, f"repetitive_asr(compression_ratio={float(compression_ratio):.2f})"
     if avg_logprob is not None and float(avg_logprob) < LOWCONF_LOGPROB:
         return False, f"low_asr_confidence(avg_logprob={float(avg_logprob):.2f})"
@@ -249,6 +250,7 @@ def filter_bg_candidates(
     *,
     max_no_speech: float = MAX_NO_SPEECH_PROB,
     min_avg_logprob: float = MIN_AVG_LOGPROB,
+    max_compression: float = 2.4,
 ) -> tuple[list[BackgroundCandidate], list[BackgroundDecision]]:
     """Decide which discovered background candidates may actually be dubbed.
 
@@ -277,7 +279,12 @@ def filter_bg_candidates(
                 )
             )
             continue
-        ok, why = _asr_text_quality(candidate.src_text, candidate.avg_logprob, candidate.compression_ratio)
+        ok, why = _asr_text_quality(
+            candidate.src_text,
+            candidate.avg_logprob,
+            candidate.compression_ratio,
+            max_compression=max_compression,
+        )
         if not ok:
             decisions.append(BackgroundDecision(candidate, keep=False, reason=why))
             continue
@@ -342,6 +349,7 @@ def discover_and_filter(
     dialogues: list[DialogueSegment] | None = None,
     existing_ids: Iterable[str] = (),
     id_prefix: str = "bg",
+    max_compression: float = 2.4,
 ) -> tuple[list[DialogueSegment], list[BackgroundDecision], list[SpeechRegion]]:
     """Convenience wrapper: discover -> filter -> promote.
 
@@ -353,7 +361,7 @@ def discover_and_filter(
     candidates = discover_unsubtitled_bg_speech(
         vocals_mono, sr, unsubtitled_regions, transcribe_fn, dialogues=dialogues
     )
-    kept, decisions = filter_bg_candidates(candidates)
+    kept, decisions = filter_bg_candidates(candidates, max_compression=max_compression)
     existing = set(existing_ids)
     next_index = 1
     while f"{id_prefix}_{next_index:04d}" in existing:

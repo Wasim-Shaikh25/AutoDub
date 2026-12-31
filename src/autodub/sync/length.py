@@ -17,6 +17,19 @@ _HANGUL = re.compile(r"[\uac00-\ud7af]")
 _KANA = re.compile(r"[\u3040-\u30ff]")
 _HAN = re.compile(r"[\u4e00-\u9fff]")
 _LATIN_VOWELS = re.compile(r"[aeiouyAEIOUY]+")
+# Cyrillic (аеёиоуыэюя) and Greek vowel groups behave like Latin's for a rough count.
+_EXTRA_VOWELS = re.compile(r"[аеёиоуыэюяАЕЁИОУЫЭЮЯαεηιουωΑΕΗΙΟΥΩ]+")
+# Abjads and abugidas (Arabic, Hebrew, Devanagari, Thai, Bengali, Tamil, ...) carry no
+# explicit vowel letters/groups to count -- approximate 1 syllable per 2 letters, which is
+# the right order of magnitude across those scripts and strictly better than scoring 0.
+_ABJAD_ABUGIDA = re.compile(
+    r"[\u0600-\u06ff\u0750-\u077f\u0590-\u05ff\u0900-\u097f\u0980-\u09ff"
+    r"\u0a00-\u0a7f\u0b80-\u0bff\u0e00-\u0e7f\u1780-\u17ff]"
+)
+
+# Han + kana + Thai + Lao + Khmer — scripts written without word spaces, where
+# whitespace splitting collapses a whole line to ~1 "word".
+_SPACELESS_WORD = re.compile(r"[぀-ヿ一-鿿฀-๿຀-຿ក-៿]")
 
 MIN_WPS = 2.0
 MAX_WPS = 3.4
@@ -24,12 +37,27 @@ PACE_LOW = 0.85
 PACE_HIGH = 1.20
 
 
+def word_tokens(text: str) -> list[str]:
+    """Word-like tokens: whitespace words, or per-character tokens when the text is
+    mostly a spaceless script (ja/zh/th/lo/km write without word separators)."""
+    value = text or ""
+    words = [w.lower() for w in value.split() if w]
+    spaceless = [c.lower() for c in _SPACELESS_WORD.findall(value)]
+    return spaceless if len(spaceless) >= len(words) else words
+
+
 def count_syllables(text: str) -> int:
-    """Rough syllable count: Hangul blocks, kana, ideographs, or Latin vowel groups."""
+    """Rough syllable count: Hangul blocks, kana, ideographs, vowel groups, abjad chars.
+
+    Was Latin+Hangul+kana+Han only -- Arabic/Cyrillic/Thai/etc. source text scored 0, which
+    silently disabled pace-adaptive sizing (line_words_per_second fell back to flat base_wps).
+    """
     value = text or ""
     cjk = len(_HANGUL.findall(value)) + len(_KANA.findall(value)) + len(_HAN.findall(value))
-    latin = len(_LATIN_VOWELS.findall(_HANGUL.sub(" ", value)))
-    return cjk + latin
+    rest = _HANGUL.sub(" ", value)
+    vowel = len(_LATIN_VOWELS.findall(rest)) + len(_EXTRA_VOWELS.findall(rest))
+    abjad = len(_ABJAD_ABUGIDA.findall(rest))
+    return cjk + vowel + (abjad + 1) // 2
 
 
 def speech_seconds(seg: DialogueSegment) -> float:

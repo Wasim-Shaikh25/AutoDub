@@ -149,11 +149,9 @@ def test_rewrite_loop_lengthens_short_line(tmp_path):
     window = 2.0
     assert rewrite_direction(duration, window) == "fuller"
     fuller = expand_target_text(text, window, target_lang="en")
-    assert fuller != text
-    tts.synthesize(fuller, raw, language="en")
-    audio, sr = load_wav(raw)
-    longer = duration_seconds(audio, sr)
-    assert longer > duration
+    # Expansion tables removed (ISSUE-104): pass-through until the LLM path
+    # lands, so there is nothing longer to re-synthesize.
+    assert fuller == text
 
 
 def test_pick_closest_candidate():

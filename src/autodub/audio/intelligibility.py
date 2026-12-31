@@ -1,8 +1,8 @@
 """Post-TTS intelligibility back-check against the target-language line.
 
-The faster-whisper fallback path defaults to the English-only ``tiny.en``/``base.en``
-models (``target_lang="en"``, the default below). For any other ``target_lang`` it uses
-the multilingual ``tiny``/``base`` models with ``language=target_lang`` instead --
+The faster-whisper fallback path picks per-language models via
+``autodub.languages.intelligibility_whisper_models`` (English-only ``tiny.en``/``base.en``
+for English targets, multilingual ``tiny``/``base`` otherwise) --
 this is a straightforward case of a model-name choice, not a lexical heuristic, so it
 generalizes directly rather than needing a per-language gate.
 """
@@ -19,6 +19,7 @@ from typing import Callable
 import numpy as np
 
 from autodub.audio.io import duration_seconds, load_wav, to_mono
+from autodub.languages import intelligibility_whisper_models
 
 logger = logging.getLogger(__name__)
 
@@ -138,7 +139,7 @@ def check_intelligibility(
     *,
     transcribe_fn: TranscribeFn | None = None,
     wer_fail: float = WER_FAIL,
-    target_lang: str = "en",
+    target_lang: str,
 ) -> IntelligibilityResult:
     """Verify a synthesized clip against its target-language line.
 
@@ -296,15 +297,11 @@ def intelligibility_whisper_device(requested: str = "auto") -> tuple[str, str]:
 
 
 def _whisper_model_names(target_lang: str) -> tuple[str, ...]:
-    """English keeps the English-only tiny/base models; any other target language
-    uses the multilingual tiny/base models instead (still passed ``language=target_lang``
-    at transcribe time below)."""
-    if (target_lang or "en").lower()[:2] == "en":
-        return ("tiny.en", "base.en")
-    return ("tiny", "base")
+    """Back-ASR model choice lives in autodub.languages.intelligibility_whisper_models."""
+    return intelligibility_whisper_models(target_lang)
 
 
-def _load_whisper_model_locked(target_lang: str = "en") -> None:
+def _load_whisper_model_locked(target_lang: str) -> None:
     global _WHISPER_MODEL, _WHISPER_MODEL_LANG, _WHISPER_LOAD_COUNT
     if _WHISPER_MODEL is not None and _WHISPER_MODEL_LANG == target_lang:
         return
@@ -348,11 +345,11 @@ def _load_whisper_model_locked(target_lang: str = "en") -> None:
     raise RuntimeError(f"could not load {names} ({last_error})")
 
 
-def _whisper_transcribe(wav_path: Path, target_lang: str = "en") -> str:
+def _whisper_transcribe(wav_path: Path, target_lang: str) -> str:
     with _WHISPER_LOCK:
         _load_whisper_model_locked(target_lang)
         model = _WHISPER_MODEL
-        segments, _info = model.transcribe(str(wav_path), language=target_lang or "en", vad_filter=False)
+        segments, _info = model.transcribe(str(wav_path), language=target_lang, vad_filter=False)
         parts = [str(getattr(seg, "text", "") or "").strip() for seg in segments]
         return " ".join(part for part in parts if part).strip()
 
