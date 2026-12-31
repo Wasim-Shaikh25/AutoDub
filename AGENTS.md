@@ -67,6 +67,13 @@ names. Version history belongs in `VERSIONS.md` and git tags, not filenames.
   (muxed dubbed clip or visualization) — text metrics alone are not acceptable
   proof; the owner validates by watching and hearing.
 - GPU-queued items stay open in `ISSUES.md` until a batched pod run clears them.
+- **Parallelize on the single GPU:** on one pod, independent validations SHOULD
+  run as parallel *staggered* processes on the single GPU when VRAM headroom
+  allows (~2 GB/job currently observed; abort a launch that would push total
+  use past ~80% VRAM). Launch each next process only after the previous one
+  reports ready (model resident), keep the model cache shared via one
+  `HF_HOME`, and enable NVIDIA MPS when available. The coordinator pattern for
+  this lives in `ISSUES/ISSUE-36/multi_instance_runner.py`.
 
 ## Documentation index — every `.md` file in this repo, what it's for, when to read it
 
