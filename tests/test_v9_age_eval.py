@@ -19,6 +19,33 @@ def seg(i, speaker, start, end, text, gender="unknown"):
 MONO = np.zeros(16000, dtype=np.float32)
 
 
+class FakeAgeLLMAdapter:
+    """Stub for the shared LLM adaptor used by speaker_age.py's language-agnostic
+    text-cue voter (autodub.audio.speaker_age.llm_text_age_votes). Real production
+    code calls autodub.translate.llm_adapter.LLMAdapter.complete_json against an
+    actual model; these tests exercise the vote-fusion machinery (thresholds,
+    confidence weighting, review flagging) with a scripted response keyed on
+    *which section of the prompt* a cue appears in -- "addressed" (what other
+    speakers call this speaker) vs. "self" (what this speaker says about themself)
+    -- standing in for a real model correctly attributing the cue to the right
+    speaker instead of a naive substring match."""
+
+    _SELF_HEADER = "Lines this speaker says about themself"
+
+    def __init__(self, rules: list[tuple[str, str, dict]]):
+        # Each rule: (section, needle, response) where section is "addressed" or "self".
+        self.rules = rules
+
+    def complete_json(self, prompt: str, *, system: str = "", temperature: float = 0.0) -> dict:
+        split = prompt.find(self._SELF_HEADER)
+        addressed_part, self_part = prompt[:split], prompt[split:]
+        for section, needle, response in self.rules:
+            haystack = addressed_part if section == "addressed" else self_part
+            if needle in haystack:
+                return dict(response)
+        return {"age_group": "none", "confidence": 0.0}
+
+
 def test_age_groups_and_labels():
     assert [age_to_group(a) for a in (8, 15, 25, 45, 70)] == ["child", "teen", "young_adult", "adult", "senior"]
     assert label_to_group("20s") == AGE_YOUNG and label_to_group("sixties") == AGE_SENIOR
@@ -29,7 +56,18 @@ def test_age_groups_and_labels():
 def test_next_speaker_address_term_sets_age():
     segs = [seg(0, "A", 0, 2, "저기요"), seg(1, "B", 2.2, 4, "할아버지, 이쪽으로 오세요"), seg(2, "A", 4.5, 6, "그래")]
     groups = {"A": [segs[0], segs[2]], "B": [segs[1]]}
+    # No LLM adapter configured: the language-agnostic text voter abstains (no word
+    # list fallback), so no text-based vote is cast -- this is the known tradeoff
+    # vs. the old hardcoded Korean address-term list.
     d = fuse_all_ages(groups, MONO, 16000)
+    assert d["A"].group == AGE_UNKNOWN and d["B"].group == AGE_UNKNOWN
+
+    # With an LLM adapter wired in, the same address term ("할아버지" in the next
+    # speaker's line) is read directly from the text, in this case still Korean, but
+    # not via any hardcoded word list -- the fake adapter stands in for an LLM that
+    # would read the actual words in whatever language they are.
+    adapter = FakeAgeLLMAdapter([("addressed", "할아버지", {"age_group": "senior", "confidence": 0.8})])
+    d = fuse_all_ages(groups, MONO, 16000, llm_adapter=adapter)
     assert d["A"].group == AGE_SENIOR and segs[0].age_group == AGE_SENIOR
     assert d["B"].group == AGE_UNKNOWN  # nothing said about B
 
@@ -41,11 +79,18 @@ def test_address_ignored_when_far_away_or_same_speaker():
     assert fuse_all_ages({"A": same}, MONO, 16000)["A"].group == AGE_UNKNOWN
 
 
-def test_아가씨_is_not_a_child_term_and_needs_two_cues():
+def test_llm_text_cue_confidence_gates_the_vote():
+    # The old regex voter needed two accumulated weak cues before it crossed
+    # MIN_AGE_EVIDENCE. With a single LLM call per speaker there is no cue count to
+    # accumulate; the analogous gate is the model's own reported confidence.
     one = [seg(0, "A", 0, 2, "네"), seg(1, "B", 2.1, 3, "아가씨, 잠깐만요")]
-    assert fuse_all_ages({"A": [one[0]], "B": [one[1]]}, MONO, 16000)["A"].group == AGE_UNKNOWN  # 0.6 < minimum
+    low_conf = FakeAgeLLMAdapter([("addressed", "아가씨", {"age_group": "young_adult", "confidence": 0.5})])
+    # weight = 1.5 * 0.5 = 0.75 < MIN_AGE_EVIDENCE (1.0): too weak to decide alone.
+    assert fuse_all_ages({"A": [one[0]], "B": [one[1]]}, MONO, 16000, llm_adapter=low_conf)["A"].group == AGE_UNKNOWN
+
     two = [seg(0, "A", 0, 2, "네"), seg(1, "B", 2.1, 3, "아가씨, 잠깐만요"), seg(2, "A", 5, 7, "왜요"), seg(3, "B", 7.2, 8, "아가씨!")]
-    d = fuse_all_ages({"A": [two[0], two[2]], "B": [two[1], two[3]]}, MONO, 16000)
+    high_conf = FakeAgeLLMAdapter([("addressed", "아가씨", {"age_group": "young_adult", "confidence": 0.8})])
+    d = fuse_all_ages({"A": [two[0], two[2]], "B": [two[1], two[3]]}, MONO, 16000, llm_adapter=high_conf)
     assert d["A"].group == AGE_YOUNG
 
 
@@ -169,12 +214,23 @@ def test_child_pitch_rule_and_self_cues():
     kid = [seg(0, "K", 0, 2, "응", gender="child"), seg(1, "K", 3, 5, "응", gender="child")]
     assert fuse_all_ages({"K": kid}, MONO, 16000)["K"].group == AGE_CHILD
     teen = [seg(2, "T", 0, 2, "숙제 해야 돼, 담임 선생님이 시켰어")]
-    assert fuse_all_ages({"T": teen}, MONO, 16000)["T"].group == AGE_TEEN
+    # The pitch rule above is acoustic (source-language-agnostic, no LLM needed). The
+    # self-reference cue below is lexical, so -- like the address-term case -- it now
+    # needs the LLM adaptor; with none configured it abstains (AGE_UNKNOWN).
+    assert fuse_all_ages({"T": teen}, MONO, 16000)["T"].group == AGE_UNKNOWN
+    teen_adapter = FakeAgeLLMAdapter([("self", "숙제", {"age_group": "teen", "confidence": 0.7})])
+    assert fuse_all_ages({"T": teen}, MONO, 16000, llm_adapter=teen_adapter)["T"].group == AGE_TEEN
 
 
 def test_conflicting_far_groups_are_flagged_for_review():
     segs = [seg(0, "A", 0, 2, "손주가 있어", gender="child"), seg(1, "A", 3, 5, "응", gender="child")]
-    d = fuse_all_ages({"A": segs}, MONO, 16000)["A"]
+    # The pitch rule alone (no text cue, no adapter) does not conflict with anything.
+    assert not fuse_all_ages({"A": segs}, MONO, 16000)["A"].review
+    # A senior self-reference cue ("손주가 있어" = "I have a grandchild") directly
+    # conflicts with the child-pitch vote on the same speaker -- far enough apart
+    # (child vs. senior) to be flagged for human review instead of silently picking one.
+    senior_adapter = FakeAgeLLMAdapter([("self", "손주", {"age_group": "senior", "confidence": 0.8})])
+    d = fuse_all_ages({"A": segs}, MONO, 16000, llm_adapter=senior_adapter)["A"]
     assert d.review
 
 

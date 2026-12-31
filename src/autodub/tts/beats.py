@@ -1,4 +1,4 @@
-"""Split multi-beat English lines and reassemble them with original pause timing."""
+"""Split multi-beat target-language lines and reassemble them with original pause timing."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 
 from autodub.audio.io import load_wav, save_wav, to_mono
-from autodub.audio.prosody import MAX_INTERNAL_PAUSE_S, PauseBeat, split_english_on_pauses
+from autodub.audio.prosody import MAX_INTERNAL_PAUSE_S, PauseBeat, split_target_text_on_pauses
 from autodub.audio.roomtone import room_tone_pause
 from autodub.tts.base import TTSBackend
 
@@ -39,10 +39,10 @@ def synthesize_with_pauses(
     target_duration: float | None = None,
     sample_rate: int = 44100,
 ) -> Path:
-    """Synthesize each English beat separately and insert capped room-tone pauses."""
+    """Synthesize each target-language beat separately and insert capped room-tone pauses."""
     output_wav = Path(output_wav)
     pauses = _usable_pauses(list(pauses or []))
-    beats = split_english_on_pauses(text, pauses, line_duration)
+    beats = split_target_text_on_pauses(text, pauses, line_duration)
     if len(beats) <= 1 or not pauses:
         return tts.synthesize(
             text,

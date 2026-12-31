@@ -1,4 +1,13 @@
-"""Multi-variant dialogue length fitting by rewriting, never by hard stretch."""
+"""Multi-variant dialogue length fitting by rewriting, never by hard stretch.
+
+Known limitation: CONTRACTIONS/EXPANSIONS/COMPRESS_TABLE/STOCK_TAILS/EXPAND_MARKERS
+below are English-only rule tables. ``target_lang`` is now a required parameter
+threaded through ``generate_rule_variants``/``_tighten``/``_expand``/
+``request_llm_variants``/``parse_llm_variants``, and for any non-English target these
+rule-based tightening/expansion steps no-op (return the text unchanged) instead of
+silently applying English rules to another language's text. See ISSUES/ for actually
+generalizing these rule tables per target language.
+"""
 
 from __future__ import annotations
 
@@ -7,7 +16,7 @@ import logging
 import re
 from dataclasses import dataclass
 
-from autodub.translate.base import compress_english, expand_english
+from autodub.translate.base import compress_target_text, expand_target_text
 
 logger = logging.getLogger(__name__)
 
@@ -92,10 +101,12 @@ def speaker_syllable_rate(samples: list[tuple[str, float]], default: float = 4.2
     return float(rates[len(rates) // 2])
 
 
-def generate_rule_variants(text: str, *, window_s: float, speaker_rate: float = 4.2) -> list[DialogueVariant]:
+def generate_rule_variants(
+    text: str, *, window_s: float, speaker_rate: float = 4.2, target_lang: str
+) -> list[DialogueVariant]:
     standard = _clean(text)
-    tight = _tighten(standard, window_s)
-    expanded = _expand(standard, window_s)
+    tight = _tighten(standard, window_s, target_lang=target_lang)
+    expanded = _expand(standard, window_s, target_lang=target_lang)
     variants = [
         DialogueVariant("tight", tight),
         DialogueVariant("standard", standard),
@@ -192,7 +203,7 @@ def llm_variant_prompt(text: str, *, window_s: float, speaker: str = "") -> str:
     )
 
 
-def parse_llm_variants(raw: str, fallback: str) -> list[DialogueVariant]:
+def parse_llm_variants(raw: str, fallback: str, *, target_lang: str) -> list[DialogueVariant]:
     payload = _extract_json(raw)
     variants = []
     for kind in ("tight", "standard", "expanded"):
@@ -200,13 +211,15 @@ def parse_llm_variants(raw: str, fallback: str) -> list[DialogueVariant]:
         if text:
             variants.append(DialogueVariant(kind, text))
     if len(variants) < 2:
-        return generate_rule_variants(fallback, window_s=2.0)
+        return generate_rule_variants(fallback, window_s=2.0, target_lang=target_lang)
     if not any(item.kind == "standard" for item in variants):
         variants.append(DialogueVariant("standard", _clean(fallback)))
     return variants
 
 
-def request_llm_variants(translator, text: str, *, window_s: float, speaker: str = "") -> list[DialogueVariant]:
+def request_llm_variants(
+    translator, text: str, *, window_s: float, speaker: str = "", target_lang: str
+) -> list[DialogueVariant]:
     prompt = llm_variant_prompt(text, window_s=window_s, speaker=speaker)
     raw = ""
     try:
@@ -218,13 +231,15 @@ def request_llm_variants(translator, text: str, *, window_s: float, speaker: str
         logger.warning("LLM variant request failed: %s", exc)
         raw = ""
     if raw:
-        parsed = parse_llm_variants(raw, text)
+        parsed = parse_llm_variants(raw, text, target_lang=target_lang)
         if parsed:
             return parsed
-    return generate_rule_variants(text, window_s=window_s)
+    return generate_rule_variants(text, window_s=window_s, target_lang=target_lang)
 
 
-def _tighten(text: str, window_s: float) -> str:
+def _tighten(text: str, window_s: float, *, target_lang: str) -> str:
+    if (target_lang or "en").lower()[:2] != "en":
+        return text
     out = text
     for pattern, repl in CONTRACTIONS:
         out = pattern.sub(repl, out)
@@ -232,11 +247,13 @@ def _tighten(text: str, window_s: float) -> str:
         out = pattern.sub(repl, out)
     for pattern in DISCOURSE_TIGHT:
         out = pattern.sub(" ", out)
-    out = compress_english(out, max(0.4, window_s))
+    out = compress_target_text(out, max(0.4, window_s), target_lang=target_lang)
     return _clean(out) or text
 
 
-def _expand(text: str, window_s: float) -> str:
+def _expand(text: str, window_s: float, *, target_lang: str) -> str:
+    if (target_lang or "en").lower()[:2] != "en":
+        return text
     out = text
     for pattern, repl in EXPANSIONS:
         out = pattern.sub(repl, out)
@@ -248,7 +265,7 @@ def _expand(text: str, window_s: float) -> str:
         if not any(tail in candidate.lower() for tail in STOCK_TAILS):
             out = candidate
         else:
-            out = expand_english(out, window_s)
+            out = expand_target_text(out, window_s, target_lang=target_lang)
             for tail in STOCK_TAILS:
                 out = re.sub(rf"\b{re.escape(tail)}\b", "", out, flags=re.I)
     return _clean(out) or text

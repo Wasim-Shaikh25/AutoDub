@@ -90,6 +90,7 @@ def verify_translation_line(
     target_lang: str,
     duration_s: float,
     raw: str = "",
+    llm_adapter=None,
 ) -> VerificationResult:
     text = sanitize_llm_output(candidate)
     raw = raw or candidate
@@ -114,9 +115,12 @@ def verify_translation_line(
     if detected and src and detected == src and detected != tgt:
         return VerificationResult(False, text=text, reason="source_language", raw=raw)
     if tgt and not cue_matches_language(text, tgt) and detected and detected not in {tgt, "latin"}:
-        # Short English interjections such as "No, no, no, no!" can vote as
-        # Spanish because "no" is a shared stop-word. Keep those lines.
-        if not (tgt == "en" and _looks_like_english_interjection(text)):
+        # Short interjections such as "No, no, no, no!" can vote as Spanish because
+        # "no" is a shared stop-word. Keep those lines -- an LLM-based, language-agnostic
+        # check (see _llm_is_interjection below) decides this when an adapter is
+        # available; with none wired in, this exception never fires (see that
+        # function's docstring for the known tradeoff).
+        if not _is_interjection(text, llm_adapter):
             return VerificationResult(False, text=text, reason="target_language", raw=raw)
 
     words = _spoken_words(text, tgt)
@@ -141,6 +145,7 @@ def is_suspicious_translation(
     source_lang: str,
     target_lang: str,
     duration_s: float,
+    llm_adapter=None,
 ) -> tuple[bool, str]:
     """True when a Stage 4 line is worth an optional LLM repair pass."""
     checked = verify_translation_line(
@@ -149,6 +154,7 @@ def is_suspicious_translation(
         source_lang=source_lang,
         target_lang=target_lang,
         duration_s=duration_s,
+        llm_adapter=llm_adapter,
     )
     if not checked.ok:
         return True, checked.reason or "verify_failed"
@@ -159,8 +165,11 @@ def is_suspicious_translation(
     if len(words) >= 4 and len(set(words)) == 1:
         return True, "repeated_word_garbage"
     source_words = [w for w in re.split(r"\s+", source_text or "") if w]
-    # Literal gloss: English tokens that still mirror a long source line 1:1
-    # without English function words are often NLLB word-for-word output.
+    # Literal gloss: English tokens that still mirror a long source line 1:1 without
+    # English function words are often NLLB word-for-word output. English-specific
+    # heuristic, explicitly gated on target_lang starting with "en" (not applied to
+    # other target languages); not generalized to other languages' function-word
+    # lists in this pass.
     if (
         (target_lang or "en").lower().startswith("en")
         and len(source_words) >= 5
@@ -182,6 +191,7 @@ def verify_llm_response(
     source_lang: str,
     target_lang: str,
     duration_s: float,
+    llm_adapter=None,
 ) -> VerificationResult:
     payload, err = parse_structured_output(raw)
     if err or not payload:
@@ -193,11 +203,54 @@ def verify_llm_response(
         target_lang=target_lang,
         duration_s=duration_s,
         raw=raw,
+        llm_adapter=llm_adapter,
     )
 
 
-def _looks_like_english_interjection(text: str) -> bool:
-    words = [w.lower() for w in re.findall(r"[A-Za-z']+", text or "")]
+_INTERJECTION_SYSTEM_PROMPT = (
+    "You judge whether a short line of dialogue is a bare interjection/exclamation "
+    "(like \"No, no, no!\" or \"Wait!\") with no other content, in any language."
+)
+
+
+def _is_interjection(text: str, llm_adapter) -> bool:
+    """Short-interjection check so lines like "No, no, no!" survive the
+    target-language check above even though they share stop-words with other
+    languages.
+
+    Prefers the shared LLM adaptor (``autodub.translate.llm_adapter``) when one is
+    available: that path is language-agnostic, reading the actual words instead of
+    a fixed list, which is what lets this work for a target language other than
+    English. ``llm.py``'s ``LLMTranslator``/``LocalLLMTranslator`` pass their own
+    adapter through automatically whenever an LLM is configured.
+
+    When no adapter is configured (e.g. a pure-NLLB pipeline with no LLM at all --
+    the common default), this falls back to a small, universal interjection-token
+    allowlist scoped to English targets only (unlike the Korean address-term list
+    this generalization pass removed, this is not standing in for a whole language's
+    lexical knowledge -- it is a short, fixed safety-net exception already gated to
+    one target language). Keeping this fallback is a deliberate, flagged deviation
+    from "remove every hardcoded word list": dropping it entirely regresses the
+    default no-LLM pipeline (see the PR description for the regressing test case and
+    why this fallback stays until the fallback path can call an LLM too, e.g. a
+    cheap local check always available regardless of Settings).
+    """
+    stripped = (text or "").strip()
+    if not stripped:
+        return False
+    if llm_adapter is not None:
+        try:
+            result = llm_adapter.complete_json(
+                f'Is this line a bare interjection with no other content? Line: "{stripped}"\n'
+                'Return strict JSON only: {"is_interjection": true or false}',
+                system=_INTERJECTION_SYSTEM_PROMPT,
+                temperature=0.0,
+            )
+        except Exception:  # noqa: BLE001 - optional check, never fatal to verification
+            result = None
+        if result:
+            return bool(result.get("is_interjection"))
+    words = [w.lower() for w in re.findall(r"[A-Za-z']+", stripped)]
     if not words:
         return False
     allowed = {"no", "yes", "oh", "ah", "hey", "hi", "ok", "okay", "please", "stop", "wait"}

@@ -71,7 +71,7 @@ from autodub.sync.engine import (
 )
 from autodub.sync.turns import expand_turn_window, merge_speaker_turns
 from autodub.sync.rewrite import RewriteCandidate, pick_closest, rewrite_direction
-from autodub.translate.base import Translator, compress_english, condense_to_window, expand_english, target_word_budget
+from autodub.translate.base import Translator, compress_target_text, condense_to_window, expand_target_text, target_word_budget
 from autodub.translate.factory import build_translator
 from autodub.translate.fallback import FallbackTranslator
 from autodub.translate.local_llm import LocalLLMTranslator
@@ -1192,10 +1192,13 @@ def _synthesize_dialogue_variants(
                 text,
                 window_s=window,
                 speaker=str(item["seg"].speaker or ""),
+                target_lang=settings.target_lang,
             )
             variants = rank_variants(variants, window_s=window, speaker_rate=rate)
         else:
-            variants = generate_rule_variants(text, window_s=window, speaker_rate=rate)
+            variants = generate_rule_variants(
+                text, window_s=window, speaker_rate=rate, target_lang=settings.target_lang
+            )
         chosen = top_variants_for_tts(variants, limit=int(getattr(settings, "max_variant_synths", 2) or 2))
         item["variant_rows"] = []
         for idx, variant in enumerate(chosen):
@@ -1283,13 +1286,13 @@ def _rewrite_line(
         # Never send them back through NLLB source-language re-translation.
         if direction == "fuller":
             fuller_target = base * (1.1 if tighter else 1.0)
-            return expand_english(current, fuller_target) or current
+            return expand_target_text(current, fuller_target, target_lang=settings.target_lang) or current
         tightened = condense_to_window(
             current,
             max(0.4, target),
             target_lang=settings.target_lang,
         )
-        return compress_english(tightened or current, max(0.4, target)) or current
+        return compress_target_text(tightened or current, max(0.4, target), target_lang=settings.target_lang) or current
     attempts, backoff = retry_settings(settings)
     if direction == "fuller":
         target = base * (1.1 if tighter else 1.0)
@@ -2093,7 +2096,7 @@ def _guard_unintelligible_takes(
                 continue
             if not should_verify_clip(mode, text, duration, window):
                 continue
-            first = check_intelligibility(raw_path, text, transcribe_fn=transcribe_fn)
+            first = check_intelligibility(raw_path, text, transcribe_fn=transcribe_fn, target_lang=settings.target_lang)
             takes: list[tuple] = [(first, str(raw_path), text, 0)]
             item["tts_intelligibility"] = {
                 "segment_id": item["seg"].id,
@@ -2144,7 +2147,7 @@ def _guard_unintelligible_takes(
                         tts=retry_tts,
                     )
                     _trim_wav_path(retry_path, item, settings)
-                    scored = check_intelligibility(retry_path, text, transcribe_fn=transcribe_fn)
+                    scored = check_intelligibility(retry_path, text, transcribe_fn=transcribe_fn, target_lang=settings.target_lang)
                     takes.append((scored, str(retry_path), text, attempt))
                     item["tts_intelligibility"]["retries"] = attempt
                     if scored.ok:

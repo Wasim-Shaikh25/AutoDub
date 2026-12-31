@@ -242,8 +242,11 @@ def run_transcribe(
     voters = build_optional_voters(settings, video)
     try:
         with temporary_voters(voters):
+            from autodub.translate.llm_adapter import build_llm_adapter
+
             segments = assign_speakers(segments, vocals, collapsed_hint=collapsed, evidence_out=evidence,
-                                       estimate_age=bool(settings.age_estimation))
+                                       estimate_age=bool(settings.age_estimation),
+                                       llm_adapter=build_llm_adapter(settings) if settings.age_estimation else None)
     finally:
         for voter in voters:
             close = getattr(voter, "close", None)

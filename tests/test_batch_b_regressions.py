@@ -28,7 +28,7 @@ from autodub.stages.extract import run_extract
 from autodub.audio.voice_identity import VoiceIdentityRegistry
 from autodub.stages.synthesize import prepare_stage5_lines, run_synthesize
 from autodub.subtitles.discover import discover_subtitles, write_sliced_sidecars
-from autodub.translate.base import compress_english
+from autodub.translate.base import compress_target_text
 from autodub.translate.verify import verify_translation_line
 from autodub.tts.cache import load_cached_segment, save_cached_segment, segment_fingerprint
 from autodub.tts.factory import build_tts
@@ -356,14 +356,16 @@ def test_demucs_non_oom_failure_raises(tmp_path: Path, monkeypatch: pytest.Monke
         run_extract(video, tmp_path / "work", settings)
 
 
-def test_compress_english_keeps_grammar():
-    assert compress_english("Is that you?", 0.6) == "Is that you?"
-    assert "that" in compress_english("Is that you?", 0.4).lower()
-    out = compress_english("Get out so we can talk.", 0.8)
+def test_compress_target_text_keeps_grammar():
+    assert compress_target_text("Is that you?", 0.6, target_lang="en") == "Is that you?"
+    assert "that" in compress_target_text("Is that you?", 0.4, target_lang="en").lower()
+    out = compress_target_text("Get out so we can talk.", 0.8, target_lang="en")
     assert "so" in out.lower()
     assert "we" in out.lower()
     assert out.endswith(".")
-    shortened = compress_english("I really just actually want you to stay here with me tonight please", 1.2)
+    shortened = compress_target_text(
+        "I really just actually want you to stay here with me tonight please", 1.2, target_lang="en"
+    )
     assert "you" in shortened.lower()
     assert shortened != "I want"
 

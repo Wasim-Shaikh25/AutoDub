@@ -58,12 +58,15 @@ def run_speaker_refs(
     else:
         unique_before = {s.speaker for s in segments if s.is_dubbed}
         evidence = {}
+        from autodub.translate.llm_adapter import build_llm_adapter
+
         segments = assign_speakers(
             segments,
             vocals,
             collapsed_hint=len(unique_before) <= 1,
             evidence_out=evidence,
             estimate_age=bool(settings.age_estimation),
+            llm_adapter=build_llm_adapter(settings) if settings.age_estimation else None,
         )
     overrides = load_overrides(
         settings.speaker_overrides if settings.speaker_overrides else work_dir / OVERRIDES_FILENAME

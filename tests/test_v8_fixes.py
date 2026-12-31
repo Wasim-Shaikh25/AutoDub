@@ -381,7 +381,7 @@ def test_qa_repair_remixes_intensity_mismatch(tmp_path: Path, monkeypatch):
     monkeypatch.setattr("autodub.stages.qa.build_expressive_tts", lambda settings: RepairTTS(sample_rate=sr))
     monkeypatch.setattr(
         "autodub.audio.qa.check_intelligibility",
-        lambda path, text, transcribe_fn=None: type(
+        lambda path, text, transcribe_fn=None, target_lang="en": type(
             "R",
             (),
             {

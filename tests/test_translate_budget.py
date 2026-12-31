@@ -51,13 +51,13 @@ def test_upfront_budget_tracks_window_duration():
 
 
 def test_condense_leaves_in_budget_lines_unchanged():
-    assert condense_to_window("Don't go.", 1.6) == "Don't go."
-    assert condense_to_window("Is that you?", 5.0) == "Is that you?"
+    assert condense_to_window("Don't go.", 1.6, target_lang="en") == "Don't go."
+    assert condense_to_window("Is that you?", 5.0, target_lang="en") == "Is that you?"
 
 
 def test_stage4_review_lines_keep_grammar_and_punctuation():
     for text, duration in _REVIEW_LINES:
-        condensed = condense_to_window(text, duration)
+        condensed = condense_to_window(text, duration, target_lang="en")
         _assert_natural_english(text, condensed)
         words, chars = upfront_budgets(duration)
         if len(text.split()) <= words and len(text) <= chars:
@@ -66,7 +66,7 @@ def test_stage4_review_lines_keep_grammar_and_punctuation():
 
 def test_condense_uses_contractions_without_chopping_when_over_budget():
     text = "I am actually, not going to leave you here tonight."
-    condensed = condense_to_window(text, 1.2)
+    condensed = condense_to_window(text, 1.2, target_lang="en")
     _assert_natural_english(text, condensed)
     assert "I'm" in condensed
     assert "here" in condensed

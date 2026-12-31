@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from autodub.emotion import infer_emotion_offline
-from autodub.translate.base import Translator, compress_english, expand_english
+from autodub.translate.base import Translator, compress_target_text, expand_target_text
 from autodub.translate.result import TranslationResult
 
 
@@ -73,7 +73,7 @@ class StubTranslator(Translator):
         duration_s: float,
         tts_duration_s: float,
     ) -> str:
-        return compress_english(current_translation, duration_s)
+        return compress_target_text(current_translation, duration_s, target_lang=target_lang)
 
     def rewrite_fuller(
         self,
@@ -85,4 +85,4 @@ class StubTranslator(Translator):
         duration_s: float,
         tts_duration_s: float,
     ) -> str:
-        return expand_english(current_translation, duration_s)
+        return expand_target_text(current_translation, duration_s, target_lang=target_lang)

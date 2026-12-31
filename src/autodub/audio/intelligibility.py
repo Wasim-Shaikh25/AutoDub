@@ -1,4 +1,11 @@
-"""Post-TTS intelligibility back-check against the target English line."""
+"""Post-TTS intelligibility back-check against the target-language line.
+
+The faster-whisper fallback path defaults to the English-only ``tiny.en``/``base.en``
+models (``target_lang="en"``, the default below). For any other ``target_lang`` it uses
+the multilingual ``tiny``/``base`` models with ``language=target_lang`` instead --
+this is a straightforward case of a model-name choice, not a lexical heuristic, so it
+generalizes directly rather than needing a per-language gate.
+"""
 
 from __future__ import annotations
 
@@ -127,12 +134,14 @@ def check_intelligibility(
     *,
     transcribe_fn: TranscribeFn | None = None,
     wer_fail: float = WER_FAIL,
+    target_lang: str = "en",
 ) -> IntelligibilityResult:
-    """Verify a synthesized clip against its target English text.
+    """Verify a synthesized clip against its target-language line.
 
     Prefers a caller-supplied transcriber (tests), then faster-whisper
-    ``tiny.en`` / ``base.en`` when installed, then a signal-level fallback
-    that never downloads a model.
+    (English-only ``tiny.en``/``base.en`` when ``target_lang`` is English, the
+    multilingual ``tiny``/``base`` otherwise) when installed, then a signal-level
+    fallback that never downloads a model.
     """
     path = Path(wav_path)
     target = (target_text or "").strip()
@@ -148,7 +157,7 @@ def check_intelligibility(
             method = "signal"
     elif _whisper_available():
         try:
-            transcript = _whisper_transcribe(path)
+            transcript = _whisper_transcribe(path, target_lang)
             method = "whisper"
         except Exception as exc:  # noqa: BLE001
             logger.info("faster-whisper intelligibility check unavailable (%s); using signal fallback", exc)
@@ -260,6 +269,7 @@ def _whisper_available() -> bool:
 
 
 _WHISPER_MODEL = None
+_WHISPER_MODEL_LANG = ""
 _WHISPER_LOAD_COUNT = 0
 _WHISPER_LOCK = threading.Lock()
 
@@ -281,17 +291,27 @@ def intelligibility_whisper_device(requested: str = "auto") -> tuple[str, str]:
     return device, compute_type_for(device)
 
 
-def _load_whisper_model_locked() -> None:
-    global _WHISPER_MODEL, _WHISPER_LOAD_COUNT
-    if _WHISPER_MODEL is not None:
+def _whisper_model_names(target_lang: str) -> tuple[str, ...]:
+    """English keeps the English-only tiny/base models; any other target language
+    uses the multilingual tiny/base models instead (still passed ``language=target_lang``
+    at transcribe time below)."""
+    if (target_lang or "en").lower()[:2] == "en":
+        return ("tiny.en", "base.en")
+    return ("tiny", "base")
+
+
+def _load_whisper_model_locked(target_lang: str = "en") -> None:
+    global _WHISPER_MODEL, _WHISPER_MODEL_LANG, _WHISPER_LOAD_COUNT
+    if _WHISPER_MODEL is not None and _WHISPER_MODEL_LANG == target_lang:
         return
     from faster_whisper import WhisperModel
 
     last_error: Exception | None = None
     device, compute_type = intelligibility_whisper_device()
-    for name in ("tiny.en", "base.en"):
+    for name in _whisper_model_names(target_lang):
         try:
             _WHISPER_MODEL = WhisperModel(name, device=device, compute_type=compute_type)
+            _WHISPER_MODEL_LANG = target_lang
             _WHISPER_LOAD_COUNT += 1
             logger.info(
                 "Loaded faster-whisper %s for TTS intelligibility checks on %s (%s)",
@@ -308,6 +328,7 @@ def _load_whisper_model_locked() -> None:
                 device, compute_type = "cpu", "int8"
                 try:
                     _WHISPER_MODEL = WhisperModel(name, device=device, compute_type=compute_type)
+                    _WHISPER_MODEL_LANG = target_lang
                     _WHISPER_LOAD_COUNT += 1
                     logger.info(
                         "Loaded faster-whisper %s for TTS intelligibility checks on %s (%s)",
@@ -319,14 +340,15 @@ def _load_whisper_model_locked() -> None:
                 except Exception as cpu_exc:  # noqa: BLE001
                     last_error = cpu_exc
                     _WHISPER_MODEL = None
-    raise RuntimeError(f"could not load tiny.en/base.en ({last_error})")
+    names = "/".join(_whisper_model_names(target_lang))
+    raise RuntimeError(f"could not load {names} ({last_error})")
 
 
-def _whisper_transcribe(wav_path: Path) -> str:
+def _whisper_transcribe(wav_path: Path, target_lang: str = "en") -> str:
     with _WHISPER_LOCK:
-        _load_whisper_model_locked()
+        _load_whisper_model_locked(target_lang)
         model = _WHISPER_MODEL
-        segments, _info = model.transcribe(str(wav_path), language="en", vad_filter=False)
+        segments, _info = model.transcribe(str(wav_path), language=target_lang or "en", vad_filter=False)
         parts = [str(getattr(seg, "text", "") or "").strip() for seg in segments]
         return " ".join(part for part in parts if part).strip()
 
@@ -336,10 +358,11 @@ def intelligibility_model_loaded() -> bool:
 
 
 def unload_intelligibility_model() -> None:
-    global _WHISPER_MODEL
+    global _WHISPER_MODEL, _WHISPER_MODEL_LANG
     with _WHISPER_LOCK:
         model = _WHISPER_MODEL
         _WHISPER_MODEL = None
+        _WHISPER_MODEL_LANG = ""
     if model is None:
         return
     try:

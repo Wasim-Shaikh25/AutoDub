@@ -22,7 +22,7 @@ from autodub.pipeline import DubPipeline
 from autodub.subtitles.align import snap_cues_to_vocals
 from autodub.subtitles.export import dubbed_export_segments, dubbed_subtitle_text
 from autodub.subtitles.models import SubtitleCue, SubtitleDiscovery
-from autodub.translate.base import expand_english
+from autodub.translate.base import expand_target_text
 from tests.conftest import write_tone
 
 
@@ -49,16 +49,18 @@ def test_source_language_detector():
     assert not looks_like_source_language("Thank you.", "ko", "en")
 
 
-def test_expand_english_avoids_repeated_boilerplate():
-    first = expand_english("Hello.", 2.0)
+def test_expand_target_text_avoids_repeated_boilerplate():
+    first = expand_target_text("Hello.", 2.0, target_lang="en")
     assert first != "Hello."
-    padded = expand_english("Oh, my God.", 7.0)
+    padded = expand_target_text("Oh, my God.", 7.0, target_lang="en")
     assert "i mean it" not in padded.lower()
     assert "you know" not in padded.lower()
-    again = expand_english(padded, 7.0)
+    again = expand_target_text(padded, 7.0, target_lang="en")
     assert again.lower().count("please,") <= 1
     # A second expansion must not stamp the live-run filler onto the line.
-    live = expand_english("Please, i love the name of Grecma. I mean it, you know.", 8.0)
+    live = expand_target_text(
+        "Please, i love the name of Grecma. I mean it, you know.", 8.0, target_lang="en"
+    )
     assert live.lower().count("i mean it") == 1
 
 

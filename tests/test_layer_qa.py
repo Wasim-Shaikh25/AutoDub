@@ -138,7 +138,7 @@ def test_qa_resynth_repairs_failed_layer(tmp_path: Path, monkeypatch):
     monkeypatch.setattr("autodub.stages.qa.build_tts", lambda settings: StubTTS(sample_rate=sr))
     monkeypatch.setattr(
         "autodub.audio.qa.check_intelligibility",
-        lambda path, text, transcribe_fn=None: type(
+        lambda path, text, transcribe_fn=None, target_lang="en": type(
             "R",
             (),
             {"ok": "qa_repair" in str(path) or Path(path).stat().st_size > 20000, "wer": 0.0 if Path(path).stat().st_size > 20000 else 1.0, "transcript": text},
