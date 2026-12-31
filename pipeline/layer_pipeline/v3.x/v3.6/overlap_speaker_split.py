@@ -120,14 +120,41 @@ def load_sepformer(model_id: str = SEP_MODEL):
     return model
 
 
+def _cache_lookup(cache: dict | None, sr: int, a: float, b: float) -> list[np.ndarray] | None:
+    """Item 83 (duplicate SepFormer separation): if some earlier caller already separated a region
+    that fully contains [a, b] (e.g. overlap_speaker_split's own union-of-analysis-windows region
+    covering char_stems' tighter pairwise-intersection hint for the same dash cue), slice that
+    result instead of re-running SepFormer. Exact-region re-use also works, as a special case of
+    containment. Never raises -- a cache miss just means "go compute it"."""
+    if not cache:
+        return None
+    for (ca, cb), streams in cache.items():
+        if ca <= a + 1e-6 and b <= cb + 1e-6:
+            i0 = int(round((a - ca) * sr))
+            i1 = int(round((b - ca) * sr))
+            sliced = [s[i0:i1] for s in streams]
+            if sliced and all(len(s) > 0 for s in sliced):
+                return sliced
+    return None
+
+
 def separate_region(voc: np.ndarray, sr: int, a: float, b: float, model_id: str = SEP_MODEL,
-                     model=None) -> list[np.ndarray] | None:
+                     model=None, cache: dict | None = None) -> list[np.ndarray] | None:
     """Run SepFormer on vocals[a:b] and return a list of separated mono streams at `sr`, scaled by
     least squares so their sum best matches the mixture. Returns None when separation can't run
-    (missing dependency, region too short, or the model failed) -- callers must fall back cleanly."""
+    (missing dependency, region too short, or the model failed) -- callers must fall back cleanly.
+
+    `cache`, when given, is a shared ``{(region_start, region_end): streams}`` dict (item 83): on a
+    hit the cached separation is sliced and reused instead of re-running SepFormer; on a miss, a
+    freshly-computed result is stored back into it keyed by this call's own (a, b), so a later
+    caller covering the same or a narrower region can reuse it in turn.
+    """
     seg = slice_t(voc, sr, a, b)
     if len(seg) < int(MIN_REGION_S * sr):
         return None
+    cached = _cache_lookup(cache, sr, a, b)
+    if cached is not None:
+        return cached
     m = model if model is not None else load_sepformer(model_id)
     if m is None:
         return None
@@ -149,13 +176,16 @@ def separate_region(voc: np.ndarray, sr: int, a: float, b: float, model_id: str 
         g, *_ = np.linalg.lstsq(S, seg[:L].astype(np.float64), rcond=None)
     except Exception:
         g = np.ones(len(outs))
-    return [(o[:L] * float(gk)).astype(np.float32) for o, gk in zip(outs, g)]
+    result = [(o[:L] * float(gk)).astype(np.float32) for o, gk in zip(outs, g)]
+    if cache is not None:
+        cache[(round(a, 3), round(b, 3))] = result
+    return result
 
 
 # ------------------------------------------------------------------ orchestration for one overlap group
 def split_overlap_group(
     vocals_mono: np.ndarray, sr: int, group_items: list[dict], *,
-    sep_model: str = SEP_MODEL, model=None, embed_fn=None, log=print,
+    sep_model: str = SEP_MODEL, model=None, embed_fn=None, log=print, cache: dict | None = None,
 ) -> dict[str, dict]:
     """`group_items`: the sibling dialogue items sharing one `overlap_scene_group` (already produced
     by `split_and_tag_overlaps`), ordered by onset. Uses each item's `analysis_window` (falling back
@@ -182,7 +212,7 @@ def split_overlap_group(
     a = min(w[0] for w in wins)
     b = max(w[1] for w in wins)
 
-    streams = separate_region(vocals_mono, sr, a, b, sep_model, model=model)
+    streams = separate_region(vocals_mono, sr, a, b, sep_model, model=model, cache=cache)
     if not streams:
         reason = "separation unavailable (no SpeechBrain backend, region too short, or model failed)"
         log(f"[OVERLAP-SPLIT] group of {len(group_items)} @ [{a:.2f},{b:.2f}]s: {reason} -> raw mixture kept")
@@ -311,7 +341,7 @@ def split_overlap_group(
 
 def split_all_overlap_groups(
     dialogues_or_snapped: list[dict], vocals_mono: np.ndarray, sr: int, *,
-    sep_model: str = SEP_MODEL, model=None, embed_fn=None, log=print,
+    sep_model: str = SEP_MODEL, model=None, embed_fn=None, log=print, cache: dict | None = None,
 ) -> dict[str, dict]:
     """Convenience wrapper: groups items by `overlap_scene_group` (set by `split_and_tag_overlaps`
     on the dash-prefixed-cue path) and runs `split_overlap_group` on each group. Items with
@@ -351,5 +381,6 @@ def split_all_overlap_groups(
     for gkey, items in groups.items():
         items_sorted = sorted(items, key=lambda it: float(it.get("analysis_window", [it["start"], it["end"]])[0]))
         result.update(split_overlap_group(
-            vocals_mono, sr, items_sorted, sep_model=sep_model, model=model, embed_fn=embed_fn, log=log))
+            vocals_mono, sr, items_sorted, sep_model=sep_model, model=model, embed_fn=embed_fn, log=log,
+            cache=cache))
     return result

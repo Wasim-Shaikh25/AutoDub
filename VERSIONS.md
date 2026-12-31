@@ -10,6 +10,90 @@ and `NOTES.md`.
 of experimental, feature-by-feature work. This file starts a fresh, append-only ledger for
 every version released from here on, each with one clear explanation.
 
+### 1.11.4 — 2026-12-31
+
+**What this is**: closes `ISSUES.md` **#85** (monolith breakup of M's entry point), and fixes
+**#83** (duplicate SepFormer separation) and **#84** (char-stems-aware fingerprinting) found
+while doing it. Re-checks **#98** against the now-split M line. Pure refactor + the two targeted
+fixes — no change to phase order, data flow, or external call signatures.
+
+- **#85 — `pipeline/layer_pipeline/v3.x/v3.5.3/layer_dub_pipeline.py` split into one module per
+  phase.** The 2,228-line monolith (structured only by "GLOBAL PHASE N" comments) is now a
+  258-line orchestrator (`run_pipeline()` builds a `PipelineContext` and calls each phase in
+  order) plus a new `phases/` subpackage:
+  - `phases/context.py` — `PipelineContext`, a plain attribute bag threaded through every phase.
+  - `phases/helpers.py` — standalone functions with no phase-local state (`_det_seed`,
+    `synth_tts_v35`, `split_mixed_speaker_cues`, etc.).
+  - `phases/phase1_demucs.py` … `phases/phase8_name_pronunciation.py`, one phase per module
+    (Demucs separation, model loading, dialogue discovery, anchors + overlap split, voice
+    analysis, scene/emotion/voice-lock, TTS model load, name pronunciation).
+  - `phases/phase9_synthesis.py` — GLOBAL PHASE 9/9b/10 **kept as one 902-line module, not
+    split further.** ~740 lines of closures (`eval_candidate_v35`,
+    `_synth_with_indextts25_or_fallback`, `process_section`) close over the same 15-20 shared
+    locks/model handles and call each other; splitting further would mean threading all of them
+    through explicit params with real mis-wiring risk for no clear phase boundary. Flagged per
+    this task's own "genuine ambiguity -> stay conservative" rule rather than forced.
+  - `phases/phase11_mixing_export.py`, `phases/phase12_ledger_save.py` — final phases.
+  - Verified with a custom AST-based static checker (every phase's `run(ctx)` must reference
+    only names it unpacked from `ctx`, its own imports, or local assignments) plus
+    `ast.parse`/import-chain testing. 13 existing regression tests did literal source-text
+    checks against the old single file; fixed via a new `pipeline_src_for_tests.py` helper
+    (concatenates the orchestrator + all phase files **in actual `run_pipeline()` execution
+    order**) for the 4 same-directory tests, and bespoke per-test fixes for 3 cross-directory
+    v3.6 wiring tests that needed to point at the specific new phase file instead.
+  - `preflight_check.py`'s own `check_modules()` self-check only globbed `HERE.glob("*.py")`,
+    which doesn't recurse into the new `phases/` subpackage — extended it to also compile+import
+    every `phases/*.py` file, so this script stays a real end-to-end sanity check of the split.
+  - **End-to-end exercise**: no GPU/`demucs`/model deps are available in this environment, so the
+    GPU-box `cpu_dry_run()` path inside `preflight_check.py` can't run here. Running
+    `check_modules()` here, however, incidentally imports this repo's own GPU-run driver scripts
+    (`run_ablation_ladder.py`, `run_all_gpu_stages.py`, `run_background_speech_test.py`,
+    `run_multi_character_test.py`), each of which calls the real `layer_dub_pipeline.run_pipeline()`
+    at import time. Every one of them reached `ctx = phase1_demucs.run(ctx)` and failed only at
+    `subprocess.run([..., "-m", "demucs", ...])` with "No module named demucs" — confirming the
+    new `PipelineContext` construction and the phase1 call wiring are correct for real external
+    callers, as far as this environment's missing `demucs` package allows.
+- **#83 — shared SepFormer separation.** Item 24 (`char_stems.py`) and item 31
+  (`overlap_speaker_split.py`) each loaded their own SepFormer model and ran their own
+  region-based separation, unaware of each other. `separate_region()` in both modules now takes
+  optional `model=`/`cache=` params (region-containment cache lookup, `_cache_lookup()`,
+  duplicated between the two modules on purpose, matching this codebase's existing
+  deliberately-duplicated-module convention); `phases/phase4_anchors_overlap_split.py` loads one
+  shared SepFormer instance + cache (only when actually needed: char-stems requested, or an
+  overlapping dialogue actually exists) and both `overlap_speaker_split.split_all_overlap_groups`
+  (phase 4) and `char_stems.build_character_stems` (phase 6) now share it.
+- **#84 — char-stems-aware fingerprinting.** Items 41/42's voice-order fingerprinting read raw
+  `vocals_mono` even when item 24's cleaner per-character stems were available. In
+  `phases/phase6_scene_emotion_voice_lock.py`, the char-stems build block now runs *before* the
+  voice-lock/fingerprint block (reordered from the original file, which ran it after — safe
+  because that block already snapshots/restores the RNG state around itself, confirmed by
+  re-running the full suite). The fingerprint computation then tries a cosine-similarity match
+  between the raw-vocals fingerprint and each built character stem's fingerprint; on a confident
+  match (`>= 0.45`) it recomputes the fingerprint from that stem's own separated audio instead of
+  raw `vocals_mono`, falling back to the original behavior otherwise.
+- **#98 (re-checked, not closed)** — see `pipeline/layer_pipeline/v3.x/MD_DIVERGENCE.md`'s new
+  "Re-checked during restructure/split-pipeline-entrypoint" section for the full writeup.
+  Short version: items 31 and 41/42 turned out **not** to be missing functionality in D at all —
+  D already solves both underlying problems with its own, already-working mechanisms
+  (`fx353.plan_clean_windows`/`separate_two_speakers` for clean overlap-window analysis;
+  `vfp353.tts_identity_gate(..., max_retries=2)` directly on real separated stems for the
+  bounded-retry identity gate) that predate or parallel M's. Wiring M's versions into D on top
+  would create two competing mechanisms with no reconciliation rule, not close a gap — left
+  open, flagged rather than forced. Item 49 (IndexTTS-2.5 backend) does look like a genuine,
+  not-yet-ported gap with a structurally plausible insertion point in D's `eval_candidate_v35`,
+  but D has zero entry-point wiring regression tests (unlike M's `test_*_wiring_v36.py` suite),
+  so it was left open rather than ported without that safety net under this pass's time budget.
+- Verified every created/touched file with `ast.parse` (24 files, including all of `phases/*.py`).
+  Full M-line + v3.6 suite (`pytest pipeline/layer_pipeline/v3.x/v3.5.3 pipeline/layer_pipeline/v3.x/v3.6 -q`)
+  reproduces the exact baseline before and after this pass: **86 passed, 3 skipped**. D-line's
+  own test suite (`pytest pipeline/layer_pipeline/v3.x/v3.5.3-dev/code -q`, 4 tests) is untouched
+  by this pass and still passes identically (**4 passed**) — confirming #98 being left open
+  didn't regress D.
+
+**Why PATCH**: pure refactor (same phase order, same data flow, same external call signatures)
+plus two targeted bug fixes with no behavior change visible to a correct caller — the full test
+suite reproduces the exact same pass/skip count before and after.
+
 ### 1.11.3 — 2026-12-31
 
 **What this is**: consolidates the `v3.5.3` (M) and `v3.5.3-dev/code` (D) duplicate-code-path

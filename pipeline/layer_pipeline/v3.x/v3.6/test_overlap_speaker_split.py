@@ -232,13 +232,20 @@ def test_split_all_overlap_groups_groups_by_scene_and_by_raw_timestamp_overlap()
 
 
 def test_module_is_importable_and_pipeline_file_still_compiles():
-    # Compile-check the module itself and the pipeline file that imports it (regression guard for
-    # the wiring in layer_dub_v35.py -- mirrors test_late_line_fix.py's style).
+    # Compile-check the module itself and the pipeline files that wire it in (regression guard
+    # for the wiring in layer_dub_v35.py -- mirrors test_late_line_fix.py's style).
+    #
+    # restructure/split-pipeline-entrypoint: layer_dub_pipeline.py is now a thin orchestrator;
+    # `main()`'s --overlap-speaker-split flag still lives there, but the actual
+    # overlap_split_audio wiring (and the item-83 shared-model/cache fix) now lives in
+    # phases/phase4_anchors_overlap_split.py.
     here = Path(__file__).resolve().parent
     py_compile.compile(str(here / "overlap_speaker_split.py"), doraise=True)
     pipeline_file = here.parent / "v3.5.3" / "layer_dub_pipeline.py"
+    phase4_file = here.parent / "v3.5.3" / "phases" / "phase4_anchors_overlap_split.py"
     py_compile.compile(str(pipeline_file), doraise=True)
-    src = pipeline_file.read_text(encoding="utf-8")
+    py_compile.compile(str(phase4_file), doraise=True)
+    src = pipeline_file.read_text(encoding="utf-8") + phase4_file.read_text(encoding="utf-8")
     assert "overlap_speaker_split" in src
     assert "overlap_split_audio" in src
     assert "--overlap-speaker-split" in src

@@ -104,9 +104,21 @@ def test_char_stems_runs_after_voice_lock_phase_6():
     model load) -- so it cannot run before dialogues/bg_lines/nonverbal_bursts (Phase 3) OR
     character_id/locked_anchor/target_emo_cat voice-lock and emotion decisions (Phase 6) are
     frozen. An earlier version of this fix only checked position relative to Phase 3/4 and
-    incorrectly let the step run before voice-lock (Phase 6); see NOTES.md section 6."""
-    src_path = Path(__file__).resolve().parent.parent / "v3.5.3" / "layer_dub_pipeline.py"
-    src = src_path.read_text(encoding="utf-8")
+    incorrectly let the step run before voice-lock (Phase 6); see NOTES.md section 6.
+
+    restructure/split-pipeline-entrypoint: layer_dub_pipeline.py is now a thin orchestrator and
+    this code lives in phases/phase3_dialogue_discovery.py / phases/phase6_scene_emotion_voice_lock.py
+    / phases/phase7_tts_models.py, so the "source" checked here is those phase modules'
+    concatenation in run_pipeline()'s own execution order (see pipeline_src_for_tests.py) --
+    not layer_dub_pipeline.py alone. Within Phase 6 the stems step was further moved to run
+    BEFORE the voice-order/clone_voices sub-block (not before Phase 6 itself) so item 84's
+    fingerprinting fix can use it; the invariant this test guards -- stems after Phase 6 STARTS,
+    before Phase 7 -- is unaffected by that move and still holds.
+    """
+    v353_dir = Path(__file__).resolve().parent.parent / "v3.5.3"
+    sys.path.insert(0, str(v353_dir))
+    from pipeline_src_for_tests import PIPELINE_SRC as src  # noqa: E402
+    src_path = v353_dir / "phases" / "phase6_scene_emotion_voice_lock.py"
 
     phase3_idx = src.index("GLOBAL PHASE 3: Dialogue Discovery")
     phase6_idx = src.index("GLOBAL PHASE 6: Batched Scene-Context Emotion")
@@ -127,7 +139,10 @@ def test_char_stems_runs_after_voice_lock_phase_6():
     assert "_voc_for_stems = vocals_mono.copy()" in stems_block
     assert "cs353.build_character_stems(\n                    _voc_for_stems" in stems_block
 
-    compile(src, str(src_path), "exec")
+    # compile() the single real module file (not the multi-file PIPELINE_SRC concatenation,
+    # which is not itself one valid module -- e.g. it repeats `from __future__ import
+    # annotations` after other code, which is a SyntaxError on its own).
+    compile(src_path.read_text(encoding="utf-8"), str(src_path), "exec")
 
 
 def test_rng_state_is_restored_after_char_stems_block():
