@@ -7,6 +7,14 @@
   Stage E: ep10m K=4 multi-instance rerun (480s timeout + bottleneck profiling)
 """
 
+# --- M/D divergence note (restructure/consolidate-m-d-lines, ISSUES.md #88/#89/#98) ---
+# GPU runner script: large internal differences from the M-line copy in stage order/wiring
+# (D: v3.5.3-dev stage list; M: v3.5.3 stage list per NOTES.md). Not a library module imported
+# elsewhere, so lower risk, but the full delta was not fully enumerated in this pass --
+# divergence reason not determined beyond "each runs its own line's stages", flagging for
+# human review if further consolidation is wanted. Not merged in this pass.
+# --- end divergence note ---
+
 if __name__ == '__main__':  # safe import
     import json, os, subprocess, sys, time, traceback
     from pathlib import Path

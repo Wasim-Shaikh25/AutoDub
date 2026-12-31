@@ -19,6 +19,16 @@ CLI / config:
 Per-show override: <show_dataset>/show_config.json {"emotion_model": ..., "speaker_model": ..., "emotion_fusion": ...}
 Priority: explicit CLI > show_config.json > default.
 """
+
+# --- M/D divergence note (restructure/consolidate-m-d-lines, ISSUES.md #88/#89/#98) ---
+# This M-line copy carries a fix not ported to the v3.5.3-dev (D) line copy:
+# - Issues #65/#76: added DIMS_OVERRIDE_MIN_VAL_Z (0.55), a stricter confidence threshold that
+#   gates the dims-vs-category override separately from dims_polarity()'s own 0.35 sign margin,
+#   so a low-magnitude val_z can no longer flip a confident category label.
+# D's copy still uses the old behaviour (any dims_polarity() sign disagreement overrides,
+# regardless of magnitude). Divergence reason: M received a later fix (issues #65/#76) that
+# was never ported back to D. Not merged in this pass.
+# --- end divergence note ---
 from __future__ import annotations
 import json
 from pathlib import Path

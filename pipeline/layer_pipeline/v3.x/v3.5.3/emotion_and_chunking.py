@@ -10,6 +10,18 @@
 - Persistent per-show dataset (character_registry + translation_reference + metadata_archive + cross-check)
 - Wasim's silence-based sectioning (fusing VAD + subtitle gaps, zero split cues, with prev/next context)
 """
+
+# --- M/D divergence note (restructure/consolidate-m-d-lines, ISSUES.md #88/#89/#98) ---
+# This M-line copy carries fixes not ported to the v3.5.3-dev (D) line copy:
+# - Issue #61: explicit (now-removed-from-code, kept as commit history) investigation note
+#   justifying why the overlap-tagging loop below is NOT narrowed to require dash notation.
+# - Issue #59: an explicit `no_asr_segments` flag on background-speech candidates, tracked
+#   separately from the avg_logprob=-9.0 sentinel so a genuinely low-confidence real score
+#   can't be confused with "no ASR segments at all".
+# D's copy lacks the `no_asr_segments` field entirely. Divergence reason: M received a later
+# fix (issue #59) that was never ported back to D. Not merged in this pass; D-line callers
+# that read `no_asr_segments` from background-speech records will not find it.
+# --- end divergence note ---
 from __future__ import annotations
 import json, math, re, time
 from collections import defaultdict

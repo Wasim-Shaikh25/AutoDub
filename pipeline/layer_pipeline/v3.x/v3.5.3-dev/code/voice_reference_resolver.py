@@ -1,6 +1,19 @@
 #!/usr/bin/env python3
 """v3.5.3 voice source: reuse a per-show character reference or clone from that character's own clean stem.
 CPU only. No synthetic voice fallback, no pitch shifting."""
+
+# --- M/D divergence note (restructure/consolidate-m-d-lines, ISSUES.md #88/#89/#98) ---
+# This D-line copy and the M-line copy each carry a feature the other lacks (ISSUES.md #98):
+# - D-only: build_character_dub_stems() -- per-character dub stem assembly (steps 3-4 of the
+#   per-character design), used with D's separated per-character stems (item 24).
+# - M-only: build_line_level_res() -- the items 41/42 adapter that builds the generic
+#   {stems, segments, overlaps, fingerprints} structure directly from the main pipeline's
+#   per-line `snapped` items, with NO separated per-character stems.
+# Divergence reason: D's per-character stem assembly was built for D's separated-stems
+# design (item 24) and has no M-line equivalent to port to, since M has no per-character
+# stems to assemble from; M's items 41/42 adapter was never ported to D. Not merged in this
+# pass (see pipeline/layer_pipeline/v3.x/v3.5.3/voice_reference_resolver.py).
+# --- end divergence note ---
 from __future__ import annotations
 
 import hashlib

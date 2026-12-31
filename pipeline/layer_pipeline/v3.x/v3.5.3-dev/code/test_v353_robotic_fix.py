@@ -12,6 +12,13 @@ changes:
      reference as such.
 No GPU/model downloads are used; this only exercises pure-Python/numpy logic.
 """
+
+# --- M/D divergence note (restructure/consolidate-m-d-lines, ISSUES.md #88/#89/#98) ---
+# Both copies test the item 25 ("robotic sound") Chatterbox control-range fix shared by
+# both lines' layer_dub_base.py (see HANDOFF.md item 25). This D-line copy additionally
+# exercises voice_reference_resolver.py's estimate_snr_db / noisy_reference flagging path.
+# Not merged in this pass.
+# --- end divergence note ---
 import itertools
 import numpy as np
 
