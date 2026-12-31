@@ -249,6 +249,35 @@ record `skipped: <reason>` and the session still produces video.
 (1), `GPU_BATCH_TERMINATE` (1), `REPO_URL`, `REPO_REF` (fix/audit-followups),
 `REPO_DIR`, `ISSUES_DIR`.
 
+### 6a. Lessons from session 1 (2026-12-31, pod `ju90ygaoxl5lwu`, A4000 16GB)
+
+Set these env vars **before** launching `autodub dub` on a 16GB card — they cut
+most of the session's wasted time:
+
+```bash
+export HF_HUB_OFFLINE=1          # skip remote HF cache-checks on every LLM reload (~8-10s/line saved; models are pre-downloaded by s0_download_models)
+export AUTODUB_LLM_MODEL="Qwen/Qwen2.5-3B-Instruct"   # ~2GB 4-bit vs 7B's ~5GB — kills most transient OOMs, frees VRAM for parallel IndexTTS
+export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True  # reduces fragmentation-driven OOM retries
+```
+
+Observed without them: ~228 `Loading local` cycles (one per LLM call — the
+adapter unloads after every call to share VRAM), **280 transient CUDA OOMs**,
+**25/127 TTS lines exhausting 4/4 retries → fallback**. On 16GB, `autodub dub`
+stage-5 + IndexTTS-2 (~5GB) cannot overlap; IndexTTS must run solo after the
+dub, or in the venv when VRAM frees. The venv recipe that worked:
+
+```bash
+python -m venv --system-site-packages /workspace/venv-idx
+/workspace/venv-idx/bin/pip install transformers==4.52.1 tokenizers==0.21.0 \
+    accelerate==1.8.1 safetensors==0.5.2 openai-whisper munch cn2an g2p-en \
+    jieba json5 wetext WeTextProcessing descript-audiotools==0.7.2 modelscope
+PYTHONPATH=/opt/index-tts /workspace/venv-idx/bin/python idx_synth.py \
+    --text ... --ref <speaker.wav> [--emo-text 'calm, warm'] --out x.wav
+```
+
+(`hf download IndexTeam/IndexTTS-2 --local-dir /workspace/models/indextts2` —
+the old `huggingface-cli` name no longer exists in the image.)
+
 ## 7. After the run — owner checklist
 
 1. Download `/workspace/outputs/gpu_batch/` (or the `*.phone.mp4` subset on a phone).
