@@ -1036,3 +1036,53 @@ threaded `target_lang=` param. ZERO literals. Verified: synthesize.py:1289-1295,
 - Docs staleness sweep (root .md + docs/) — next.
 - CLI↔server↔Settings threading — next.
 - Packaging/dependency check — next.
+## Verification pass — docs / CLI-server-Settings / packaging
+
+### Documentation staleness
+- AGENTS.md doc-index labels VERIFIED accurate: ARCHITECTURE_REVIEW,
+  ARCHITECTURE_PROPOSALS, V9_ANALYSIS_AND_PLAN, UNIFICATION_PLAN, HANDOFF,
+  ISSUES.md, ISSUES_AND_SOLUTIONS, FINDINGS all correctly labeled historical.
+  Their stale `compress_english`/`expand_english` mentions are consistent with
+  "historical" status — not mislabeled.
+- F-XXX (packaging/doc): pyproject.toml `version = "0.4.0"` but VERSIONS.md's
+  current stable = 1.17.1. The package metadata never followed the clean
+  semver scheme VERSIONS.md is the ledger for. [low]
+- F-XXX (docs): README.md retains English/Korean-specific wording that is now
+  functionally generalized — "subtitle-first English", "Multi-beat English
+  lines", "Layer 2 English at original quiet intensity", "source-language
+  lines are translated" mixing with "English" as the literal target. This is
+  PR-91's self-flagged docs gap, confirmed present. [low]
+- F-XXX (docs): RUNPOD_GUIDE.md command examples hardcode ko->en in every
+  sample; harmless as examples but nowhere notes that other pairs are now
+  supported. [info]
+
+### CLI <-> server <-> Settings threading (new section required by prompt)
+- F-XXX (feature-gap): `turbo_paralinguistics` exists in Settings (config:155)
+  and CLI (--turbo-paralinguistics, threaded at cli.py:115,273) but has NO
+  Form field and no cfg entry in server/app.py and is NOT in JOB_SETTING_KEYS
+  -> web UI cannot enable it. CLI/web parity gap. [low]
+- F-XXX (dead-config): JOB_SETTING_KEYS lists `bg_speech_snr_db`,
+  `retry_attempts`, `ffmpeg_timeout_s` (jobs.py:37-49) but server/app.py's
+  cfg dict never sets them and no Form fields exist -> dead allowlist entries.
+  `fg_snr_db` IS exposed but `bg_speech_snr_db` is not -- asymmetric. [low]
+- F-XXX (feature-gap): `min_gap_ms` is a web-UI-only knob (Form field,
+  app.py:182) with no CLI flag -> CLI cannot set it. Reverse parity gap. [low]
+- Verified correct: scene_cuts form -> scene_cut_avoid Settings key
+  (app.py:306); pick_dense_window/resume/media_path are job params not
+  Settings (correct); every CLI option reaches _settings_from_flags/get_settings.
+
+### Packaging / dependencies (new section required by prompt)
+- F-XXX (bug/packaging): `librosa` imported unconditionally at
+  audio/voice_identity.py:95-97 inside embed_speaker when sr != 16000 -- the
+  torch/transformers import IS guarded (:88-91) but librosa is not, and
+  librosa is declared nowhere in pyproject -> hard ModuleNotFoundError on the
+  common non-16kHz path in a WIRED module (verify-tts voice gate). [medium]
+- Undeclared-but-guarded (runtime-graceful, still undocumented):
+  pyrubberband (stretch.py:55, pitch.py:143 -> False fallback OK),
+  safetensors (emotion_dims:66 guarded), sentence_transformers
+  (crosscheck.py:99 logs-and-skips), huggingface_hub (emotion_dims:56 guarded
+  try; note: only in `indextts` extra but emotion_dims is not indextts-specific),
+  insightface (face_gender:89 documented optional in CLI help),
+  speechbrain + librosa in char_stems (orphan module, dead anyway).
+- `av` IS declared (deps) but I saw zero `import av` in src/ -> possible dead
+  declared dependency. [info]
