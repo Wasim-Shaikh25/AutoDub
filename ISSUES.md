@@ -62,10 +62,10 @@ Last updated: 2026-12-31, against `feature/clean-versioning` @ `db5e019` (merge 
 | 26 | Flat emotion | **done** | PR #73 (v1.11.0), Finding A | `predict_sensevoice`/`predict_emotion2vec` are now actually called and feed `fuse_emotion()`'s `_votes` dict — closes the root cause identified by item 70. Not GPU-verified for an actual audio-quality improvement, but the dead-code gap is closed. |
 | 27 | Loudness per own track | done | — | |
 | 28 | Gender/pitch from own track | blocked | — | Dev-only; depends on item 24 (done on `M`, not on `D`). |
-| 29 | Voices within 4 semitones | done on CPU, needs a listen | — | |
+| 29 | Voices within 4 semitones | done on CPU + GPU artifact ready — `dense.dubbed.mkv` (10-min K2 window, 22 speakers) awaiting owner listen | — | `.qa-temp/gpu_session1/` |
 | 30 | Name map + fact gate (Um/Ume Hye-rin) | **improved, merged-unverified-on-GPU** | PR #72 (ported base fix); PR #73 (v1.11.0, Finding B improves it further) | Finding B fixes the item 62/74/75 substring false-positive and makes `apply_name_respelling` word-boundary-safe + longest-key-first. The separate, better, still-unused `apply_name_map_v353`-equivalent function remains dead code (item 71, still open). |
 | 31 | Overlapping speakers split | **done** (M line — `pipeline/layer_pipeline/v3.x/v3.6/overlap_speaker_split.py`) | PR #72 (port, v1.10.0) | Ported from `main`'s PR #52, including its already-merged 3+-speaker guard, explicit-skip test fix, and mutual-exclusion embedding fix (items 94/95/96, already fixed on `main` before this port happened). As of PR #79's re-check (`MD_DIVERGENCE.md`): `D`'s lack of this exact mechanism is **not actually a gap** — `D` already solves the same underlying problem with its own `fx353.plan_clean_windows`/`separate_two_speakers` path. Left open as a design decision, not a missed port. |
-| 32 | Scorecard gender uses the model | done on CPU, needs a listen | — | |
+| 32 | Scorecard gender uses the model | done on CPU + GPU artifact ready — same `dense.dubbed.mkv` + `qa_report.json` awaiting owner listen | — | `.qa-temp/gpu_session1/speedtest2/` |
 | 33 | Rerender 4 clips (party, dash, 2m09s, clip3) | next GPU | — | |
 | 34 | K=4 startup trace | next GPU | — | |
 | 35 | One-change ladder | next GPU | — | |
@@ -78,11 +78,11 @@ Last updated: 2026-12-31, against `feature/clean-versioning` @ `db5e019` (merge 
 | 42 | Fingerprint gate with retries | **done** (M line) | PR #72 (port, v1.10.0) | Ported from `main`'s PR #59, including its already-merged high-severity fix (item 91, ledger trace on no-fingerprint — fixed on `main` before this port happened), and the consolidated timing-window check (item 82). |
 | 43 | Negative/death text never happy | **merged, real-GPU-A/B-verified**, further hardened | PR #68/#72 (sync from `main`); PR #75 (v1.11.1, item 65/76 fix) | Carries `main`'s real A/B GPU verification. **Additionally fixed here** (not on `main`): the dims-vs-category polarity override is now confidence-gated (`DIMS_OVERRIDE_MIN_VAL_Z = 0.55`, items 65/76). |
 | 44 | Junk background lines dropped and logged | done | — | |
-| 45 | Expressive emotion research | **wip** — §7 POC pass: word extraction / alignment / curve reconstruction proven on real audio (CPU); conditioning + kill test GPU-gated | — | Research doc moved to `ISSUES/ISSUE-45/EMOTION_AFFECT_CURVE_RESEARCH.md` during Phase E (`pipeline/layer_pipeline/` deletion). §7 POCs now live in the same folder — see that folder's `README.md` for per-piece verified/blocked status. |
+| 45 | Expressive emotion research | **wip** — §7 CPU POCs + GPU session-1: `emo_text` conditioning PROVEN live (`{'angry': 0.95}` vectors, flat/angry/sad wavs on pod); kill-test audio produced, blind scoring pending | — | Research doc + POCs in `ISSUES/ISSUE-45/`. GPU evidence: `.qa-temp/gpu_session1/kt_{flat,angry,sad}.wav` (2026-12-31 pod `ju90ygaoxl5lwu`). |
 | 46 | Full CPU scorecard | done | — | |
 | 47 | Feature-by-feature versioned merges | done | — | |
 | 48 | Dash late lines root cause (`+450ms` vs `+150ms`) | **done** | PR #68/#72 (synced from `main`) | |
-| 49 | IndexTTS-2.5 backend (v3.6) | **done** (M line — `pipeline/layer_pipeline/v3.x/v3.6/tts_backends.py`) | PR #72 (port, v1.10.0) | Ported from `main`'s PR #53. GPU verification of real IndexTTS-2.5 inference still open on this branch too. **D's lack of this backend is a genuine, confirmed-real port gap** (item 98/PR #79's re-check) — unlike items 31/41-42, D has no parallel mechanism of its own for this one. |
+| 49 | IndexTTS-2.5 backend (v3.6) | **done** (M line — `pipeline/layer_pipeline/v3.x/v3.6/tts_backends.py`); **GPU-verified 2026-12-31**: real inference produced speech on pod via isolated venv (transformers 4.52.1 + `--no-deps`); `emo_text`/`use_emo_text` channel confirmed | PR #72 (port, v1.10.0) | Upstream pins `transformers==4.52.1` (needs `OffloadedCache`, removed in image's 5.2) — in-proc wiring needs venv/subprocess isolation or an image variant. Recipe + evidence in `ISSUES/GPU_BATCH_RUN.md` §6a and `.qa-temp/gpu_session1/`. In-proc port still pending. |
 
 ---
 
