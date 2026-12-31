@@ -151,5 +151,8 @@ def _parse_ts(value: str) -> float:
 
 
 def _is_nonspeech(text: str) -> bool:
-    compact = re.sub(r"[^A-Za-z\uac00-\ud7af\u3040-\u30ff\u4e00-\u9fff]+", "", text)
+    # Any Unicode letter counts as speech, not just the original Latin+Hangul+kana+Han
+    # allowlist, which silently dropped Arabic/Cyrillic/Devanagari/Thai/Hebrew cues at
+    # parse time even though the detection layer (subtitles/language.py) accepts them.
+    compact = re.sub(r"[\W\d_]+", "", text, flags=re.UNICODE)
     return compact == ""
