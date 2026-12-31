@@ -1192,10 +1192,13 @@ def _synthesize_dialogue_variants(
                 text,
                 window_s=window,
                 speaker=str(item["seg"].speaker or ""),
+                target_lang=settings.target_lang,
             )
             variants = rank_variants(variants, window_s=window, speaker_rate=rate)
         else:
-            variants = generate_rule_variants(text, window_s=window, speaker_rate=rate)
+            variants = generate_rule_variants(
+                text, window_s=window, speaker_rate=rate, target_lang=settings.target_lang
+            )
         chosen = top_variants_for_tts(variants, limit=int(getattr(settings, "max_variant_synths", 2) or 2))
         item["variant_rows"] = []
         for idx, variant in enumerate(chosen):

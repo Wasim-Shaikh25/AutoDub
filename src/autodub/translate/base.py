@@ -248,7 +248,7 @@ def upfront_budgets(duration_s: float, words_per_second: float | None = None) ->
     return target_word_budget(duration_s, rate), target_char_budget(duration_s, rate)
 
 
-def compress_target_text(text: str, duration_s: float, *, target_lang: str = "en") -> str:
+def compress_target_text(text: str, duration_s: float, *, target_lang: str) -> str:
     """Shorten a line by dropping optional fillers only. Never delete grammar.
 
     English-specific heuristic (FILLER/PROTECTED word lists and punctuation rules are
@@ -299,7 +299,7 @@ def condense_to_window(
     duration_s: float,
     *,
     words_per_second: float | None = None,
-    target_lang: str = "en",
+    target_lang: str,
 ) -> str:
     """Non-destructive Stage 4 tightener. Over-budget rephrasing stays in Stage 5."""
     original = (text or "").strip()
@@ -392,7 +392,7 @@ _BOILERPLATE_MARKERS = ("i mean it", "you know.")
 
 
 def expand_target_text(
-    text: str, duration_s: float, words_per_second: float = 2.5, *, target_lang: str = "en"
+    text: str, duration_s: float, words_per_second: float = 2.5, *, target_lang: str
 ) -> str:
     """Make a short line slightly fuller with natural conversational phrasing.
 

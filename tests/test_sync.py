@@ -129,7 +129,7 @@ def test_rewrite_loop_shortens_long_line(tmp_path):
     attempts = 0
     while needs_rewrite(duration, window, config) and attempts < config.max_rewrite_attempts:
         attempts += 1
-        text = compress_target_text(text, window)
+        text = compress_target_text(text, window, target_lang="en")
         tts.synthesize(text, raw, language="en")
         audio, sr = load_wav(raw)
         duration = duration_seconds(audio, sr)
@@ -148,7 +148,7 @@ def test_rewrite_loop_lengthens_short_line(tmp_path):
     duration = duration_seconds(audio, sr)
     window = 2.0
     assert rewrite_direction(duration, window) == "fuller"
-    fuller = expand_target_text(text, window)
+    fuller = expand_target_text(text, window, target_lang="en")
     assert fuller != text
     tts.synthesize(fuller, raw, language="en")
     audio, sr = load_wav(raw)

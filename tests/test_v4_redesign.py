@@ -50,15 +50,17 @@ def test_source_language_detector():
 
 
 def test_expand_target_text_avoids_repeated_boilerplate():
-    first = expand_target_text("Hello.", 2.0)
+    first = expand_target_text("Hello.", 2.0, target_lang="en")
     assert first != "Hello."
-    padded = expand_target_text("Oh, my God.", 7.0)
+    padded = expand_target_text("Oh, my God.", 7.0, target_lang="en")
     assert "i mean it" not in padded.lower()
     assert "you know" not in padded.lower()
-    again = expand_target_text(padded, 7.0)
+    again = expand_target_text(padded, 7.0, target_lang="en")
     assert again.lower().count("please,") <= 1
     # A second expansion must not stamp the live-run filler onto the line.
-    live = expand_target_text("Please, i love the name of Grecma. I mean it, you know.", 8.0)
+    live = expand_target_text(
+        "Please, i love the name of Grecma. I mean it, you know.", 8.0, target_lang="en"
+    )
     assert live.lower().count("i mean it") == 1
 
 
