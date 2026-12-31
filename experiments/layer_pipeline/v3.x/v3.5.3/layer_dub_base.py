@@ -947,7 +947,10 @@ def check_proper_nouns_heard(cand_text: str, heard: str, known_names: set[str] |
     if not pns:
         return True
     known_names = known_names or set()
-    h_norm = re.sub(r"[^a-z0-9\s]", " ", heard.lower())
+    # v3.6: match against whole heard WORDS, not a raw substring of the heard string -- the old
+    # `t in h_norm` check let a short token like "rin" match inside an unrelated word ("ring"),
+    # because Python's `in` on a string is a substring test, not a word match.
+    h_words = re.sub(r"[^a-z0-9\s]", " ", heard.lower()).split()
     for pn in pns:
         # extract_proper_nouns can fragment a multi-word name into separate pieces when a
         # sentence-initial stop word ("Did", "Who", ...) leads straight into it, e.g. "Did Ume
@@ -958,9 +961,16 @@ def check_proper_nouns_heard(cand_text: str, heard: str, known_names: set[str] |
         toks = [t for t in re.split(r"[-\s]+", pn.lower()) if len(t) >= 3]
         if not toks:
             continue
-        # Require at least one of a multi-word proper noun's tokens (or fuzzy 4-char prefix) to appear
-        hits = sum(1 for t in toks if (t in h_norm or (len(t) >= 4 and t[:4] in h_norm)))
-        if hits == 0:
+        # Require at least half of a multi-word proper noun's tokens (rounded up; a fuzzy 4-char
+        # prefix counts as a hit too) to appear as a WHOLE heard word -- matches this function's own
+        # docstring/contract. hits != 0 (any single token, anywhere in the string) used to be enough,
+        # which both under-counted multi-token names and let short tokens match as substrings.
+        hits = sum(
+            1 for t in toks
+            if t in h_words or (len(t) >= 4 and any(w.startswith(t[:4]) for w in h_words))
+        )
+        threshold = (len(toks) + 1) // 2
+        if hits < threshold:
             return False
     return True
 
@@ -1459,9 +1469,23 @@ def build_name_pronunciation_map(texts: list[str], llm_tok, llm_mod, tts_model, 
     return name_map
 
 def apply_name_respelling(text: str, name_map: dict[str, str]) -> str:
+    """v3.6: word-boundary-safe, longest-key-first replace.
+
+    This used to be `out.replace(k, v)` in map-insertion order: an unanchored substring
+    replace with no guarantee the longer/more specific key (e.g. a full "Hye-rin") is tried
+    before a shorter one that could appear inside another word or inside an already-replaced
+    span. Sorting keys longest-first and matching on a word boundary (tolerating the
+    hyphen/space variant the same way multi_character_fixes.apply_name_map_v353 does) avoids
+    both a same-text double-substitution and a spurious match inside an unrelated word."""
     out = text
-    for k, v in name_map.items():
-        out = out.replace(k, v)
+    for k in sorted(name_map, key=len, reverse=True):
+        v = name_map[k]
+        if not k:
+            continue
+        out = re.sub(rf"\b{re.escape(k)}\b", v, out)
+        alt = k.replace("-", " ")
+        if alt != k:
+            out = re.sub(rf"\b{re.escape(alt)}\b", v, out)
     return out
 
 
