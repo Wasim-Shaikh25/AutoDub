@@ -33,15 +33,27 @@ def check_modules() -> dict:
     sys.path.insert(0, str(HERE))
     res = {}
     code_files = sorted(HERE.glob("*.py"))
+    # restructure/split-pipeline-entrypoint (closes ISSUES.md #85): layer_dub_pipeline.py's own
+    # logic now mostly lives in the phases/ subpackage, one module per run_pipeline() phase, so
+    # this compile+import sanity check has to walk into it explicitly -- HERE.glob("*.py") does
+    # not recurse into subdirectories.
+    phase_files = sorted((HERE / "phases").glob("*.py"))
     offline = [p for p in sorted(HERE.parent.glob("*.py"))
                if p.name in ("dry_run.py", "proto_char_stems.py", "build_voice_refs.py", "make_report.py")]
-    for f in code_files + offline:
-        name = f.stem if f.parent == HERE else "offline/" + f.stem
+    for f in code_files + phase_files + offline:
+        if f.parent == HERE:
+            name = f.stem
+        elif f.parent == HERE / "phases":
+            name = "phases." + f.stem
+        else:
+            name = "offline/" + f.stem
         try:
             with tempfile.TemporaryDirectory() as td:
                 py_compile.compile(str(f), cfile=str(Path(td) / "m.pyc"), doraise=True)
             if f.parent == HERE:
                 mod = importlib.import_module(f.stem)
+            elif f.parent == HERE / "phases":
+                mod = importlib.import_module(f"phases.{f.stem}")
             else:
                 spec = importlib.util.spec_from_file_location("_preflight_" + f.stem, f)
                 mod = importlib.util.module_from_spec(spec)

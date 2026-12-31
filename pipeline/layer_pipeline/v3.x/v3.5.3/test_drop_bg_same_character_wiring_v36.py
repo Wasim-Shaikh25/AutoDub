@@ -17,8 +17,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import multi_character_fixes as fx353  # noqa: E402
-
-PIPELINE_SRC = (Path(__file__).parent / "layer_dub_pipeline.py").read_text(encoding="utf-8")
+from pipeline_src_for_tests import PIPELINE_SRC  # noqa: E402
 
 
 class TestDropBgSameCharacterEffect(unittest.TestCase):

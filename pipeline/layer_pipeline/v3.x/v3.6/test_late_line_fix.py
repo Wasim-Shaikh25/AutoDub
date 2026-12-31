@@ -72,9 +72,14 @@ def test_patch_applies_cleanly_to_v353_dev():
 
 
 def test_fix_is_wired_into_pipeline_copies():
-    """v3.6: both the tagged incremental line (M) and the dev line (D) must carry the fix."""
+    """v3.6: both the tagged incremental line (M) and the dev line (D) must carry the fix.
+
+    restructure/split-pipeline-entrypoint: M's layer_dub_pipeline.py is now a thin orchestrator;
+    this fix's actual code (the synthesis closures) lives in phases/phase9_synthesis.py. D's
+    entry point is untouched by that restructuring (still one monolithic file), so its check is
+    unchanged."""
     root = Path(__file__).resolve().parent.parent
-    m_path = root / "v3.5.3" / "layer_dub_pipeline.py"
+    m_path = root / "v3.5.3" / "phases" / "phase9_synthesis.py"
     d_path = root / "v3.5.3-dev" / "code" / "layer_dub_pipeline.py"
     for p in (m_path, d_path):
         if not p.exists():

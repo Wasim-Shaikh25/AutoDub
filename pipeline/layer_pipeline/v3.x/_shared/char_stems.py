@@ -103,12 +103,37 @@ def load_sep(model_id: str = SEP_MODEL):
     return _SEP[model_id]
 
 
-def separate_region(voc: np.ndarray, sr: int, a: float, b: float, model_id: str = SEP_MODEL):
+def _cache_lookup(cache: dict | None, sr: int, a: float, b: float):
+    """Item 83 (duplicate SepFormer separation): reuse a separation result some earlier caller
+    (e.g. overlap_speaker_split, which usually runs first in the main pipeline) already computed
+    for a region that fully contains [a, b], instead of re-running SepFormer independently here.
+    Never raises -- a miss just means "go compute it"."""
+    if not cache:
+        return None
+    for (ca, cb), streams in cache.items():
+        if ca <= a + 1e-6 and b <= cb + 1e-6:
+            i0 = int(round((a - ca) * sr))
+            i1 = int(round((b - ca) * sr))
+            sliced = [s[i0:i1] for s in streams]
+            if sliced and all(len(s) > 0 for s in sliced):
+                return sliced
+    return None
+
+
+def separate_region(voc: np.ndarray, sr: int, a: float, b: float, model_id: str = SEP_MODEL,
+                     model=None, cache: dict | None = None):
+    """`model`, when given, is an already-loaded SepFormer separator (e.g. the one
+    overlap_speaker_split.load_sepformer() built) to reuse instead of loading a second copy here.
+    `cache`, when given, is the same shared ``{(start, end): streams}`` dict overlap_speaker_split
+    uses (item 83): a hit avoids re-running SepFormer for a region already separated elsewhere."""
     import torch, librosa
-    m = load_sep(model_id)
     seg = fx.slice_t(voc, sr, a, b)
     if len(seg) < int(0.3 * sr):
         return None
+    cached = _cache_lookup(cache, sr, a, b)
+    if cached is not None:
+        return cached
+    m = model if model is not None else load_sep(model_id)
     x8 = librosa.resample(seg.astype(np.float32), orig_sr=sr, target_sr=8000)
     with torch.no_grad():
         est = m.separate_batch(torch.from_numpy(x8).unsqueeze(0))
@@ -120,7 +145,10 @@ def separate_region(voc: np.ndarray, sr: int, a: float, b: float, model_id: str 
         g, *_ = np.linalg.lstsq(S, seg[:L].astype(np.float64), rcond=None)
     except Exception:
         g = np.ones(len(outs))
-    return [(o[:L] * float(gk)).astype(np.float32) for o, gk in zip(outs, g)]
+    result = [(o[:L] * float(gk)).astype(np.float32) for o, gk in zip(outs, g)]
+    if cache is not None:
+        cache[(round(a, 3), round(b, 3))] = result
+    return result
 
 
 # ------------------------------------------------------------------ diarization
@@ -192,6 +220,7 @@ def build_character_stems(
     voc: np.ndarray, sr: int, embed_fn, gender_fn, overlap_hints: list[tuple[float, float]] | None = None,
     line_spans: list[tuple[float, float]] | None = None,
     dataset_fingerprints: dict | None = None, sep_model: str = SEP_MODEL, log=print,
+    sep_model_instance=None, sep_cache: dict | None = None,
 ) -> dict:
     """Return dict with stems {char: np.ndarray}, segments {char: [...]}, speakers, overlaps."""
     act, db, hop = speech_activity(voc, sr)
@@ -283,7 +312,7 @@ def build_character_stems(
     for a, b, why in overlaps:
         if b - a < OVERLAP_MIN_S:
             continue
-        streams = separate_region(voc, sr, a, b, sep_model)
+        streams = separate_region(voc, sr, a, b, sep_model, model=sep_model_instance, cache=sep_cache)
         if not streams:
             continue
         i0 = int(a * sr)
