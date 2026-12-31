@@ -118,7 +118,12 @@ def classify(line: dict, *, sv_events=None, prior_nonverbal: bool = False, prior
         nonverbal = True
     elif not sub_words and (rep or gen) and density < MIN_WORD_DENSITY * 3:
         nonverbal = True
-    elif sub_words and ev_nv and lex == 0 and not src:
+    # Issue #53: when the subtitle itself carries real dialogue (sub_words), a co-occurring
+    # SenseVoice event plus a failed source ASR (not src) is NOT enough evidence to drop the line
+    # as nonverbal -- that silently eats real dialogue whenever ASR happens to fail. Require the
+    # source-text "strong" nonverbal signal too, so both the event AND the source text genuinely
+    # agree it's nonverbal before we drop a line that has real subtitle words.
+    elif sub_words and ev_nv and lex == 0 and not src and info["strong"]:
         nonverbal = True
     mixed = False
     if not nonverbal and ev_nv and (lex > 0 or sub_words):
@@ -204,7 +209,12 @@ def split_mixed(line: dict, vocals: np.ndarray, sr: int, word_spans: list[tuple[
 # "ㅋㅋㅋㅋㅋㅋ" and "흐흐흐"; SenseVoice event = speech. Wordless vocalisation -> keep original.
 RECHECK_OVERRIDES = {
     "bg_0004": {"kind": "laughter", "label": "nonverbal:laughter/vocalization",
-                "evidence": "E7_recheck_own_stem(re-ASR no consistent words; pieces 흐흐흐/ㅋㅋㅋㅋㅋㅋ; SenseVoice speech)"},
+                "evidence": "E7_recheck_own_stem(re-ASR no consistent words; pieces 흐흐흐/ㅋㅋㅋㅋㅋㅋ; SenseVoice speech)",
+                # Issue #64: content fingerprint from the actual re-ASR evidence this override was
+                # written for, so a different show/episode that happens to reuse the "bg_0004"
+                # dialogue-id numbering can't silently pick up this override with zero
+                # audio/text verification.
+                "src_contains": ("흐흐흐", "ㅋㅋㅋㅋㅋㅋ")},
 }
 
 
@@ -213,6 +223,13 @@ def apply_recheck_override(decision: dict, dialogue_id: str | None = None) -> di
     ov = RECHECK_OVERRIDES.get(did)
     if not ov or not decision.get("nonverbal"):
         return decision
+    fingerprints = ov.get("src_contains")
+    if fingerprints:
+        src = (decision.get("source_asr") or "").strip()
+        if not any(fp in src for fp in fingerprints):
+            # bare dialogue-id matched, but the source content doesn't look like the episode this
+            # override was recorded for -- don't misapply it.
+            return decision
     d = dict(decision)
     d["kind"] = ov["kind"]
     d["ledger_reason"] = ov["label"]
