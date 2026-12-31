@@ -257,6 +257,9 @@ most of the session's wasted time:
 ```bash
 export HF_HUB_OFFLINE=1          # skip remote HF cache-checks on every LLM reload (~8-10s/line saved; models are pre-downloaded by s0_download_models)
 export AUTODUB_LLM_MODEL="Qwen/Qwen2.5-3B-Instruct"   # ~2GB 4-bit vs 7B's ~5GB — kills most transient OOMs, frees VRAM for parallel IndexTTS
+# NOTE (session-1 finding): the env var alone is DEAD — config.py pre-fills
+# llm_model with the 7B default so the env fallback never fires. The script
+# passes --llm-model "$AUTODUB_LLM_MODEL" on every `autodub dub` call instead.
 export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True  # reduces fragmentation-driven OOM retries
 ```
 

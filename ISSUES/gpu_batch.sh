@@ -656,6 +656,7 @@ if [[ -f "$EPISODE" ]]; then
   run_step "s1_dub_10min" autodub dub "$EPISODE" \
     --source-lang ko --target-lang en \
     --tts chatterbox-turbo --translator nllb \
+    --llm-model "$AUTODUB_LLM_MODEL" \
     --pick-dense-window "$DUB_SECONDS" \
     --resume --output "$DUB_DIR" -v
   WORK_DIR="$(find "$DUB_DIR" -maxdepth 1 -type d -name '.work_*' | head -1 || true)"
@@ -736,6 +737,7 @@ if [[ -f "$EPISODE" && -n "$WORK_DIR" ]]; then
   # resume path: identical command must short-circuit every stage
   run_step "s3d_resume_check" autodub dub "$EPISODE" \
     --source-lang ko --target-lang en --tts chatterbox-turbo --translator nllb \
+    --llm-model "$AUTODUB_LLM_MODEL" \
     --pick-dense-window "$DUB_SECONDS" --resume --output "$DUB_DIR"
 fi
 
@@ -743,9 +745,11 @@ fi
 if [[ "$RUN_STRETCH" == "1" && -n "$SLICED_VIDEO" && -f "$SLICED_VIDEO" ]]; then
   run_step "x1_dub_paralinguistics" autodub dub "$SLICED_VIDEO" \
     --source-lang ko --target-lang en --tts chatterbox-turbo --translator nllb \
+    --llm-model "$AUTODUB_LLM_MODEL" \
     --turbo-paralinguistics --no-resume --output "$OUT/dub_turbo_para" -v
   run_step "x2_dub_bg_discovery" env AUTODUB_DISCOVER_BACKGROUND_SPEECH=1 autodub dub "$SLICED_VIDEO" \
     --source-lang ko --target-lang en --tts chatterbox-turbo --translator nllb \
+    --llm-model "$AUTODUB_LLM_MODEL" \
     --no-resume --output "$OUT/dub_bgspeech" -v
   run_step "x3_measure_chunking" python /app/scripts/measure_chunking.py "$SLICED_VIDEO" \
     --out "$OUT/measure" --tts chatterbox-turbo --translator nllb \
