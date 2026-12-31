@@ -1842,6 +1842,12 @@ def _guard_runaway_takes(
             item["tts_guard"]["chosen_attempt"] = chosen.attempt
             item["tts_guard"]["chosen_duration"] = chosen.duration
             item["tts_guard"]["runaway"] = chosen.runaway
+            # TODO(phase-b, unification plan): this loop is a duration/runaway gate only (see
+            # tts/guard.py) -- no per-line post-TTS voice-identity re-verification happens here.
+            # Phase A (this change) adds the fingerprint registry (audio/voice_identity.py) the
+            # gate needs, but the gate itself -- tts_identity_gate()'s re-embed/cosine-compare/
+            # rerender loop, wired through a not-yet-ported late-line timing guard so a rerender
+            # can't reintroduce a late-line regression -- is Phase B's job, not this one's.
             if item["seg"].id in cached_ids:
                 cached_ids.discard(item["seg"].id)
                 item.pop("cached", None)

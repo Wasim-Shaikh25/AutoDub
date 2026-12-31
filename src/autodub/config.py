@@ -77,6 +77,12 @@ class Settings(BaseSettings):
     length_from_original: bool = True
     scene_cut_avoid: bool = True
     scene_cut_threshold: float = 0.4
+    # Voice-identity registry match threshold (audio/voice_identity.py, replaces VoiceBank's old
+    # hard-coded threshold=0.94). NOT YET RECALIBRATED: ported from layer_pipeline's MATCH_COS,
+    # itself calibrated against a different WavLM model + show data. A real recalibration pass
+    # against this repo's own voice samples is required before trusting this value in production
+    # (see audio/voice_identity.py's module docstring).
+    voice_identity_match_cos: float = 0.82
     neural_gender: bool = True
     neural_gender_model: str = "alefiury/wav2vec2-large-xlsr-53-gender-recognition-audio"
     face_gender: bool = True
