@@ -31,7 +31,7 @@ class SyncConfig:
     max_borrow_before_ms: int = 250
     max_borrow_after_ms: int = 350
     allow_overlap: bool = True
-    # Ported from pipeline/layer_pipeline's v3.x/v3.6/late_line_fix.py (ISSUES.md items
+    # Ported from the deleted layer_pipeline tree's v3.x/v3.6/late_line_fix.py (ISSUES.md items
     # 43/48/50/51/69), via tts/timing_guard.py's absolute-timestamp functions (Phase B).
     # This is the actual placement-layer ceiling the unification plan's section 1.5 calls for:
     # a line's PLACED end must never run more than `late_tolerance_ms` past its own

@@ -2,7 +2,7 @@
 
 This is a genuine merge, not an append: before this module, ``tts/guard.py`` ranked candidate
 takes on ONE axis only (duration/runaway-ness, via ``TakeScore.rank``). Ported from
-``pipeline/layer_pipeline``'s ``v3.x/v3.6/tts_backends.py`` (item 49), ``select_best_of_n()``
+the deleted ``layer_pipeline`` tree's ``v3.x/v3.6/tts_backends.py`` (item 49), ``select_best_of_n()``
 ranks candidates through a 4-gate waterfall -- timing -> back-ASR -> identity ->
 expression-rank -- where each gate narrows the candidate pool (or leaves it unchanged if the
 gate would reject everyone) before the next gate runs.

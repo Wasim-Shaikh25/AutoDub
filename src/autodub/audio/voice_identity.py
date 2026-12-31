@@ -4,7 +4,7 @@
 ``VoiceBank`` (the class this module replaces) wrote a hand-built MFCC+F0 fingerprint once per
 speaker at Stage 3, cosine-matched at a hard-coded ``threshold=0.94``, and never re-checked a
 match per line. This module ports the real WavLM-SV embedding + 3-branch voice-decision policy
-from ``pipeline/layer_pipeline``'s ``_shared/voice_fingerprint_gate.py``, and keeps
+from the deleted ``layer_pipeline`` tree's ``_shared/voice_fingerprint_gate.py``, and keeps
 ``VoiceBank.match()``'s cross-episode-reuse *behavior* (same-gender filter, best-cosine-above-
 threshold match, re-use the matched speaker's existing reference clip) re-targeted at that new
 embedding space.

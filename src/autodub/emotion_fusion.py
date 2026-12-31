@@ -1,6 +1,6 @@
 """Multi-model priority-chain emotion fusion.
 
-Ported from ``pipeline/layer_pipeline``'s ``v3.x/v3.5.3/emotion_fusion.py`` (ISSUES.md items
+Ported from the deleted ``layer_pipeline`` tree's ``v3.x/v3.5.3/emotion_fusion.py`` (ISSUES.md items
 65/76), per the unification plan's section 1.6. That module's ``fuse_emotion()`` combines up to
 four independent per-line emotion signals under a fixed priority order, rather than averaging or
 letting any one signal silently clobber another:

@@ -1,6 +1,6 @@
 """Acoustic dimensional-emotion model wrapper (arousal / dominance / valence).
 
-Ported from ``pipeline/layer_pipeline``'s ``v3.x/v3.5.3/emotion_and_chunking.py``
+Ported from the deleted ``layer_pipeline`` tree's ``v3.x/v3.5.3/emotion_and_chunking.py``
 (``load_emo_dim_model`` / ``predict_emo_dim``), per the unification plan's section 1.6. Wraps
 ``audeering/wav2vec2-large-robust-12-ft-emotion-msp-dim``, a real fine-tuned Wav2Vec2 model that
 predicts arousal/dominance/valence plus a 1024-d emotion embedding, directly from raw audio.

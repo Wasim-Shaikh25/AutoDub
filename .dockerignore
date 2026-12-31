@@ -47,7 +47,6 @@ docker-compose.yml
 .env.*
 !.env.example
 ISSUES_AND_SOLUTIONS.md
-RUNPOD.md
 RUNPOD_GUIDE.md
 
 # Worktrees / editor junk

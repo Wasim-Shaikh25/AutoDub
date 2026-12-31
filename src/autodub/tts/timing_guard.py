@@ -1,6 +1,6 @@
 """Late-line timing guard for post-TTS identity rerenders.
 
-Ported from ``pipeline/layer_pipeline``'s ``v3.x/v3.6/late_line_fix.py`` (ISSUES.md items
+Ported from the deleted ``layer_pipeline`` tree's ``v3.x/v3.6/late_line_fix.py`` (ISSUES.md items
 43/48/50/51). That module fixed two real regressions in the experimental pipeline's timing
 logic:
 

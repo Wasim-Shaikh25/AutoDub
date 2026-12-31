@@ -16,8 +16,7 @@ patches. Nothing under `ISSUES/` is wired into the real pipeline or imported by 
    status, plus whatever else the work needs (scripts, notes, test scaffolding, draft
    patches).
 3. Validate the fix *inside the folder* — run it, test it, prove it does what it
-   claims — before touching real pipeline code under `src/` or
-   `pipeline/layer_pipeline/`.
+   claims — before touching real pipeline code under `src/`.
 4. Only once proven: port the actual code change into its real location, wire it in
    following the pipeline's existing conventions (not the folder's draft structure),
    re-run the full existing test suite against it, and only then open a PR to merge.

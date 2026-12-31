@@ -1,6 +1,6 @@
 """Overlap-window audio separation for *analysis* inputs (not timing/placement).
 
-Ported from ``pipeline/layer_pipeline``'s ``v3.x/v3.6/overlap_speaker_split.py`` (ISSUES.md item
+Ported from the deleted ``layer_pipeline`` tree's ``v3.x/v3.6/overlap_speaker_split.py`` (ISSUES.md item
 31), per the unification plan's section 1.5. Per that plan: this is a feature-extraction-time
 module feeding emotion/speaker-embedding analysis for lines already tagged as overlapping
 (``is_overlapping=True`` / a shared ``overlap_scene_group``), complementary to -- not competing

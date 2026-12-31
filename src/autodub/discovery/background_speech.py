@@ -1,6 +1,6 @@
 """Promote unsubtitled vocal regions into real, dubbed background-speech dialogue lines.
 
-Ported from ``pipeline/layer_pipeline``'s ``v3.x/v3.5.3/emotion_and_chunking.py``
+Ported from the deleted ``layer_pipeline`` tree's ``v3.x/v3.5.3/emotion_and_chunking.py``
 (``discover_unsubtitled_bg_speech``) and ``v3.x/v3.5.3/multi_character_fixes.py``
 (``filter_bg_candidates``), per ``UNIFICATION_PLAN.md`` section 1.1 / ISSUES.md item 44.
 

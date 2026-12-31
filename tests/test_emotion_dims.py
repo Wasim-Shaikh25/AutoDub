@@ -1,4 +1,4 @@
-"""Tests for autodub.audio.emotion_dims, ported from pipeline/layer_pipeline's
+"""Tests for autodub.audio.emotion_dims, ported from the deleted layer_pipeline tree's
 v3.x/v3.5.3/emotion_and_chunking.py (load_emo_dim_model / predict_emo_dim).
 """
 

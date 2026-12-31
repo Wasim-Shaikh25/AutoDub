@@ -1,5 +1,5 @@
 """Regression tests for tts/timing_guard.py, ported from layer_pipeline's
-pipeline/layer_pipeline/v3.x/v3.6/test_late_line_fix.py (ISSUES.md items 43/48/50/51).
+layer_pipeline's v3.x/v3.6/test_late_line_fix.py (ISSUES.md items 43/48/50/51).
 
 Kept as close as practical to the original test cases and their exact numeric parameters
 (dash_0001_s2 / dash_0002_s1 from a real GPU run's sync report), just renamed to this module's
