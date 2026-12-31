@@ -10,7 +10,7 @@ from autodub.audio.io import load_wav, to_mono
 from autodub.audio.prosody import (
     extract_prosody,
     map_prosody_to_tts_params,
-    split_english_on_pauses,
+    split_target_text_on_pauses,
 )
 from autodub.tts.beats import insert_pauses_into_take
 from autodub.tts.stub import StubTTS
@@ -66,7 +66,7 @@ def test_tts_parameter_mapping_follows_measured_intensity():
 def test_split_english_on_internal_pauses():
     from autodub.audio.prosody import PauseBeat
 
-    beats = split_english_on_pauses(
+    beats = split_target_text_on_pauses(
         "Wait, don't go yet.",
         [PauseBeat(0.40, 0.72)],
         duration=1.4,

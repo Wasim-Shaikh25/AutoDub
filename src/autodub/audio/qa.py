@@ -229,6 +229,7 @@ def compare_vocal_layers(
     transcribe_fn=None,
     dubbed_wav: Path | None = None,
     cached_intelligibility: dict | None = None,
+    target_lang: str = "en",
 ) -> dict:
     """Compare separated original vocals against the dubbed vocal layer."""
     orig = to_mono(np.asarray(original_clip, dtype=np.float32))
@@ -253,7 +254,7 @@ def compare_vocal_layers(
         transcript = str(cached.get("transcript") or target_text or "")
     else:
         if dubbed_wav is not None and Path(dubbed_wav).exists():
-            intel = check_intelligibility(dubbed_wav, target_text, transcribe_fn=transcribe_fn)
+            intel = check_intelligibility(dubbed_wav, target_text, transcribe_fn=transcribe_fn, target_lang=target_lang)
         words_ok = True if intel is None else bool(intel.ok)
         wer = 0.0 if intel is None else float(intel.wer)
         transcript = "" if intel is None else intel.transcript

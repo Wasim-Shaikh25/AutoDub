@@ -367,11 +367,18 @@ def assign_speakers(
     collapsed_hint: bool | None = None,
     evidence_out: dict | None = None,
     estimate_age: bool = True,
+    llm_adapter=None,
 ) -> list[DialogueSegment]:
     """Annotate gender/F0 and keep male, female, and child on distinct speakers.
 
     Reclusters when pyannote is missing or produced a single speaker on audio
     with clearly distinct pitch bands. Always splits mixed-gender clusters.
+
+    ``llm_adapter`` (an ``autodub.translate.llm_adapter.LLMAdapter``, or ``None``) is
+    forwarded to the age-estimation voters' language-agnostic LLM text-cue inference;
+    pass ``None`` to skip that voter (it still falls back to the acoustic/face/neural
+    age voters). Build it once per run with
+    ``autodub.translate.llm_adapter.build_llm_adapter(settings)``.
     """
     path = Path(vocals_path)
     if not path.exists() or not segments:
@@ -402,7 +409,7 @@ def assign_speakers(
     _reattach_short_fragments(dubbed)
     consolidate_fragmented_speakers(dubbed, acoustics)
     lock_speaker_genders(dubbed, acoustics, mono, sr)
-    _fuse_genders(dubbed, mono, sr, evidence_out, estimate_age=estimate_age)
+    _fuse_genders(dubbed, mono, sr, evidence_out, estimate_age=estimate_age, llm_adapter=llm_adapter)
     _relabel_stable(dubbed)
     return segments
 
@@ -414,6 +421,7 @@ def _fuse_genders(
     evidence_out: dict | None,
     *,
     estimate_age: bool = True,
+    llm_adapter=None,
 ) -> None:
     """Cross-check the pitch-only gender with formant and text evidence per speaker."""
     from autodub.audio.speaker_evidence import fuse_all_speakers
@@ -434,7 +442,7 @@ def _fuse_genders(
         return
     from autodub.audio.speaker_age import fuse_all_ages
 
-    ages = fuse_all_ages(groups, mono, sr)
+    ages = fuse_all_ages(groups, mono, sr, llm_adapter=llm_adapter)
     if evidence_out is not None:
         for speaker, decision in ages.items():
             evidence_out.setdefault(speaker, {})["age"] = decision.to_dict()

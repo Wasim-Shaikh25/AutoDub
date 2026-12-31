@@ -287,8 +287,14 @@ def map_prosody_to_tts_params(
     }
 
 
-def split_english_on_pauses(text: str, pauses: list[PauseBeat], duration: float) -> list[str]:
-    """Split a multi-beat English line so internal pauses can be re-inserted."""
+def split_target_text_on_pauses(text: str, pauses: list[PauseBeat], duration: float) -> list[str]:
+    """Split a multi-beat target-language line so internal pauses can be re-inserted.
+
+    Whitespace word-splitting: works for space-delimited target languages (English,
+    Spanish, Hindi, ...). Not generalized to non-space-delimited scripts (Chinese,
+    Japanese, Thai) -- those would need a language-aware tokenizer instead of
+    ``str.split()``, which is out of scope for this pass.
+    """
     cleaned = " ".join((text or "").split())
     if not cleaned or not pauses or duration <= 0:
         return [cleaned] if cleaned else []

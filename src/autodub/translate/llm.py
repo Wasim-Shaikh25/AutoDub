@@ -6,16 +6,15 @@ import json
 import logging
 import re
 
-import httpx
-
 from autodub.emotion import clamp_intensity, infer_emotion_offline, normalize_emotion
 from autodub.translate.base import (
     Translator,
-    compress_english,
+    compress_target_text,
     condense_to_window,
     target_word_budget,
     upfront_budgets,
 )
+from autodub.translate.llm_adapter import RemoteLLMAdapter
 from autodub.translate.result import TranslationResult
 from autodub.translate.verify import verify_llm_response, verify_translation_line
 
@@ -26,6 +25,8 @@ from autodub.emotion import EMOTION_LIST as _EMOTION_LIST  # noqa: E402
 
 class LLMTranslator(Translator):
     name = "llm"
+
+    SYSTEM_PROMPT = "You are a professional audiovisual translator for spoken dialogue dubbing."
 
     def __init__(
         self,
@@ -40,6 +41,11 @@ class LLMTranslator(Translator):
         self.timeout_s = timeout_s
         self.temperature = 0.3
         self.verify_attempts = 3
+        # All prompt-completion for this translator goes through the shared adaptor
+        # (autodub.translate.llm_adapter) -- the one place HTTP calls + retries live.
+        self._adapter = RemoteLLMAdapter(
+            base_url=self.base_url, api_key=self.api_key, model=self.model, timeout_s=self.timeout_s
+        )
 
     def translate(
         self,
@@ -99,6 +105,7 @@ class LLMTranslator(Translator):
                 source_lang=source_lang,
                 target_lang=target_lang,
                 duration_s=duration_s,
+                llm_adapter=self._adapter,
             )
             if not checked.ok and checked.reason == "extreme_bloat" and checked.text:
                 condensed = condense_to_window(
@@ -113,6 +120,7 @@ class LLMTranslator(Translator):
                     target_lang=target_lang,
                     duration_s=duration_s,
                     raw=raw,
+                    llm_adapter=self._adapter,
                 )
             if checked.ok:
                 payload = parse_translation_payload(raw)
@@ -164,7 +172,7 @@ class LLMTranslator(Translator):
         )
         if rewritten:
             return rewritten
-        return compress_english(current_translation, duration_s)
+        return compress_target_text(current_translation, duration_s, target_lang=target_lang)
 
     def rewrite_fuller(
         self,
@@ -195,9 +203,9 @@ class LLMTranslator(Translator):
         )
         if rewritten:
             return rewritten
-        from autodub.translate.base import expand_english
+        from autodub.translate.base import expand_target_text
 
-        return expand_english(current_translation, duration_s)
+        return expand_target_text(current_translation, duration_s, target_lang=target_lang)
 
     def repair_translation(
         self,
@@ -247,6 +255,7 @@ class LLMTranslator(Translator):
                 source_lang=source_lang,
                 target_lang=target_lang,
                 duration_s=duration_s,
+                llm_adapter=self._adapter,
             )
             if checked.ok:
                 return checked.text
@@ -272,38 +281,15 @@ class LLMTranslator(Translator):
         return ""
 
     def _complete_payload(self, prompt: str) -> dict:
-        headers = {"Content-Type": "application/json"}
-        if self.api_key:
-            headers["Authorization"] = f"Bearer {self.api_key}"
-        body = {
-            "model": self.model,
-            "temperature": float(getattr(self, "temperature", 0.3)),
-            "messages": [
-                {
-                    "role": "system",
-                    "content": "You are a professional audiovisual translator for spoken dialogue dubbing.",
-                },
-                {"role": "user", "content": prompt},
-            ],
-        }
-        url = f"{self.base_url}/chat/completions"
-
-        def _once() -> dict:
-            with httpx.Client(timeout=self.timeout_s) as client:
-                response = client.post(url, headers=headers, json=body)
-                response.raise_for_status()
-                return response.json()
-
+        """Translation-specific wrapper: calls through the shared adaptor, then
+        applies translation-only normalization (emotion tag parsing, etc.)."""
         try:
-            from autodub.retry import retry_call
-
-            data = retry_call(_once, attempts=3, backoff_s=0.4, label="llm translate")
+            content = self._adapter.complete_raw(
+                prompt, system=self.SYSTEM_PROMPT, temperature=float(getattr(self, "temperature", 0.3))
+            )
         except Exception as exc:
             logger.warning("LLM translator request failed: %s", exc)
             raise RuntimeError(f"LLM translator request failed: {exc}") from exc
-        content = (
-            ((data.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
-        ).strip()
         self._last_raw = content
         return parse_translation_payload(content)
 

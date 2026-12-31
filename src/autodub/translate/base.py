@@ -71,7 +71,7 @@ class Translator(ABC):
         tts_duration_s: float,
     ) -> str:
         """Default offline compressor used when a backend has no rewrite model."""
-        return compress_english(current_translation, duration_s)
+        return compress_target_text(current_translation, duration_s, target_lang=target_lang)
 
     def rewrite_fuller(
         self,
@@ -84,7 +84,7 @@ class Translator(ABC):
         tts_duration_s: float,
     ) -> str:
         """Default offline expansion used when a line is shorter than the window."""
-        return expand_english(current_translation, duration_s)
+        return expand_target_text(current_translation, duration_s, target_lang=target_lang)
 
     def repair_translation(
         self,
@@ -248,8 +248,17 @@ def upfront_budgets(duration_s: float, words_per_second: float | None = None) ->
     return target_word_budget(duration_s, rate), target_char_budget(duration_s, rate)
 
 
-def compress_english(text: str, duration_s: float) -> str:
-    """Shorten a line by dropping optional fillers only. Never delete grammar."""
+def compress_target_text(text: str, duration_s: float, *, target_lang: str = "en") -> str:
+    """Shorten a line by dropping optional fillers only. Never delete grammar.
+
+    English-specific heuristic (FILLER/PROTECTED word lists and punctuation rules are
+    tuned to English). Gated on ``target_lang``: for any non-English target this is a
+    no-op that returns ``text`` unchanged, rather than silently applying English filler
+    rules to another language's text. Not generalized to other target languages yet;
+    see ISSUES/ for extending this per target language.
+    """
+    if (target_lang or "en").lower()[:2] != "en":
+        return (text or "").strip()
     original = (text or "").strip()
     words = [w for w in original.replace("—", " ").split() if w]
     if not words:
@@ -382,8 +391,19 @@ _EXPAND_TAILS = (
 _BOILERPLATE_MARKERS = ("i mean it", "you know.")
 
 
-def expand_english(text: str, duration_s: float, words_per_second: float = 2.5) -> str:
-    """Make a short line slightly fuller with natural conversational phrasing."""
+def expand_target_text(
+    text: str, duration_s: float, words_per_second: float = 2.5, *, target_lang: str = "en"
+) -> str:
+    """Make a short line slightly fuller with natural conversational phrasing.
+
+    English-specific heuristic (the expansion map, tails, and boilerplate markers below
+    are literal English phrases). Gated on ``target_lang``: for any non-English target
+    this is a no-op that returns ``text`` unchanged, rather than stamping English phrases
+    onto another language's text. Not generalized to other target languages yet; see
+    ISSUES/ for extending this per target language.
+    """
+    if (target_lang or "en").lower()[:2] != "en":
+        return (text or "").strip() or text
     stripped = (text or "").strip()
     mapped = _EXPAND_MAP.get(stripped.lower())
     if mapped:

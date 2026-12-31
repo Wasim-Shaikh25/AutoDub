@@ -2,15 +2,27 @@
 
 Age groups: child, teen, young_adult, adult, senior. Voters:
 
-* Korean address terms in the next line by another speaker (할아버지, 아저씨, 학생, 꼬마 ...)
-* self-reference cues in the speaker's own lines (손주, 숙제, 선배 ...)
-* the existing child rule (pitch / spectrum) from gender detection
-* optional on-screen face age (InsightFace) and an optional neural voice-age model
+* an LLM-based text-cue inference (:func:`llm_text_age_votes`) over address terms used
+  by other speakers and self-reference cues in the speaker's own lines -- language-agnostic:
+  the LLM reads the actual dialogue text in whatever language it is, instead of a
+  per-language hardcoded word list. Calls through the shared LLM adaptor
+  (``autodub.translate.llm_adapter``) and abstains (returns no votes) when no LLM backend
+  is configured/available, same as the other optional voters in this module.
+* the existing child rule (pitch / spectrum) from gender detection -- source-language-agnostic.
+* optional on-screen face age (InsightFace) and an optional neural voice-age model --
+  source-language-agnostic.
 
 Every vote is recorded so a person can review it. With no evidence the group is
 ``unknown`` and downstream code treats the speaker as an adult. Acoustic age from
 the voice alone is weak, so text cues are low-weight and the neural/face voters are
 optional and abstain when their model is missing.
+
+Note on the LLM text voter: this replaced a hardcoded Korean address-term/self-reference
+word list (할아버지/아저씨/학생/꼬마 -> age group) with a per-speaker-cluster LLM call that
+infers the same signal from raw text, in any language, instead of a lookup table for any
+one language. Accepted tradeoff: one extra LLM call per speaker cluster (real latency and,
+for a remote backend, real cost) versus the free deterministic word match it replaces, and
+the result depends on model output quality rather than an exact, auditable lexical match.
 """
 
 from __future__ import annotations
@@ -88,48 +100,66 @@ def register_age_voter(voter: AgeVoter) -> None:
     _AGE_VOTERS.append(voter)
 
 
-# --- text evidence -------------------------------------------------------------
+# --- text evidence (LLM-based, language-agnostic) ------------------------------
 
-_END = r"(?:님|이|가|은|는|을|를|한테|께|도|야|,|!|\?|\.|\s|$)"
-# A term used to call someone ends the phrase or is followed by a space/comma. Subject, object
-# and "to" particles (할머니가 그러셨어, 할머니께 드려) mean the person is being talked about.
-_VOCATIVE_END = r"(?:님|야|,|!|\?|\.|\s|$)"
-
-
-def _term(words: str, end: str = _END) -> re.Pattern:
-    return re.compile(rf"(?<![가-힣])(?:{words}){end}")
-
-
-# What the NEXT speaker calls this speaker.
-_ADDRESSED = [
-    (AGE_SENIOR, 1.0, _term("할아버지|할머니|할아범|할멈|어르신|노인", _VOCATIVE_END)),
-    (AGE_ADULT, 0.8, _term("아저씨|아줌마|아주머니|사모님|사장님", _VOCATIVE_END)),
-    (AGE_YOUNG, 0.6, _term("아가씨|총각|청년|젊은이", _VOCATIVE_END)),
-    (AGE_TEEN, 0.8, _term("학생", _VOCATIVE_END)),
-    (AGE_CHILD, 1.0, _term("꼬마|얘야|아가(?!씨)|애기|아이야", _VOCATIVE_END)),
-]
-# What the speaker says about themself or their life.
-_SELF = [
-    (AGE_SENIOR, 1.0, re.compile(r"손주|손자|손녀|늙은 몸|이 나이에|늙어서|할망구")),
-    (AGE_TEEN, 0.5, re.compile(r"숙제|교복|시험 기간|담임|학원|중간고사|기말고사")),
-    (AGE_YOUNG, 0.4, re.compile(r"(?<![가-힣])(?:선배|후배|동기|신입)(?![가-힣])")),
-]
 ADDRESS_WINDOW_S = 3.0
 # The winning group needs this much vote weight before it is named. One weak text cue (a single
-# 0.8 address term) is not enough; two cues for the same group, a strong cue (1.0), a face vote
-# (min_frames=5: fewer than 5 single-face frames abstain; at exactly 5 frames, 4 of 5 must agree
-# to decide alone because 1.5 * 4/5 = 1.2, while 3 of 5 only reaches 0.9; with 6 or more frames
-# about two thirds agreement, 1.5 * share, reaches this bar) or a neural vote with
+# 0.8-weight address term) is not enough; two cues for the same group, a strong cue (1.0), a face
+# vote (min_frames=5: fewer than 5 single-face frames abstain; at exactly 5 frames, 4 of 5 must
+# agree to decide alone because 1.5 * 4/5 = 1.2, while 3 of 5 only reaches 0.9; with 6 or more
+# frames about two thirds agreement, 1.5 * share, reaches this bar) or a neural vote with
 # confidence >= 0.67 (1.5 * conf) are. Weak cues for different groups do not add up.
 MIN_AGE_EVIDENCE = 1.0
 
+_LLM_AGE_SYSTEM_PROMPT = (
+    "You infer a speaker's approximate age group from short dialogue excerpts, in any "
+    "language. You read the actual words -- vocative address terms, honorifics, titles, "
+    "self-references -- rather than matching a fixed word list."
+)
 
-def address_votes(segs: list[DialogueSegment], all_dubbed: list[DialogueSegment]) -> list[AgeVote]:
-    """Terms the next line (another speaker, within 3 s) uses to address this speaker."""
+
+def _llm_age_prompt(addressed_lines: list[str], own_lines: list[str]) -> str:
+    def _fmt(lines: list[str]) -> str:
+        return "\n".join(f"- {line}" for line in lines[:12]) or "(none)"
+
+    return (
+        "Infer this speaker's age group from the dialogue excerpts below, which may be in "
+        "any language. Age groups: child, teen, young_adult, adult, senior, or none if there "
+        "is no clear cue.\n\n"
+        "Lines OTHER speakers use to address or refer to this speaker (vocative terms, "
+        f"honorifics, titles):\n{_fmt(addressed_lines)}\n\n"
+        f"Lines this speaker says about themself (self-reference, life stage):\n{_fmt(own_lines)}\n\n"
+        'Return strict JSON only, nothing else: {"age_group": '
+        '"<child|teen|young_adult|adult|senior|none>", "confidence": <0.0-1.0>, '
+        '"reason": "<short reason>"}'
+    )
+
+
+def llm_text_age_votes(
+    segs: list[DialogueSegment],
+    all_dubbed: list[DialogueSegment],
+    *,
+    llm_adapter=None,
+) -> list[AgeVote]:
+    """Language-agnostic age/relationship cue inference via the shared LLM adaptor.
+
+    Replaces the old hardcoded per-language address-term/self-reference word lists: the
+    LLM reads the actual dialogue text (in whatever language it is) and infers the same
+    signal -- vocative address terms used by other speakers, and self-referential cues --
+    without a lookup table for any language. Abstains (returns ``[]``) when ``llm_adapter``
+    is ``None`` (no LLM backend configured/available), same as the other optional voters
+    in this module, and abstains on any call failure rather than raising.
+
+    ``llm_adapter`` must implement ``autodub.translate.llm_adapter.LLMAdapter``'s
+    ``complete_json`` -- pass the adaptor built once by
+    ``autodub.translate.llm_adapter.build_llm_adapter(settings)`` (do not open a second,
+    independent LLM call site here).
+    """
+    if llm_adapter is None:
+        return []
     ordered = sorted(all_dubbed, key=lambda s: s.start)
     index = {s.id: i for i, s in enumerate(ordered)}
-    tally: dict[str, float] = {}
-    hits: dict[str, int] = {}
+    addressed_lines: list[str] = []
     for seg in segs:
         i = index.get(seg.id)
         if i is None:
@@ -139,21 +169,33 @@ def address_votes(segs: list[DialogueSegment], all_dubbed: list[DialogueSegment]
                 continue
             if nxt.start - seg.end > ADDRESS_WINDOW_S:
                 break
-            for group, weight, pat in _ADDRESSED:
-                if pat.search(nxt.text or ""):
-                    tally[group] = tally.get(group, 0.0) + weight
-                    hits[group] = hits.get(group, 0) + 1
+            if nxt.text:
+                addressed_lines.append(nxt.text)
             break
-    return [AgeVote("addressed", g, min(3.0, w), f"{hits[g]} address term(s) from the next speaker") for g, w in tally.items()]
+    own_lines = [s.text for s in segs if s.text]
+    if not addressed_lines and not own_lines:
+        return []
 
-
-def self_votes(segs: list[DialogueSegment]) -> list[AgeVote]:
-    votes: list[AgeVote] = []
-    for group, weight, pat in _SELF:
-        hits = sum(len(pat.findall(s.text or "")) for s in segs)
-        if hits:
-            votes.append(AgeVote("self_cue", group, min(2.0, weight * hits), f"{hits} cue(s) in own lines"))
-    return votes
+    prompt = _llm_age_prompt(addressed_lines, own_lines)
+    try:
+        result = llm_adapter.complete_json(prompt, system=_LLM_AGE_SYSTEM_PROMPT, temperature=0.0)
+    except Exception as exc:  # noqa: BLE001 - optional voter must not stop dubbing
+        logger.info("LLM age text voter unavailable (%s)", exc)
+        return []
+    if not result:
+        return []
+    group = str(result.get("age_group") or "none").strip().lower()
+    if group not in AGE_GROUPS:
+        return []
+    try:
+        confidence = float(result.get("confidence") or 0.0)
+    except (TypeError, ValueError):
+        confidence = 0.0
+    if confidence <= 0.0:
+        return []
+    weight = min(3.0, 1.5 * confidence)
+    reason = str(result.get("reason") or "LLM text inference")[:160]
+    return [AgeVote("llm_text_cue", group, round(weight, 3), reason)]
 
 
 def child_rule_vote(segs: list[DialogueSegment]) -> AgeVote | None:
@@ -288,13 +330,14 @@ def fuse_speaker_age(
     all_dubbed: list[DialogueSegment],
     mono: np.ndarray,
     sr: int,
+    *,
+    llm_adapter=None,
 ) -> AgeDecision:
     votes: list[AgeVote] = []
     child = child_rule_vote(segs)
     if child:
         votes.append(child)
-    votes.extend(address_votes(segs, all_dubbed))
-    votes.extend(self_votes(segs))
+    votes.extend(llm_text_age_votes(segs, all_dubbed, llm_adapter=llm_adapter))
     for voter in _AGE_VOTERS:
         try:
             extra = voter(speaker, segs, mono, sr)
@@ -323,12 +366,12 @@ def fuse_speaker_age(
 
 
 def fuse_all_ages(
-    groups: dict[str, list[DialogueSegment]], mono: np.ndarray, sr: int
+    groups: dict[str, list[DialogueSegment]], mono: np.ndarray, sr: int, *, llm_adapter=None
 ) -> dict[str, AgeDecision]:
     all_dubbed = [s for segs in groups.values() for s in segs]
     decisions: dict[str, AgeDecision] = {}
     for speaker, segs in groups.items():
-        decision = fuse_speaker_age(speaker, segs, all_dubbed, mono, sr)
+        decision = fuse_speaker_age(speaker, segs, all_dubbed, mono, sr, llm_adapter=llm_adapter)
         decisions[speaker] = decision
         for seg in segs:
             seg.age_group = decision.group

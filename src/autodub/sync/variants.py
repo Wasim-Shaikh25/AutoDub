@@ -1,4 +1,13 @@
-"""Multi-variant dialogue length fitting by rewriting, never by hard stretch."""
+"""Multi-variant dialogue length fitting by rewriting, never by hard stretch.
+
+Known limitation, not generalized in this pass: CONTRACTIONS/EXPANSIONS/COMPRESS_TABLE/
+STOCK_TAILS/EXPAND_MARKERS below are English-only rule tables, and ``_tighten``/``_expand``
+apply them unconditionally regardless of target language (``generate_rule_variants`` takes
+no ``target_lang`` at all). This module was not threaded with ``target_lang`` in this
+generalization pass; ``compress_target_text``/``expand_target_text`` are called with an
+explicit ``target_lang="en"`` below to make that existing assumption visible rather than
+silent. See ISSUES/ for threading target_lang through the whole variant-generation path.
+"""
 
 from __future__ import annotations
 
@@ -7,7 +16,7 @@ import logging
 import re
 from dataclasses import dataclass
 
-from autodub.translate.base import compress_english, expand_english
+from autodub.translate.base import compress_target_text, expand_target_text
 
 logger = logging.getLogger(__name__)
 
@@ -232,7 +241,7 @@ def _tighten(text: str, window_s: float) -> str:
         out = pattern.sub(repl, out)
     for pattern in DISCOURSE_TIGHT:
         out = pattern.sub(" ", out)
-    out = compress_english(out, max(0.4, window_s))
+    out = compress_target_text(out, max(0.4, window_s), target_lang="en")
     return _clean(out) or text
 
 
@@ -248,7 +257,7 @@ def _expand(text: str, window_s: float) -> str:
         if not any(tail in candidate.lower() for tail in STOCK_TAILS):
             out = candidate
         else:
-            out = expand_english(out, window_s)
+            out = expand_target_text(out, window_s, target_lang="en")
             for tail in STOCK_TAILS:
                 out = re.sub(rf"\b{re.escape(tail)}\b", "", out, flags=re.I)
     return _clean(out) or text

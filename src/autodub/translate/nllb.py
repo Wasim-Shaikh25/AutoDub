@@ -6,7 +6,7 @@ import logging
 
 from autodub.emotion import infer_emotion_offline
 from autodub.languages import nllb_code
-from autodub.translate.base import Translator, compress_english, condense_to_window, expand_english
+from autodub.translate.base import Translator, compress_target_text, condense_to_window, expand_target_text
 from autodub.translate.result import TranslationResult
 from autodub.vram import unload
 
@@ -159,7 +159,7 @@ class NLLBTranslator(Translator):
         # language here: that path turned verified "Call 911." into Korea's 119.
         current = (current_translation or "").strip()
         if current:
-            compressed = compress_english(current, duration_s)
+            compressed = compress_target_text(current, duration_s, target_lang=target_lang)
             return compressed or current
         shorter = self.translate(
             source_text,
@@ -167,7 +167,7 @@ class NLLBTranslator(Translator):
             target_lang=target_lang,
             duration_s=max(0.4, duration_s * 0.75),
         )
-        return compress_english(shorter, duration_s)
+        return compress_target_text(shorter, duration_s, target_lang=target_lang)
 
     def rewrite_fuller(
         self,
@@ -181,7 +181,7 @@ class NLLBTranslator(Translator):
     ) -> str:
         current = (current_translation or "").strip()
         if current:
-            expanded = expand_english(current, duration_s)
+            expanded = expand_target_text(current, duration_s, target_lang=target_lang)
             return expanded or current
         fuller = self.translate(
             source_text,
@@ -189,7 +189,7 @@ class NLLBTranslator(Translator):
             target_lang=target_lang,
             duration_s=max(duration_s, duration_s * 1.15),
         )
-        return expand_english(fuller or current_translation, duration_s)
+        return expand_target_text(fuller or current_translation, duration_s, target_lang=target_lang)
 
     def unload(self) -> None:
         model, tokenizer = self._model, self._tokenizer

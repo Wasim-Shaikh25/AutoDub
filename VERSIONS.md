@@ -10,6 +10,53 @@ and `NOTES.md`.
 of experimental, feature-by-feature work. This file starts a fresh, append-only ledger for
 every version released from here on, each with one clear explanation.
 
+### 1.17.0 — 2026-12-31
+
+**What this is**: generalize the pipeline off its Korean-source/English-target assumptions
+and rename accordingly (branch `lang/generalize-source-target`). The pipeline was built and
+tested as Korean->English only; this pass makes the structurally language-agnostic parts
+actually language-agnostic and clearly gates/documents the parts that are not, without
+validating a new language pair end-to-end this round (that stays out of scope, same as
+IndexTTS2.5's untested-on-real-hardware status).
+
+**Clean breaking renames** (pre-1.0-style, no deprecated aliases — nothing external depends
+on these names yet): `translate/base.py`'s `compress_english`/`expand_english` ->
+`compress_target_text`/`expand_target_text` (now take `target_lang`, no-op for non-English
+targets since the underlying word lists are genuinely English-specific — not a pure naming
+fix, the original claim that they were language-agnostic turned out false on inspection);
+`audio/prosody.py`'s `split_english_on_pauses` -> `split_target_text_on_pauses` (purely a
+naming fix, logic was already language-agnostic for space-delimited scripts).
+
+**Removed hardcoded per-language word lists, replaced with LLM-based inference** through a
+new single shared adaptor, `translate/llm_adapter.py` (`LLMAdapter`/`RemoteLLMAdapter`/
+`LocalLLMAdapter`/`build_llm_adapter`) that `translate/llm.py`'s `LLMTranslator` and
+`translate/local_llm.py`'s `LocalLLMTranslator` now both delegate to internally instead of
+each keeping a private completion call:
+- `audio/speaker_age.py`: the Korean address-term/self-reference word list
+  (할아버지/아저씨/학생/꼬마 -> age group) is gone, replaced by `llm_text_age_votes`, a
+  per-speaker-cluster LLM call that reads the actual dialogue text in any language.
+  Abstains (no vote) when no LLM adaptor is configured — a real, accepted tradeoff
+  (latency/cost vs. a free deterministic match) documented in the module docstring.
+- `translate/verify.py`: the English-only interjection check now prefers the same LLM
+  adaptor (language-agnostic) and falls back to the old small universal token allowlist
+  only when no adaptor is configured, so the default no-LLM pipeline does not regress.
+
+**Gated, not deleted, genuinely language-specific logic**: `audio/speaker_age.py`'s module
+docstring documents which voters are acoustic (language-agnostic, untouched) vs. the
+now-LLM-based text voter; `translate/verify.py`'s literal-gloss check stays explicitly
+gated on `target_lang.startswith("en")`, documented as not generalized this pass.
+
+**Extended to any target language** (not just a rename): `audio/intelligibility.py`'s
+faster-whisper back-check now picks the multilingual `tiny`/`base` models (with
+`language=target_lang`) for any non-English target instead of only ever loading the
+English-only `tiny.en`/`base.en`, threaded through `audio/qa.py::compare_vocal_layers` and
+both `stages/qa.py` and `stages/synthesize.py` call sites via `settings.target_lang`.
+
+**Known, flagged limitation left as-is**: `sync/variants.py`'s rule-based dialogue-variant
+rewriting (`CONTRACTIONS`/`EXPANSIONS`/`COMPRESS_TABLE`/`STOCK_TAILS`) stays English-only;
+it was never threaded with `target_lang` and doing so safely was out of scope for this pass
+— documented in the module docstring rather than left silent.
+
 ### 1.16.0 — 2026-12-31
 
 **What this is**: Phase E — the final phase — of the `pipeline/layer_pipeline` -> `src/autodub`

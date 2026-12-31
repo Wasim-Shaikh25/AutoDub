@@ -249,6 +249,7 @@ def run_qa_repair(
             end_overrun_s=float(sync_row.get("end_overrun_s") or 0.0),
             dubbed_wav=dubbed_wav if dubbed_wav and dubbed_wav.exists() else None,
             cached_intelligibility=cached_intel if isinstance(cached_intel, dict) else None,
+            target_lang=settings.target_lang,
         )
         return {"segment_id": seg_id, "speaker": item.get("speaker"), **comparison}
 
@@ -371,6 +372,7 @@ def run_qa_repair(
                 start_drift_s=float(row.get("start_drift_s") or 0.0),
                 end_overrun_s=float(row.get("end_overrun_s") or 0.0),
                 dubbed_wav=dubbed_wav if dubbed_wav and dubbed_wav.exists() else None,
+                target_lang=settings.target_lang,
             )
             refreshed.append(
                 {
