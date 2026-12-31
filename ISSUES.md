@@ -78,7 +78,7 @@ Last updated: 2026-12-31, against `feature/clean-versioning` @ `db5e019` (merge 
 | 42 | Fingerprint gate with retries | **done** (M line) | PR #72 (port, v1.10.0) | Ported from `main`'s PR #59, including its already-merged high-severity fix (item 91, ledger trace on no-fingerprint — fixed on `main` before this port happened), and the consolidated timing-window check (item 82). |
 | 43 | Negative/death text never happy | **merged, real-GPU-A/B-verified**, further hardened | PR #68/#72 (sync from `main`); PR #75 (v1.11.1, item 65/76 fix) | Carries `main`'s real A/B GPU verification. **Additionally fixed here** (not on `main`): the dims-vs-category polarity override is now confidence-gated (`DIMS_OVERRIDE_MIN_VAL_Z = 0.55`, items 65/76). |
 | 44 | Junk background lines dropped and logged | done | — | |
-| 45 | Expressive emotion research | open (see "Emotion research" section below for a newer, different research pass) | — | Research doc moved to `ISSUES/ISSUE-45/EMOTION_AFFECT_CURVE_RESEARCH.md` during Phase E (`pipeline/layer_pipeline/` deletion); see that folder's `README.md`. |
+| 45 | Expressive emotion research | **wip** — §7 POC pass: word extraction / alignment / curve reconstruction proven on real audio (CPU); conditioning + kill test GPU-gated | — | Research doc moved to `ISSUES/ISSUE-45/EMOTION_AFFECT_CURVE_RESEARCH.md` during Phase E (`pipeline/layer_pipeline/` deletion). §7 POCs now live in the same folder — see that folder's `README.md` for per-piece verified/blocked status. |
 | 46 | Full CPU scorecard | done | — | |
 | 47 | Feature-by-feature versioned merges | done | — | |
 | 48 | Dash late lines root cause (`+450ms` vs `+150ms`) | **done** | PR #68/#72 (synced from `main`) | |
@@ -187,7 +187,8 @@ and after this branch ported + extended + restructured on top of them. Confirmed
 | 101 | `validate-version.yml` base-ref scoping bug | **done** | PR #70, merged | Unchanged from the previous draft. |
 | 102 | `audio/char_stems.py`/`audio/overlap_audio.py` ported into `src/autodub` but never wired into `stages/`/`pipeline.py` | **open, deliberately not force-wired** | Phase D (`VERSIONS.md` 1.15.0) found it; Phase E (`VERSIONS.md` 1.16.0, `pipeline/layer_pipeline/` deletion) re-confirmed it and gave it this tracking number + `ISSUES/ISSUE-102/` | Real, tested code (not research-only); orphaned by deliberate choice, pending a real GPU A/B verification pass before wiring a GPU-heavy, unverified stem-separation call path into the main per-line flow. See `ISSUES/ISSUE-102/README.md` for the full writeup and what a future wiring pass needs to do. |
 | 103 | Decommission `pipeline/layer_pipeline/` (Phase E of `pipeline/layer_pipeline/UNIFICATION_PLAN.md`) | **done** | This branch (`unify/phase-e-cleanup`) |
-| 104 | LLM-based replacements for removed language heuristics | **open** | `ISSUES/ISSUE-104/` | The language-agnostic cleanup deleted every static language approximation (script regexes, stop-word detection, emotion cue lists, kinship terms, meta-chatter patterns, English fitting tables, hallucination phrase lists, interjection lists). Consumers now abstain honestly; each gets an LLM-based dynamic replacement via `llm_adapter` — see `ISSUES/ISSUE-104/README.md` for the per-feature table. | All 447 files deleted after verifying every capability area `UNIFICATION_PLAN.md` section 1 flagged as "genuinely layer_pipeline's advantage" has a real, wired home in `src/autodub` (items 102's char_stems/overlap_audio gap is the one exception, tracked above — already ported, just not wired, not lost). Research-only material moved to `ISSUES/ISSUE-7/`, `ISSUES/ISSUE-13/`, `ISSUES/ISSUE-14/`, `ISSUES/ISSUE-45/`, `ISSUES/ISSUE-102/` first. See `VERSIONS.md`'s 1.16.0 entry for the full 5-phase summary. |
+| 104 | LLM-based replacements for removed language heuristics | **wip** — drafts built, stub-tested | `ISSUES/ISSUE-104/` | The language-agnostic cleanup deleted every static language approximation (script regexes, stop-word detection, emotion cue lists, kinship terms, meta-chatter patterns, English fitting tables, hallucination phrase lists, interjection lists). Consumers now abstain honestly; each gets an LLM-based dynamic replacement via `llm_adapter` — see `ISSUES/ISSUE-104/README.md` for the per-feature table. Six draft modules now live in the folder (`transcript_corrector.py`, `line_lang_router.py`, `llm_verify_checks.py`, `llm_text_fit.py`, `emotion_tagger.py`, `speaker_gender_voter.py`) plus `tests_104.py` (18 stub tests, all passing — `PYTHONPATH=src python ISSUES/ISSUE-104/tests_104.py`). Not yet wired into `src/` — porting is gated on a real-adapter/GPU validation run per the ISSUES/ workflow. | All 447 files deleted after verifying every capability area `UNIFICATION_PLAN.md` section 1 flagged as "genuinely layer_pipeline's advantage" has a real, wired home in `src/autodub` (items 102's char_stems/overlap_audio gap is the one exception, tracked above — already ported, just not wired, not lost). Research-only material moved to `ISSUES/ISSUE-7/`, `ISSUES/ISSUE-13/`, `ISSUES/ISSUE-14/`, `ISSUES/ISSUE-45/`, `ISSUES/ISSUE-102/` first. See `VERSIONS.md`'s 1.16.0 entry for the full 5-phase summary. |
+| 105 | Feature-parity rebuilds: capabilities lost with the layer_pipeline tree | **open** | `ISSUES/ISSUE-105/` | `FEATURES.md` confirmed the tree deletion removed capabilities, not just heuristic code: item-43 death-override (only GPU-A/B-verified fix), fact gate, name respell, frozen decision ledger, scorecard+UTMOS, `drop_bg_same_character`, nonverbal gate, voice-order 3-branch. Owner directive: features return via models, not old code. Coverage map + one true gap (decision ledger) in `ISSUES/ISSUE-105/README.md`. |
 
 ---
 
@@ -201,15 +202,26 @@ energy-envelope transfer, fed into the TTS decoder as a second FiLM-style condit
 channel — IndexTTS-2.5 (item 49, already scaffolded on this branch) is the natural
 backend candidate since it already accepts dual-prompt conditioning.
 
-**Status: research complete, not implemented.** Full write-up — problem statement, the
-surviving candidate mechanism, a rejected alternative, the real Korean/English
-word-order gap it has to deal with, a feasibility breakdown of word-level extraction
-(assemble-able from existing WhisperX + WavLM-dim) vs. cross-lingual alignment (solved,
-FastAlign/awesome-align) vs. curve reconstruction (real remaining engineering work), a
-proposed kill test, and a suggested implementation order — is in
-`pipeline/layer_pipeline/v3.x/v3.6/EMOTION_AFFECT_CURVE_RESEARCH.md`, on this branch's
-PR #77 (`docs/affect-curve-transfer-research`, open, not merged). Nothing in that
-document has been coded or tested.
+**Status: research complete; §7 POC pass in progress in `ISSUES/ISSUE-45/`.** Full
+write-up — problem statement, the surviving candidate mechanism, a rejected
+alternative, the real Korean/English word-order gap it has to deal with, a feasibility
+breakdown of word-level extraction (assemble-able from existing WhisperX + WavLM-dim)
+vs. cross-lingual alignment (solved, FastAlign/awesome-align) vs. curve reconstruction
+(real remaining engineering work), a proposed kill test, and a suggested
+implementation order — is in `ISSUES/ISSUE-45/EMOTION_AFFECT_CURVE_RESEARCH.md`
+(moved there during Phase E's `pipeline/layer_pipeline/` deletion; it previously sat
+on PR #77, `docs/affect-curve-transfer-research`, open, not merged).
+
+The §7 implementation order is now being executed in the same folder, per the ISSUES/
+staging rules (nothing ports to `src/` until GPU-validated):
+`word_emotion_extract.py` (§4a — per-word arousal/valence/dominance, **verified on real
+ko + en audio**), `word_align_poc.py` (§4b — SimAlign on LaBSE, **~0.96 recall incl.
+SOV→SVO reorders**, plus a byte-identical dependency-free port), `curve_reconstruct.py`
+(§4c — PCHIP/GP smoothing over out-of-order anchors, **self-test passes; GP handles
+noisy anchors better than PCHIP**), `indextts_conditioning.md` (§7.4 design note —
+frame-level FiLM needs an upstream IndexTTS-2.5 patch; per-phrase sweep needs none),
+and `kill_test.py` (§6 harness — runnable plan/sheet/autoscore now, synthesis
+GPU-gated). Current per-piece status: `ISSUES/ISSUE-45/README.md`.
 
 ---
 
@@ -243,8 +255,11 @@ document has been coded or tested.
 **(c) Gated on a future GPU run, or on Grok's equivalence test for PR #51:**
 - Items 25, 30, 31, 41, 42, 49 — merged-unverified-on-GPU; none has had a real
   GPU/CPU-scorecard rescore since merging on either branch.
-- The affect-curve research (PR #77) — not implemented; gated on a future "build this or
-  not" decision, not just a GPU run.
+
+- The affect-curve work (item 45, `ISSUES/ISSUE-45/`) — §7 POC pass in progress: the
+  three word-level sub-problems (extract/align/reconstruct) are proven runnable on real
+  audio on CPU; what's GPU-gated is the actual falsification — IndexTTS-2.5 synthesis
+  for kill-test conditions A/B/C, plus the upstream FiLM patch condition B needs.
 - PR #51 (`feature/clean-versioning` → `main`) — gated on the user's explicit go-ahead;
   now a much larger merge than when it was first opened, given everything this branch
   has absorbed and restructured since.

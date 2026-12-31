@@ -55,6 +55,19 @@ No version-baked or cryptic naming (`_v34`, `_v353`, `layer_dub_v35.py`-style
 prefixes) in new or restructured code. Use plain, descriptive `snake_case`/`PascalCase`
 names. Version history belongs in `VERSIONS.md` and git tags, not filenames.
 
+## RunPod / GPU usage — binding rules (owner directive, 2026-12-31)
+
+- **Budget cap: $1 maximum per autonomous GPU spend.** Never start a pod or
+  serverless job that could exceed ~$1 without stopping. Prefer spot/serverless,
+  strict timeouts, and always tear the pod down after the run.
+- **Batch GPU work:** whenever a pod is up, run as many pending validations as
+  fit in that one session (emotion POCs, GPU-unverified items from `ISSUES.md`,
+  ISSUE-102 wiring checks, listen-checks) — never one pod per experiment.
+- **Video artifact required:** every GPU run must produce a downloadable video
+  (muxed dubbed clip or visualization) — text metrics alone are not acceptable
+  proof; the owner validates by watching and hearing.
+- GPU-queued items stay open in `ISSUES.md` until a batched pod run clears them.
+
 ## Documentation index — every `.md` file in this repo, what it's for, when to read it
 
 Read this before adding a new doc file, or before trusting an old one's claims about
