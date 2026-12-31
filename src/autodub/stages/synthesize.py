@@ -87,6 +87,7 @@ from autodub.tts.guard import (
     tighter_tts_params,
 )
 from autodub.tts.identity_gate import MAX_IDENTITY_RETRIES, tts_identity_gate
+from autodub.tts.selection import CandidateScore, select_best_of_n
 from autodub.tts.parallel import synthesize_jobs_parallel
 
 logger = logging.getLogger(__name__)
@@ -1847,7 +1848,16 @@ def _guard_runaway_takes(
                             "fallback": "previous_take",
                         }
                     )
-            chosen = pick_best_take(takes)
+            # Phase D audit (unification plan): tts/selection.py's select_best_of_n (Phase B)
+            # was ported and unit-tested but never actually called from this loop -- the real
+            # call site still used gate 1 only (pick_best_take). Wiring it here costs nothing
+            # (with no gate-2/3/4 data attached per candidate, every gate passes everyone through
+            # and it degrades to exactly pick_best_take's own ranking -- see select_best_of_n's
+            # docstring), but it is now the real entry point, so populating gate 2 (back-ASR) /
+            # gate 3 (identity) data per take is future work on an already-wired call site
+            # instead of a second dead module.
+            best, _selection_trace = select_best_of_n([CandidateScore(take=t) for t in takes])
+            chosen = best.take if best is not None else pick_best_take(takes)
             chosen_path = Path(chosen.path)
             if chosen_path.exists() and chosen_path.resolve() != raw_path.resolve():
                 shutil.copy2(chosen_path, raw_path)

@@ -47,6 +47,11 @@ class DialogueSegment:
     gender: str = "unknown"
     median_f0_hz: float = 0.0
     age_group: str = "unknown"
+    # Unification plan section 1.2's nonverbal-skip guard field (discovery/nonverbal.py,
+    # ISSUES.md item 56). Always False today -- discovery/nonverbal.classify() is an inert
+    # pass-through pending ISSUE-56, so nothing sets this True yet; stages/translate.py already
+    # checks it so the guard is real, wired code the moment ISSUE-56 lands a real classifier.
+    is_nonverbal: bool = False
 
     @property
     def duration(self) -> float:

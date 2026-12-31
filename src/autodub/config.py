@@ -107,6 +107,11 @@ class Settings(BaseSettings):
     pause_split_s: float = 0.9
     vad_pad_s: float = 0.35
     vad_search_s: float = 0.70
+    # Unification plan section 1.1 / ISSUES.md item 44 (discovery/background_speech.py): re-ASR
+    # the unsubtitled vocal regions align_segments_to_vocals already finds and promote the ones
+    # that pass quality gates into real, dubbed background-speech dialogue lines. Off by default
+    # -- it loads a second ASR model pass purely for this -- so opting in costs real time/VRAM.
+    discover_background_speech: bool = False
     internal_pause_s: float = 0.25
     bleed_suppress: bool = True
     envelope_transfer: bool = True
