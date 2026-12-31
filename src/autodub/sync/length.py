@@ -38,12 +38,21 @@ PACE_HIGH = 1.20
 
 
 def word_tokens(text: str) -> list[str]:
-    """Word-like tokens: whitespace words, or per-character tokens when the text is
-    mostly a spaceless script (ja/zh/th/lo/km write without word separators)."""
+    """Word-like tokens: each whitespace-separated chunk, with any spaceless-script
+    run inside it (ja/zh/th/lo/km write without word separators) further split into
+    one token per character -- a mixed chunk like "iPhone15发布了" keeps "iphone15"
+    *and* each of its Han characters, instead of one replacing the other."""
     value = text or ""
-    words = [w.lower() for w in value.split() if w]
-    spaceless = [c.lower() for c in _SPACELESS_WORD.findall(value)]
-    return spaceless if len(spaceless) >= len(words) else words
+    tokens: list[str] = []
+    for chunk in value.split():
+        pieces = [p for p in _SPACELESS_WORD.split(chunk) if p]
+        spaceless = _SPACELESS_WORD.findall(chunk)
+        if not spaceless:
+            tokens.append(chunk.lower())
+            continue
+        tokens.extend(p.lower() for p in pieces)
+        tokens.extend(c.lower() for c in spaceless)
+    return tokens
 
 
 def count_syllables(text: str) -> int:

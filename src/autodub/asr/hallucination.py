@@ -20,11 +20,6 @@ DEFAULT_MAX_COMPRESSION = 2.4
 # replacement. Confidence-metric guards below remain language-agnostic.
 HALLUCINATION_PHRASES: tuple[str, ...] = ()
 
-_CREDIT_RE = re.compile(
-    r"(한글\s*자막|자막\s*(by|제공)|subtitles?\s+by|captions?\s+by|"
-    r"translated\s+by|번역\s*[:：]|자막\s*제작|자막\s*제공)",
-    re.I,
-)
 _REPEAT_SYLLABLE_RE = re.compile(r"^(.)\1{2,}$")
 _TOKEN_RE = re.compile(r"[^\W_']+(?:'[^\W_]+)*", re.UNICODE)
 
@@ -164,10 +159,11 @@ def _is_repeated_phrase_loop(text: str) -> bool:
 
 
 def _is_nonsense_token(token: str) -> bool:
-    compact = re.sub(r"[^\w\uac00-\ud7af]+", "", token, flags=re.U)
+    # \w already matches any script's letters (Hangul included) under re.UNICODE,
+    # so this strips punctuation/whitespace only -- no per-script range needed.
+    compact = re.sub(r"\W+", "", token)
     if not compact:
-        return True
-    if compact in {"...", "…", "음", "어", "아", "uh", "um", "ah"}:
+        # A token that's pure punctuation (e.g. "...", "…") strips to empty here.
         return True
     if len(set(compact)) == 1 and len(compact) >= 2:
         return True

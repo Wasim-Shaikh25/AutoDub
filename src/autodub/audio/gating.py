@@ -56,7 +56,7 @@ def classify_vocal_layers(
             asr_max_no_speech=asr_max_no_speech,
         )
         quieter = (fg_level_db - energy_db) >= quieter_than_fg_db
-        if _looks_like_laugh_or_murmur(updated) or not intelligible:
+        if not intelligible:
             layer = LAYER_AMBIENT_BED
         elif snr >= fg_snr_db and updated.duration >= min_foreground_s and not quieter:
             layer = LAYER_FOREGROUND
@@ -151,29 +151,3 @@ def _slice(mono: np.ndarray, sr: int, start: float, end: float) -> np.ndarray:
     a = max(0, int(start * sr))
     b = min(len(mono), int(end * sr))
     return mono[a:b]
-
-
-def _looks_like_laugh_or_murmur(seg: DialogueSegment) -> bool:
-    text = (seg.text or "").strip().lower()
-    if not text:
-        return True
-    tokens = {
-        "ha",
-        "hah",
-        "haha",
-        "hahaha",
-        "heh",
-        "hmm",
-        "uh",
-        "um",
-        "oh",
-        "ah",
-        "laugh",
-        "laughter",
-        "mm",
-        "mmm",
-    }
-    words = [w.strip(".,!?") for w in text.split() if w.strip(".,!?")]
-    if words and all(w in tokens for w in words) and seg.duration < 1.6:
-        return True
-    return False

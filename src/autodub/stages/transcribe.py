@@ -23,7 +23,7 @@ from autodub.audio.io import load_wav, to_mono
 from autodub.config import Settings
 from autodub.device import compute_type_for, resolve_device
 from autodub.gpu import auto_whisper_batch_size
-from autodub.languages import whisper_code
+from autodub.languages import normalize_lang, whisper_code
 from autodub.retry import retry_call, retry_settings
 from autodub.models import LAYER_AMBIENT_BED, DialogueSegment
 from autodub.subtitles.align import snap_cues_to_vocals
@@ -466,6 +466,17 @@ def _stub_transcribe(vocals: Path) -> list[DialogueSegment]:
     return segments
 
 
+def _apply_detected_source_lang(settings: Settings, detected: str | None) -> None:
+    """When ``source_lang="auto"``, record the ASR-detected language onto ``settings``
+    so later stages (translation, subtitle-tag matching) get a real code instead of
+    the literal string "auto" -- NLLB and other backends have no entry for "auto"."""
+    if settings.source_lang != "auto" or not detected:
+        return
+    code = normalize_lang(detected)
+    if code and code != "auto":
+        settings.source_lang = code
+
+
 def _whisper_transcribe(vocals: Path, settings: Settings, source_lang: str) -> list[DialogueSegment]:
     device = resolve_device(settings.device)
     language = whisper_code(source_lang)
@@ -517,6 +528,7 @@ def _whisperx_transcribe(
     # With source_lang="auto" (language=None) whisperx reports the detected language on the
     # result -- the align model needs that real code, not None.
     align_language = language or result.get("language")
+    _apply_detected_source_lang(settings, result.get("language"))
     align_model, metadata = whisperx.load_align_model(language_code=align_language, device=device)
     result = whisperx.align(result["segments"], align_model, metadata, audio, device, return_char_alignments=False)
     unload(align_model)
@@ -580,6 +592,7 @@ def _faster_whisper_transcribe(
             )
         )
     unload(model)
+    _apply_detected_source_lang(settings, getattr(_info, "language", None))
     return segments
 
 

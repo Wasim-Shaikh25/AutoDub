@@ -44,7 +44,10 @@ def test_three_layer_classification(tmp_path: Path):
     by_id = {s.id: s for s in labeled}
     assert by_id["fg"].layer == "foreground"
     assert by_id["bg"].layer == "background_speech"
-    assert by_id["amb"].layer == "ambient_bed"
+    # "haha" is no longer gated by an English-only word list (ISSUES/ISSUE-104):
+    # with decent ASR confidence it now falls through to the same acoustic-SNR
+    # path as any other quiet, intelligible line and lands in background_speech.
+    assert by_id["amb"].layer == "background_speech"
     assert by_id["murmur"].layer == "ambient_bed"
     assert by_id["bg"].original_db < by_id["fg"].original_db - 6.0
     # Loud fixture foreground stays at the measured active-speech level.

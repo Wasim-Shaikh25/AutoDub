@@ -8,7 +8,6 @@ from dataclasses import dataclass
 
 from autodub.asr.hallucination import looks_like_source_language
 from autodub.languages import normalize_lang
-from autodub.subtitles.language import cue_matches_language, detect_text_language
 from autodub.translate.base import target_word_budget
 
 # Any single Unicode letter (any script), not just the original Latin+Hangul+kana+Han
@@ -89,7 +88,6 @@ def verify_translation_line(
     if not _SPOKEN_RE.search(text):
         return VerificationResult(False, text=text, reason="no_spoken_words", raw=raw)
     tgt = normalize_lang(target_lang)
-    src = normalize_lang(source_lang)
     # English meta-phrase/script-leak regex checks were removed (they silently
     # mis-gated other languages) -- ISSUES/ISSUE-104 tracks LLM replacements.
     # Structural checks (code fences, bullet lists) stay: they are format, not language.
@@ -100,17 +98,11 @@ def verify_translation_line(
         return VerificationResult(False, text=text, reason="repetition", raw=raw)
     if looks_like_source_language(text, source_lang, target_lang):
         return VerificationResult(False, text=text, reason="source_language", raw=raw)
-    detected = detect_text_language(text)
-    if detected and src and detected == src and detected != tgt:
-        return VerificationResult(False, text=text, reason="source_language", raw=raw)
-    if tgt and not cue_matches_language(text, tgt) and detected and detected not in {tgt, "latin"}:
-        # Short interjections such as "No, no, no, no!" can vote as Spanish because
-        # "no" is a shared stop-word. Keep those lines -- an LLM-based, language-agnostic
-        # check (see _llm_is_interjection below) decides this when an adapter is
-        # available; with none wired in, this exception never fires (see that
-        # function's docstring for the known tradeoff).
-        if not _is_interjection(text, llm_adapter, target_lang):
-            return VerificationResult(False, text=text, reason="target_language", raw=raw)
+    # The detected-vs-source/target checks that used to live here (including the
+    # short-interjection exception below them) depended on detect_text_language()
+    # returning a real code. It now always abstains ("", ISSUE-104), which made both
+    # checks permanently unreachable -- removed rather than left as dead code with a
+    # docstring describing a languages.INTERJECTION_WORDS table that was never built.
 
     words = _spoken_words(text, tgt)
     if not words:
@@ -181,47 +173,6 @@ def verify_llm_response(
         raw=raw,
         llm_adapter=llm_adapter,
     )
-
-
-_INTERJECTION_SYSTEM_PROMPT = (
-    "You judge whether a short line of dialogue is a bare interjection/exclamation "
-    "(like \"No, no, no!\" or \"Wait!\") with no other content, in any language."
-)
-
-
-def _is_interjection(text: str, llm_adapter, target_lang: str) -> bool:
-    """Short-interjection check so lines like "No, no, no!" survive the
-    target-language check above even though they share stop-words with other
-    languages.
-
-    Prefers the shared LLM adaptor (``autodub.translate.llm_adapter``) when one is
-    available: that path is language-agnostic, reading the actual words instead of
-    a fixed list, which is what lets this work for any target language.
-    ``llm.py``'s ``LLMTranslator``/``LocalLLMTranslator`` pass their own adapter
-    through automatically whenever an LLM is configured.
-
-    With no adapter, the fallback uses the per-language interjection allowlist
-    in ``autodub.languages.INTERJECTION_WORDS`` -- a language with no list gets
-    no fallback (the target-language check then decides).
-    """
-    stripped = (text or "").strip()
-    if not stripped:
-        return False
-    if llm_adapter is not None:
-        try:
-            result = llm_adapter.complete_json(
-                f'Is this line a bare interjection with no other content? Line: "{stripped}"\n'
-                'Return strict JSON only: {"is_interjection": true or false}',
-                system=_INTERJECTION_SYSTEM_PROMPT,
-                temperature=0.0,
-            )
-        except Exception:  # noqa: BLE001 - optional check, never fatal to verification
-            result = None
-        if result:
-            return bool(result.get("is_interjection"))
-    # The fixed interjection allowlist was removed (ISSUE-104); with no adapter
-    # this abstains and the target-language check decides.
-    return False
 
 
 def _spoken_words(text: str, target_lang: str) -> list[str]:

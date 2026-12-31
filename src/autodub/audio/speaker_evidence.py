@@ -7,7 +7,9 @@ signals per speaker cluster and records every vote so a person can review it:
 
 * F0 (existing estimator), weighted by clean speech duration
 * formant spacing (LPC F3), a vocal-tract-length proxy that does not depend on pitch
-* source-language text (address terms such as 오빠 / 언니 / 형 / 누나)
+* source-language text address terms -- currently abstains (0 votes) on every language;
+  the static Korean-only term table was removed, see ``text_gender_votes`` and
+  ``ISSUES/ISSUE-104`` for the planned LLM-based replacement
 * a human ``speaker_overrides.json`` that always wins
 
 More voters (a neural age/gender model, face gender from video) can be added

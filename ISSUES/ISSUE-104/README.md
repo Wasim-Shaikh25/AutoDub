@@ -19,6 +19,8 @@ abstain honestly. Each should be reimplemented as an LLM call (via
 | `KINSHIP_TERMS` Korean address terms | `text_gender_votes` speaker-gender evidence | LLM per-cluster gender vote (mirrors `llm_text_age_votes`) |
 | `INTERJECTION_WORDS` | `_is_interjection` no-LLM fallback | always route through `llm_adapter` classification |
 | `HALLUCINATION_PHRASES` + `_CREDIT_RE` | Whisper "thanks for watching" / subtitle-credit hallucinations | LLM hallucination classifier on low-confidence segments |
+| `_is_nonsense_token`'s `{"음","어","아","uh","um","ah",...}` ko/en filler set | `is_hallucinated_text` all-filler-tokens guard | LLM filler/interjection check, same classifier as the `HALLUCINATION_PHRASES` row above |
+| `_looks_like_laugh_or_murmur`'s `{"ha","haha","hmm","uh","laugh","laughter",...}` en word set | `classify_vocal_layers` ambient-bed-vs-dubbed layer gate | LLM "is this a non-lexical vocalization (laugh/murmur/filler)?" check per segment, or fold into the hallucination classifier above |
 | English literal-gloss function-word check | `looks_awkward_english` NLLB word-for-word detection | LLM translation-quality gate |
 | `STUB_PHRASES` KO→EN table + English stand-in | `StubTranslator` output | stub now passes text through; tests that need realistic output use the LLM path |
 | `CHATTERBOX_RETRY_CARRIERS` | crash-retry carrier phrases | TTS retry candidates come from LLM rephrasing |
@@ -39,4 +41,5 @@ These are API facts, not heuristics — a missing language abstains loudly.
 - `compress/expand/condense` → near-no-ops; Stage-5 LLM rewrites are now the only fitting path
 - `infer_emotion_offline` → punctuation-only (still catches "!"/"…")
 - `_is_interjection` → LLM adapter required, else abstains
-- `is_hallucinated_text` → confidence metrics + repetition/nonsense-shape checks only
+- `is_hallucinated_text` → confidence metrics + repetition/nonsense-shape checks only; single-token fillers ("uh"/"um"/"음"/"어") no longer special-cased, only empty/single-repeated-char/≥3-char-loop tokens
+- `classify_vocal_layers` → laugh/murmur lines with decent ASR confidence now classify by acoustic SNR alone (foreground/background_speech) instead of being forced to `ambient_bed`; only empty-text or low-confidence/short lines still land in `ambient_bed`

@@ -12,6 +12,8 @@ every version released from here on, each with one clear explanation.
 
 ### 1.18.0 — 2026-12-31
 
+**Status: current stable**
+
 **What this is**: post-audit cleanup that takes the language-agnostic work to its
 conclusion — one registry file, zero heuristics. `src/autodub/languages.py` is now
 the ONLY module containing ISO codes, language names, or language-keyed data, and
@@ -36,6 +38,19 @@ table is live again via empty `edge_voice` default (F-063), dead code removed
 `_token_key`/`_restore_terminal_punct`), terminal-punctuation detection covers
 CJK fullwidth stops (F-077), version-baked test filenames renamed, and
 `pyproject.toml` version re-synced to this ledger (F-001).
+
+**Review follow-ups fixed in this same version** (code review of this PR, applied before
+merge): `source_lang="auto"` (this pass's new default) is now resolved to the real
+ASR-detected language before Stage 4 translation runs — NLLB and the other backends have
+no "auto" entry, so every line was silently translating to empty text on the tool's own
+default configuration; `word_tokens()` (`sync/length.py`) now merges whitespace tokens with
+any spaceless-script run inside them instead of discarding one list outright, so a mixed
+line like "iPhone 15 Pro 发布了" keeps its Latin content; `translate/verify.py`'s
+`_is_interjection` no-adapter fallback and its guard in `verify_translation_line` were dead
+code made unreachable by this same pass's `detect_text_language` abstention (and its
+docstring wrongly described a `languages.INTERJECTION_WORDS` table that was never added) —
+removed; `VERSION`/`pyproject.toml` are bumped to this entry (they were left at 1.17.1 when
+this entry was first written, which failed the `validate` CI check).
 
 ### 1.17.0 — 2026-12-31
 
@@ -816,8 +831,6 @@ break the `v3.2` reproducibility baseline (`HANDOFF.md` item 18).
 <!-- Newest first. Add new entries directly below this line, above 1.0.0. -->
 
 ### 1.17.1 — 2026-12-31
-
-**Status: current stable**
 
 **What this is**: merge of two parallel lines that both branched from 1.16.0 — 1.17.0
 (the language-generalization pass below) and 1.16.1 (the documentation-index fix below).
