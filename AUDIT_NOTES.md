@@ -284,3 +284,71 @@ stub 88→?, diarize/intelligibility/prosody/qa/stages touched too.
 **Root package complete: 19/19 files read.**
 
 ---
+## Package: `asr/`
+
+### `asr/__init__.py` (17 lines)
+- Purpose: re-export hallucination helpers. Findings: none.
+
+### `asr/cuda_runtime.py` (170 lines) — read in full
+- Purpose: pip-NVIDIA lib discovery + LD_LIBRARY_PATH prepend + ctypes RTLD_GLOBAL preload;
+  PyTorch 2.6 weights_only workaround; CUDA .so error classifier.
+- Findings:
+  - **F-023** (low, confirmed, other): `allow_trusted_torch_checkpoint_loads` sets
+    `TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD=1` process-wide via `os.environ.setdefault` —
+    disables torch's safe-load for every later torch.load in the process (any checkpoint,
+    not just WhisperX/pyannote). Documented and caller-overridable; still a broad security
+    knob worth listing.
+  - LD_LIBRARY_PATH mutation at runtime acknowledged as post-start ineffective (dlopen
+    preloads do the real work) — honest comments.
+
+### `asr/hallucination.py` (208 lines) — read in full
+- Purpose: Whisper hallucination guards — phrase/regex credit-outro lists, repeat-loop
+  detection, confidence gates.
+- Findings:
+  - **F-024** (medium, confirmed, duplication+hardcoded-value): `DEFAULT_MAX_NO_SPEECH=0.65`,
+    `DEFAULT_MIN_LOGPROB=-1.2`, `DEFAULT_MAX_COMPRESSION=2.4` duplicate
+    `Settings.asr_max_no_speech/asr_min_logprob/asr_max_compression` (same values today).
+    If any caller relies on these defaults instead of threading Settings, a user-tuned
+    value silently doesn't apply — verify stages/transcribe.py passes them explicitly.
+  - `HALLUCINATION_PHRASES`/`_CREDIT_RE` are Korean+English-only, applied unconditionally —
+    other source languages get no phrase coverage (lang-section note; arguably out of
+    scope since coverage-per-language is a feature, not a bug).
+  - `looks_like_source_language(text, source_lang, target_lang="en")` — `target_lang`
+    param has a literal "en" default; used correctly (detected != tgt). Check all call
+    sites pass settings values — lang-section check item.
+  - `is_hallucinated_segment` treats `avg_logprob == 0.0` as "missing" and skips the gate —
+    deliberate convention.
+  - Repeat-loop + nonsense-token heuristics internally consistent.
+
+## Package: `discovery/`
+
+### `discovery/__init__.py` (6 lines)
+- Purpose: package doc; honestly labels background_speech as wired port, nonverbal as thin
+  interface. Findings: none.
+
+### `discovery/nonverbal.py` (59 lines) — read in full
+- Purpose: deliberately inert `classify()` interface pending ISSUE-56; always returns
+  `checked=False, nonverbal=False`.
+- Findings: none — matches the template's known-context description exactly (wired but
+  inert; `models.py`'s `is_nonverbal` comment agrees). Template claim RE-CONFIRMED.
+
+### `discovery/background_speech.py` (360 lines) — read in full
+- Purpose: re-ASR unsubtitled vocal regions, quality-gate them, promote survivors into
+  `DialogueSegment`s for the normal translate/dub path (ISSUES.md item 44 port).
+- Findings:
+  - **F-025** (medium, confirmed, business-logic/other — lang-generalization, flagged
+    file): `_WORD_CHARS_RE`/`_WORD_CHAR_RE` cover only Latin+Hangul+Kana+CJK. For
+    Arabic/Cyrillic/Devanagari/Thai/etc. source audio, every re-ASR'd candidate counts 0
+    word chars → `MIN_SRC_CHARS` rejects ALL background speech as `source_too_short`.
+    Generalized off Korean but not actually script-complete.
+  - `_asr_text_quality` hardcodes `compression_ratio > 2.4` while
+    `Settings.asr_max_compression` exists at the same value — not read from settings
+    (cross-file note with F-024).
+  - `nonverbal_gate.classify` call correctly gated on `nv.checked` — inert today, ready
+    for ISSUE-56. Overlap-duplicate Jaccard 0.45 threshold documented.
+  - `promote_to_segments` placeholder `speaker="SPEAKER_BG"` documented as reassigned
+    later.
+
+**asr/ + discovery/ complete: 6/6 files read.**
+
+---
