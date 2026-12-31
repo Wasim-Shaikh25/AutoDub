@@ -16,6 +16,7 @@ from autodub.asr.cuda_runtime import (
 from autodub.asr.hallucination import filter_hallucinated_segments, is_hallucinated_segment
 from autodub.audio.align import align_segments_to_vocals, save_alignment_meta, speech_windows_for_bleed
 from autodub.audio.diarize import assign_speakers
+from autodub.discovery.background_speech import AsrResult, discover_and_filter
 from autodub.audio.speaker_evidence import build_optional_voters, temporary_voters
 from autodub.audio.gating import classify_vocal_layers
 from autodub.audio.io import load_wav, to_mono
@@ -176,6 +177,11 @@ def run_transcribe(
         pad_s=settings.vad_pad_s,
         search_s=settings.vad_search_s,
     )
+    bg_discovery_meta: dict = {"enabled": bool(settings.discover_background_speech)}
+    if settings.discover_background_speech and unsubtitled:
+        segments, unsubtitled, bg_discovery_meta = _discover_background_speech(
+            segments, unsubtitled, vocals, settings, source_lang
+        )
     segments = classify_vocal_layers(
         segments,
         vocals,
@@ -220,6 +226,7 @@ def run_transcribe(
     discovery_meta["vad_pad_s"] = settings.vad_pad_s
     discovery_meta["unsubtitled_vocal_regions"] = len(unsubtitled)
     discovery_meta["bleed_windows"] = len(bleed_windows)
+    discovery_meta["background_speech"] = bg_discovery_meta
     logger.info(
         "VAD-aligned %s dialogue windows (pad=%.2fs); %s unsubtitled vocal regions",
         sum(1 for s in segments if s.is_dubbed),
@@ -258,6 +265,117 @@ def run_transcribe(
     save_segments(work_dir, segments)
     _write_srt(segments, stage_dir / "original.srt", field="text")
     return segments
+
+
+def _discover_background_speech(
+    segments: list[DialogueSegment],
+    unsubtitled,
+    vocals: Path,
+    settings: Settings,
+    source_lang: str,
+) -> tuple[list[DialogueSegment], list, dict]:
+    """Wire ``discovery/background_speech.py`` into Stage 2's real per-line sequence.
+
+    Re-ASRs each unsubtitled vocal region ``align_segments_to_vocals`` already found and, for the
+    ones that pass the quality gates, appends a new ``DialogueSegment`` to the list -- exactly
+    like every other segment, left for the next ``classify_vocal_layers`` call to classify as
+    foreground/background-speech/ambient-bed on its own acoustic merits. Any region promoted into
+    a segment is removed from ``unsubtitled`` so it is not also double-counted as a bleed-only
+    region. Never raises: a transcribe failure here degrades to "no background speech found",
+    logged, not a Stage 2 failure.
+    """
+    try:
+        vocals_audio, vocals_sr = load_wav(vocals)
+        vocals_mono = to_mono(vocals_audio)
+    except Exception as exc:  # noqa: BLE001 - discovery is optional, never fails Stage 2
+        logger.warning("Background-speech discovery: could not load vocals (%s); skipping", exc)
+        return segments, unsubtitled, {"enabled": True, "error": str(exc)}
+
+    try:
+        transcribe_fn = _bg_transcribe_fn(settings, source_lang)
+    except Exception as exc:  # noqa: BLE001 - e.g. faster-whisper unavailable
+        logger.warning("Background-speech discovery: could not build an ASR callback (%s); skipping", exc)
+        return segments, unsubtitled, {"enabled": True, "error": str(exc)}
+
+    existing_ids = {s.id for s in segments}
+    new_segments, decisions, consumed = discover_and_filter(
+        vocals_mono,
+        vocals_sr,
+        unsubtitled,
+        transcribe_fn,
+        dialogues=segments,
+        existing_ids=existing_ids,
+    )
+    meta = {
+        "enabled": True,
+        "candidates": len(decisions),
+        "kept": len(new_segments),
+        "reasons": [d.reason for d in decisions if not d.keep],
+    }
+    if not new_segments:
+        return segments, unsubtitled, meta
+
+    consumed_spans = [(c.start, c.end) for c in consumed]
+    remaining_unsubtitled = [
+        r for r in unsubtitled if not any(abs(r.start - a) < 1e-6 and abs(r.end - b) < 1e-6 for a, b in consumed_spans)
+    ]
+    logger.info(
+        "[BG-SPEECH] Discovered %s unsubtitled background speech line(s) of %s candidate(s)",
+        len(new_segments),
+        len(decisions),
+    )
+    return segments + new_segments, remaining_unsubtitled, meta
+
+
+def _bg_transcribe_fn(settings: Settings, source_lang: str):
+    """Build a ``discovery.background_speech.TranscribeFn`` from faster-whisper.
+
+    Loads its own small model instance rather than reusing Stage 2's primary ASR model, which is
+    already unloaded by the time this runs -- a known inefficiency, acceptable because this path
+    is opt-in (``Settings.discover_background_speech``, default off).
+    """
+    import tempfile
+
+    from faster_whisper import WhisperModel
+
+    from autodub.audio.io import save_wav
+
+    device = resolve_device(settings.device)
+    language = whisper_code(source_lang)
+    model_name = settings.whisper_model.replace("large-v3-turbo", "large-v3")
+    model = WhisperModel(model_name, device=device, compute_type=compute_type_for(device))
+
+    def _fn(mono: np.ndarray, sr: int) -> AsrResult:
+        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as handle:
+            tmp_path = Path(handle.name)
+        try:
+            save_wav(tmp_path, mono, sr)
+            raw_segments, _info = model.transcribe(
+                str(tmp_path),
+                language=(None if language == "auto" else language),
+                word_timestamps=False,
+                vad_filter=False,
+            )
+            segs = list(raw_segments)
+            text = " ".join((s.text or "").strip() for s in segs).strip()
+            no_speech = min((float(getattr(s, "no_speech_prob", 0.0) or 0.0) for s in segs), default=1.0)
+            avg_logprob = (
+                float(np.mean([float(getattr(s, "avg_logprob", 0.0) or 0.0) for s in segs])) if segs else -9.0
+            )
+            compression = (
+                float(np.mean([float(getattr(s, "compression_ratio", 0.0) or 0.0) for s in segs])) if segs else 0.0
+            )
+            return AsrResult(
+                text=text,
+                avg_logprob=avg_logprob,
+                no_speech_prob=no_speech,
+                no_asr_segments=not segs,
+                compression_ratio=compression,
+            )
+        finally:
+            tmp_path.unlink(missing_ok=True)
+
+    return _fn
 
 
 def _guess_video(work_dir: Path) -> Path | None:

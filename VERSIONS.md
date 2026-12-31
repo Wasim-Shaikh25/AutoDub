@@ -10,6 +10,57 @@ and `NOTES.md`.
 of experimental, feature-by-feature work. This file starts a fresh, append-only ledger for
 every version released from here on, each with one clear explanation.
 
+### 1.15.0 — 2026-12-31
+
+**What this is**: Phase D of the `pipeline/layer_pipeline` -> `src/autodub` unification plan
+(`pipeline/layer_pipeline/UNIFICATION_PLAN.md`) — discovery (unsubtitled background speech) and
+orchestration wiring, plus an audit of Phases A-C's own wiring. MINOR, not PATCH: a new, real
+capability (background-speech discovery is now re-ASR'd and promoted into dubbed dialogue, not
+just flagged) and a real fix to an orphaned call site from a prior phase, not a bugfix to
+already-shipped behavior.
+
+- **New `src/autodub/discovery/` package**:
+  - `background_speech.py` — ported `emotion_and_chunking.py:discover_unsubtitled_bg_speech` +
+    `multi_character_fixes.py:filter_bg_candidates` (ISSUES.md item 44), decoupled from the
+    original's inline LLM-translation call (translation now happens the normal way, through
+    `stages/translate.py`, once a candidate is promoted). Deliberately does NOT port any
+    non-verbal-vocalization classification into its own quality gate — see below.
+  - `nonverbal.py` — deliberately a thin, inert interface (`classify()` always returns
+    `checked=False`), NOT a port of either of layer_pipeline's two independently-maintained
+    `nonverbal_gate.py` implementations. ISSUES.md item 56 (M1) already investigated this
+    specific ambiguity and left it open; this phase did not re-decide it. Full side-by-side
+    comparison of both copies: `ISSUES/ISSUE-56/README.md` (plus both files, verbatim, for
+    reference).
+- **`src/autodub/stages/transcribe.py`** — wires `discovery/background_speech.py` into Stage 2's
+  real per-line sequence: after `align_segments_to_vocals` computes `unsubtitled` regions, a new
+  `discover_background_speech` setting (default off) re-ASRs each one and promotes the ones that
+  pass quality gates into real `DialogueSegment`s, which then flow through the existing
+  `classify_vocal_layers` call like any other segment (so the acoustic classifier, not the
+  discovery module, decides foreground vs. background-speech vs. ambient-bed).
+- **`src/autodub/stages/translate.py`** — the plan's section-1.2 nonverbal-skip guard: an explicit
+  per-segment field check (`DialogueSegment.is_nonverbal`, new field, default `False`), not a
+  module-global lock. Inert today (nothing sets the field True yet, since `discovery/nonverbal.py`
+  is a pass-through), but wired and tested so it stops being a no-op the moment ISSUE-56 lands a
+  real classifier.
+- **Phase A/B/C orphan audit** (this phase's own instruction to verify, not assume, prior phases'
+  wiring): confirmed by `grep` that **`tts/selection.py`'s `select_best_of_n`** (Phase B) was
+  ported and unit-tested but never actually called from `stages/synthesize.py`'s real TTS-guard
+  loop, which still called `guard.py`'s single-gate `pick_best_take` directly. Fixed here: the
+  loop's take-selection call site now goes through `select_best_of_n` (degrades to exactly
+  `pick_best_take`'s own ranking when no gate-2/3/4 data is attached per candidate, so this is a
+  behavior-preserving fix, not a silent behavior change). Also confirmed, and left as a flagged,
+  NOT-fixed gap: **`audio/char_stems.py`** (Phase A) and **`audio/overlap_audio.py`** (Phase C)
+  are both genuinely orphaned — built, and in char_stems's case unit-tested, but never called from
+  `stages/` or `pipeline.py`. Unlike `emotion_fusion.py` (Phase C), whose own commit message
+  explicitly disclosed it as deliberately not wired pending taxonomy reconciliation, neither Phase
+  A's nor Phase C's commit message disclosed char_stems/overlap_audio as deliberately deferred.
+  They are not wired in this phase: `overlap_speaker_split.py` (char_stems/overlap_audio's
+  layer_pipeline source, item 31) is itself still tagged "merged-unverified-on-GPU" in
+  `UNIFICATION_PLAN.md` section 3's own risk note, and this sandbox has no GPU to do that
+  verification. Wiring a GPU-heavy, unverified stem-separation call path into the main per-line
+  flow without that check is exactly the mistake the plan's own discipline warns against; flagging
+  it conservatively here instead of forcing it through is the intentional choice, not an oversight.
+
 ### 1.14.0 — 2026-12-31
 
 **What this is**: Phase C of the `pipeline/layer_pipeline` -> `src/autodub` unification plan

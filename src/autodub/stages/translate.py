@@ -65,10 +65,21 @@ def run_translate(
         pending: list[DialogueSegment] = []
         prepared: dict[str, TranslationResult | None] = {}
         skip_ids: set[str] = set()
+        nonverbal_ids: set[str] = set()
         subtitle_ids: set[str] = set()
         for seg in segments:
             if not seg.is_dubbed:
                 skip_ids.add(seg.id)
+                continue
+            # Unification plan section 1.2's nonverbal-skip guard: a line discovery/nonverbal.py
+            # has flagged as a non-verbal burst (sigh/scream/laugh, not real dialogue) keeps its
+            # own source text verbatim instead of being sent through the translator. An explicit
+            # per-segment field, not a module-global lock (the pattern the plan explicitly warns
+            # against reintroducing). Inert today: discovery/nonverbal.classify() never sets
+            # is_nonverbal=True yet (ISSUES.md item 56 is still unresolved), so this guard has no
+            # effect on current output -- it only stops being a no-op once ISSUE-56 lands.
+            if seg.is_nonverbal:
+                nonverbal_ids.add(seg.id)
                 continue
             existing = (seg.translated or "").strip()
             if existing and looks_like_source_language(existing, settings.source_lang, settings.target_lang):
@@ -158,6 +169,12 @@ def run_translate(
                 updated.translated = ""
                 translated.append(updated)
                 logger.info("Skipping ambient bed %s (layer=%s)", seg.id, seg.layer)
+                continue
+            if seg.id in nonverbal_ids:
+                updated = DialogueSegment.from_dict(seg.to_dict())
+                updated.translated = updated.text
+                translated.append(updated)
+                logger.info("Skipping translation for non-verbal line %s; keeping source text", seg.id)
                 continue
             if seg.id in subtitle_ids:
                 existing = (seg.translated or "").strip()
