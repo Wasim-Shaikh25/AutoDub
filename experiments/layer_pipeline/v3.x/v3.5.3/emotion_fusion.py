@@ -117,6 +117,13 @@ def polarity_of(cat) -> str:
     return CAT_POLARITY.get(canon(cat), "neu")
 
 
+# Issue #65/#76: the dims-vs-category override used to flip a confident category label purely on
+# dims_polarity()'s own margin (0.35), which only decides the *sign* of val_z, not whether it's
+# confident enough to override another signal's category outright. This separate, stricter
+# threshold gates the override itself.
+DIMS_OVERRIDE_MIN_VAL_Z = 0.55
+
+
 def dims_polarity(val_z: float, margin: float = 0.35) -> str:
     if val_z <= -margin:
         return "neg"
@@ -193,13 +200,20 @@ def fuse_emotion(votes: dict, lang: str = "ko", low_conf: float = 0.55) -> dict:
                 reasons.append(f"dims_polarity_override_blocked:{cat}({cp})->{new_cat}({dp})")
             elif owner == "sensevoice" and conf >= low_conf:
                 reasons.append(f"dims_polarity_disagree_logged:{cat}({cp}) vs dims({dp}); confident sensevoice kept")
+            elif abs(float(dm.get("val_z", 0.0))) < DIMS_OVERRIDE_MIN_VAL_Z:
+                reasons.append(f"dims_polarity_override_blocked_low_magnitude:{cat}({cp}) "
+                                f"val_z={float(dm.get('val_z', 0.0)):.2f}<{DIMS_OVERRIDE_MIN_VAL_Z}")
             else:
                 reasons.append(f"dims_polarity_override:{cat}({cp})->{new_cat}({dp})")
                 cat = new_cat
         elif dp != "neu" and cp == "neu" and owner != "sensevoice":
-            new_cat = closest_category(dp, float(dm.get("val_z", 0.0)), float(dm.get("aro_z", 0.0)))
-            reasons.append(f"dims_polarity_from_neutral:{cat}->{new_cat}")
-            cat = new_cat
+            if abs(float(dm.get("val_z", 0.0))) < DIMS_OVERRIDE_MIN_VAL_Z:
+                reasons.append(f"dims_polarity_from_neutral_blocked_low_magnitude:"
+                                f"val_z={float(dm.get('val_z', 0.0)):.2f}<{DIMS_OVERRIDE_MIN_VAL_Z}")
+            else:
+                new_cat = closest_category(dp, float(dm.get("val_z", 0.0)), float(dm.get("aro_z", 0.0)))
+                reasons.append(f"dims_polarity_from_neutral:{cat}->{new_cat}")
+                cat = new_cat
 
     # 4. Text/LLM scene context: polarity sanity check only (logged; overrides only if dims unavailable)
     if tx.get("cat") is not None:
