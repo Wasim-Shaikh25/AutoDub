@@ -504,6 +504,19 @@ def split_and_tag_overlaps(dialogues: list[dict], vocals_mono: np.ndarray | None
             item.setdefault("overlap_scene_group", None)
             out.append(item)
 
+    # Issue #61 investigation: this loop tags ANY two consecutive lines whose raw timestamps
+    # overlap by >100ms as `is_overlapping`, independent of the dash-notation split above.
+    # Conclusion: kept as-is, not narrowed to require the dash signal. Reasoning: well-timed
+    # subtitle tracks have sequential (non-overlapping) timestamps for ordinary fast back-and-forth
+    # dialogue -- a true >100ms timestamp overlap, with no dash notation, is exactly how a scene
+    # with genuine simultaneous speech that the source subtitles did NOT mark with dash notation
+    # would show up, and the pipeline needs to catch that case too (restricting to dash notation
+    # would silently stop detecting it). The 100ms margin here is already the deliberate guard
+    # against the realistic noise source (subtitle end-times padded slightly past actual speech for
+    # readability): that padding is rarely >100ms, so it should not false-positive through this
+    # check. If real-world runs turn up false positives from this path, the fix should first try
+    # raising the margin (e.g. 150-200ms) before adding a dash-signal requirement that would drop
+    # real no-dash-notation overlap detection.
     grp_id = 0
     for i in range(len(out) - 1):
         if out[i]["end"] > out[i + 1]["start"] + 0.10:
@@ -611,6 +624,12 @@ def discover_unsubtitled_bg_speech(
             segs_l = list(segs_it)
             txt = " ".join(s.text.strip() for s in segs_l).strip()
             no_sp = min((getattr(s, "no_speech_prob", 0.0) for s in segs_l), default=1.0)
+            # Issue #59: track "no ASR segments at all" as its own flag rather than folding it into
+            # a magic avg_logprob=-9.0 sentinel that a genuinely very-low-confidence real score could
+            # also hit. (In practice `txt` is empty whenever segs_l is empty, and the empty-text
+            # check right below already skips the candidate, so this never reaches `discovered` --
+            # kept explicit anyway so the field's meaning stays unambiguous for any future caller.)
+            no_asr_segments = not segs_l
             avg_lp = float(np.mean([getattr(s, "avg_logprob", 0.0) for s in segs_l])) if segs_l else -9.0
         except Exception:
             continue
@@ -658,6 +677,7 @@ def discover_unsubtitled_bg_speech(
             "bg_orig_rms_db": round(rms_db_fn(seg), 1),
             "avg_logprob": round(avg_lp, 3),
             "no_speech_prob": round(float(no_sp), 3),
+            "no_asr_segments": no_asr_segments,
         })
         if is_ov and ref_dlg is not None:
             ref_dlg["is_overlapping"] = True

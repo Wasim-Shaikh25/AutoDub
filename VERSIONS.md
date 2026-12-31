@@ -10,6 +10,94 @@ and `NOTES.md`.
 of experimental, feature-by-feature work. This file starts a fresh, append-only ledger for
 every version released from here on, each with one clear explanation.
 
+### 1.11.1 — 2026-12-31
+
+**What this is**: a batch of smaller, independent, well-specified bug fixes found during the
+`docs/issues-tracker` audit (`ISSUES.md`), scoped deliberately to logic fixes made in place (no
+folder moves / file renames / module consolidation -- that's the next pass, building on this
+fixed baseline). All fixes are in `experiments/layer_pipeline/v3.x/v3.5.3/` unless noted.
+
+- **#52 (H3)**: `nonverbal_translation_guard_v353` was mutable module-global state on
+  `layer_dub_base.py`, so two concurrent `run_pipeline()`-equivalent calls in one process could
+  corrupt each other's value. Threaded as an explicit `nonverbal_guard` parameter through
+  `translate_source_line()` / `discover_dialogues_from_vocals()` instead.
+- **#53 (H4)**: the nonverbal gate (`nonverbal_gate.classify()`) could drop real dialogue when
+  source ASR failed (`not src`) and an unrelated SenseVoice event co-occurred with a subtitle that
+  actually had real words. Now also requires the source-text "strong" nonverbal signal before
+  dropping a line that has real subtitle words.
+- **#54 (H5)**: `meaning_gate_v353` declared 4 fact groups (`_FACT_GROUPS`) but only wired
+  `death_cause`/`relationship` into the actual check; `daughter`/`suicide` were computed and never
+  used. Wired in the same swapped-fact check pattern for that pair.
+- **#55 (H6)**: `load_separator_cpu` cached a transient failure forever with no retry and no
+  visible log. Now allows one retry (`_SEP_MAX_ATTEMPTS = 2`) and prints a loud `[WARNING]` only
+  once retries are exhausted.
+- **#57 (M2)**: the module-global lazy-singleton caches for the LUFS meter (`_LUFS_METERS`) and the
+  CPU separator (`_SEP_MODEL`) had no lock despite this codebase's documented multi-threaded
+  N-instance design. Added a `threading.Lock` around each check-then-set.
+- **#58 (M3)**: `BG_MIN_CLEAN_S` (0.35) and `MIN_CLEAN_ANALYSIS_S` (0.30) were two constants for the
+  same "minimum clean audio for reliable analysis" concept. Unified on one canonical
+  `MIN_CLEAN_ANALYSIS_S = 0.35`.
+- **#59 (M4)**: "no ASR segments at all" was folded into a magic `avg_logprob <= -8.9`/`-9.0`
+  sentinel float that could also misfire on a genuinely very-low-but-real confidence score. Now an
+  explicit `None`/`no_asr_segments` flag, in `multi_character_fixes.py` and
+  `emotion_and_chunking.py`.
+- **#60 (M5)**: `nonverbal_text_v353`'s "strong" flag could fire from `len(words) >= 2` on any two
+  *different* weak tokens, bypassing the detector-confirmation safeguard. Now requires either one
+  independently-strong token, or the same weak interjection genuinely repeating (e.g. "하 하 하").
+- **#63 (N3)**: the `--natural-pause` placement branch in `simulate_placement_with_natural_pause`
+  always reported `trunc_s=0.0` even when the pause+clip actually got truncated by the
+  `max_samples` slice. Now computes the real truncation amount.
+- **#64 (N4)**: `RECHECK_OVERRIDES["bg_0004"]` matched on the bare dialogue-id alone. Added a
+  content fingerprint (`src_contains`) so a different show/episode reusing that id numbering can't
+  silently misapply the override. `KNOWN_NAME_RESPELL` and `_FACT_GROUPS` are left in place as
+  episode-specific hardcoding with a comment flagging the risk -- moving them to per-show config
+  would require porting the config-loading layer that currently only exists in
+  `v3.5.3-dev/show_dataset_v353/`, which is bigger than a contained change for this pass.
+- **#65 / #76 (N5 / A-MED-3)**: the dims-vs-category emotion polarity override always overrode a
+  confident category label with no magnitude threshold. Added a named constant
+  `DIMS_OVERRIDE_MIN_VAL_Z = 0.55` in `emotion_fusion.py` gating both override branches.
+- **#66 (N6)**: `layer_dub_base.py` had a dead, orphaned `main()` (no `__main__` guard, no caller,
+  body ending mid-loop). Confirmed nothing calls it and deleted it.
+- **#67 (N7)**: the age/gender, SER, UTMOS and speaker-embedder model loaders silently downgrade on
+  a broad `except Exception:` with only a `print()`, never recorded in the pipeline ledger. The
+  `run_pipeline()` call site in `layer_dub_pipeline.py` now writes a `model_loader_fallbacks`
+  `ledger.freeze_global()` entry whenever any of them actually fell back.
+- **#77 (A-MED-5)**: `pre_stack_verified` was frozen per-line in `step_8_metadata_check` before the
+  global cross-line overlap correction pass could flip `gate_end`/`gate_timing`, so it could go
+  stale with no re-verification and no ledger conflict logged. Now re-verified for every line the
+  correction pass actually touched, with `ledger.check_or_log_conflict(...)` recording the change.
+- **#78 (A-MED-5, second finding)**: `gender_from_signals` (documented as canonical) was never
+  called -- the real pipeline used a separate inline gender ladder that disagreed with it on some
+  inputs (when acoustic and w2v disagreed and w2v wasn't confident, the inline ladder preferred the
+  acoustic vote over a pitch-only default; the standalone function didn't). Reconciled on the
+  inline ladder's ordering and made the pipeline call the single reconciled `gender_from_signals`.
+- **#79 (A-LOW-1)**: externally-supplied `--dialogues` JSON wasn't validated as start-time-sorted,
+  which could silently corrupt `prev_e`/`next_s` neighbor lookups. Now sorted right after load,
+  with a visible `[WARNING]` if the input wasn't already sorted.
+- **#80 (A-LOW-2)**: `detect_repetition` only checked n-grams at a fixed stride aligned to index 0,
+  missing repeats starting at a non-aligned offset. Now checks every starting offset (cheap at the
+  per-line word-count sizes this function runs on).
+- **#97**: `test_v353_robotic_fix.py` imported `MAX_EXAG_ROBUST`/`MIN_CFG_W_ROBUST` from the module
+  under test instead of pinning the expected literal values, so a regression weakening those caps
+  wouldn't be caught. Now hardcodes the expected literals in the test.
+
+**Investigated, no change made**:
+- **#56 (M1)**: two independent nonverbal classifiers (`nonverbal_gate.classify()` and
+  `multi_character_fixes.classify_nonverbal_v353()`) exist with different input shapes (one is
+  duration/density-based, the other has no duration concept) and several existing call sites /
+  regression tests depend on each one's exact current behavior. Left open: a real unification
+  needs careful behavior-preserving work this pass's scope didn't allow for safely.
+- **#61 (N1)**: investigated whether tagging any two consecutive lines with >100ms raw timestamp
+  overlap as `is_overlapping` (independent of dash notation) over-fires on ordinary fast dialogue.
+  Conclusion: left as-is -- a well-timed subtitle track has sequential timestamps for ordinary
+  dialogue, so a genuine >100ms overlap with no dash notation is exactly how undash-tagged
+  simultaneous speech would show up, and narrowing to require dash notation would silently stop
+  detecting that case. See the inline comment in `emotion_and_chunking.py` for the full reasoning
+  and the fallback plan (raise the margin first) if real runs do turn up false positives.
+- **#95**: already fixed on this branch (ported with item 31) -- `v3.6/test_overlap_speaker_split.py`
+  already prints an explicit `SKIP <name>: <reason>` for every speechbrain-dependent test, verified
+  by running the file with speechbrain absent (3 skipped, visibly, not counted as passed).
+
 ### 1.11.0 — 2026-12-31
 
 **What this is**: wires 4 pieces of good, already-written code into the real pipeline

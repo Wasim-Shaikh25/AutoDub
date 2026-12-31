@@ -16,6 +16,7 @@ from __future__ import annotations
 import math
 import os
 import re
+import threading
 from pathlib import Path
 
 import numpy as np
@@ -50,6 +51,7 @@ def active_rms_db(x: np.ndarray, sr: int, frame_s: float = 0.025, rel_db: float 
 
 
 _LUFS_METERS: dict[int, object] = {}
+_LUFS_METERS_LOCK = threading.Lock()
 
 
 def lufs(x: np.ndarray, sr: int) -> float:
@@ -59,10 +61,14 @@ def lufs(x: np.ndarray, sr: int) -> float:
         import pyloudnorm as pyln
         if len(x) < int(0.45 * sr):
             return active_rms_db(x, sr)
-        m = _LUFS_METERS.get(sr)
-        if m is None:
-            m = pyln.Meter(sr)
-            _LUFS_METERS[sr] = m
+        # Issue #57: guard the check-then-set on the module-global lazy-singleton cache with a lock
+        # so concurrent threads (this codebase's documented multi-threaded N-instance design) can't
+        # race to double-initialize a Meter for the same sample rate.
+        with _LUFS_METERS_LOCK:
+            m = _LUFS_METERS.get(sr)
+            if m is None:
+                m = pyln.Meter(sr)
+                _LUFS_METERS[sr] = m
         v = float(m.integrated_loudness(np.asarray(x, dtype=np.float64)))
         if not math.isfinite(v):
             return active_rms_db(x, sr)
@@ -118,7 +124,14 @@ BG_MIN_AVG_LOGPROB = -1.0      # drop low-confidence ASR
 BG_MAX_NO_SPEECH = 0.50        # drop likely non-speech
 BG_MIN_SRC_CHARS = 4           # very short Korean -> LLM guesses ("깨빡쳐" -> "Snap")
 BG_DISTINCT_COS_MAX = 0.70     # wavlm-base-plus-sv cosine below this = distinct speaker
-BG_MIN_CLEAN_S = 0.35          # minimum non-overlapping audio to prove a second speaker
+# Issue #58: this used to be duplicated as two constants with different values (BG_MIN_CLEAN_S=0.35
+# here and MIN_CLEAN_ANALYSIS_S=0.30 near plan_clean_windows/separate_two_speakers below), even
+# though both describe the same thing: the minimum non-overlapping audio needed for a reliable
+# analysis (embedding-based speaker proof, or deciding whether separation is needed). Keep 0.35 as
+# the single canonical value -- it's the one used for the higher-stakes decision (proving a
+# distinct second speaker via embedding), and separate_two_speakers' own hard floor is 0.30s, so
+# 0.35s stays safely above it with margin for embedding quality.
+MIN_CLEAN_ANALYSIS_S = 0.35    # minimum non-overlapping audio for reliable clean-window analysis
 
 
 def _hangul_count(s: str) -> int:
@@ -278,7 +291,14 @@ def nonverbal_text_v353(text: str) -> dict:
     kinds = [_nv_token_kind(w) for w in words]
     lexical = [w for w, k in zip(words, kinds) if not k]
     all_nv = bool(words) and not lexical
-    strong = marker or (all_nv and (any(k == "strong" for k in kinds) or len(words) >= 2))
+    # Issue #60: previously `len(words) >= 2` alone could mark ANY two *weak* tokens (e.g. a weak
+    # "um" followed by a different weak "ha") as "strong", bypassing the detector-confirmation
+    # safeguard with no real evidence they're even the same burst. Now a bare word-count no longer
+    # qualifies by itself: either one token is independently classified as genuinely strong, or
+    # the same weak interjection repeats 2+ times (e.g. "하 하 하") -- a real, recognizable burst
+    # pattern, not just "any two weak words happened to appear".
+    repeated_weak = all_nv and len(words) >= 2 and len({w.lower() for w in words}) == 1
+    strong = marker or (all_nv and (any(k == "strong" for k in kinds) or repeated_weak))
     return {"words": len(words), "lexical_words": 0 if marker else len(lexical), "lexical": lexical,
             "strong": bool(strong), "weak": bool(all_nv and not strong), "marker": marker}
 
@@ -567,13 +587,16 @@ def filter_bg_candidates(
         lp = c.get("avg_logprob")
         ns = c.get("no_speech_prob")
         overlaps_any = any(_overlap(st, en, float(d["start"]), float(d["end"])) > 0.10 for d in fg)
-        if lp is not None and float(lp) <= -8.9:
-            # -9.00 = the re-transcription returned no segments at all: unknown, not "low confidence"
+        # Issue #59: "no ASR segments at all" is now an explicit None/flag, not a magic
+        # avg_logprob <= -8.9 float comparison that could also misfire on a genuinely very low
+        # (but real) confidence score.
+        if lp is None or c.get("no_asr_segments"):
+            # unknown confidence (no segments produced), not "low confidence"
             if src.strip() and bg_text_quality_v353(src, None)[0]:
                 dec["reason"] = ""
                 dec["note"] = "retranscription_empty; discovery text used"
             else:
-                dec["reason"] = "retranscription_empty(avg_logprob=-9.00)"
+                dec["reason"] = "retranscription_empty(no_asr_segments)"
         elif ns is not None and float(ns) > BG_MAX_NO_SPEECH:
             dec["reason"] = f"low_asr_confidence(no_speech_prob={float(ns):.2f})"
         else:
@@ -627,7 +650,7 @@ def filter_bg_candidates(
             dec["reason"] = f"overlaps_foreground({ref.get('dialogue_id')})_no_embedder_to_prove_second_speaker"
             decisions.append(dec)
             continue
-        if clean_dur >= BG_MIN_CLEAN_S and ref_clean_dur >= BG_MIN_CLEAN_S:
+        if clean_dur >= MIN_CLEAN_ANALYSIS_S and ref_clean_dur >= MIN_CLEAN_ANALYSIS_S:
             ca = np.concatenate([slice_t(vocals, sr, a, b) for a, b in cand_clean])
             ra = np.concatenate([slice_t(vocals, sr, a, b) for a, b in ref_clean])
             cos = cosine(embed_fn(ca, sr), embed_fn(ra, sr))
@@ -688,6 +711,11 @@ def bg_speech_presence_v353(vocals: np.ndarray, sr: int, start: float, end: floa
         seg = slice_t(vocals, sr, start, end)
         rt = retranscribe_bg_v353(asr_model, seg, sr, "ko")
         txt = rt["text"]
+        # Issue #59: keep "no ASR segments at all" as an explicit flag instead of baking a magic
+        # -9.0 sentinel into avg_logprob, which downstream code could confuse with a genuinely very
+        # low (but real) confidence score. lp/ns still get safe numeric defaults for the comparisons
+        # below, but callers should check no_asr_segments rather than the float value.
+        no_asr_segments = rt["avg_logprob"] is None
         lp = rt["avg_logprob"] if rt["avg_logprob"] is not None else -9.0
         ns = rt["no_speech_prob"] if rt["no_speech_prob"] is not None else 1.0
         nv = classify_line_nonverbal_v353({"start": start, "end": end, "src_asr": txt}, vocals, sr)
@@ -696,8 +724,10 @@ def bg_speech_presence_v353(vocals: np.ndarray, sr: int, start: float, end: floa
                            "preserve_original": True}
         if len(txt) >= 2 and lp >= BG_LOWCONF_LOGPROB and ns <= 0.60 and not _is_garbled_src(txt):
             return True, {"vocals_db": ev.get("vocals_db"), "asr": txt, "reason": "bg_speech_confirmed_novad",
-                          "avg_logprob": round(lp, 2), "no_speech_prob": round(ns, 2)}
-        return False, {**ev, "novad_asr": txt, "avg_logprob": round(lp, 2), "no_speech_prob": round(ns, 2)}
+                          "avg_logprob": round(lp, 2), "no_speech_prob": round(ns, 2),
+                          "no_asr_segments": no_asr_segments}
+        return False, {**ev, "novad_asr": txt, "avg_logprob": round(lp, 2), "no_speech_prob": round(ns, 2),
+                       "no_asr_segments": no_asr_segments}
     except Exception as e:
         return ok, {**ev, "novad_error": str(e)}
 
@@ -768,24 +798,40 @@ def apply_line_gains(dub: np.ndarray, sr: int, lines: list[dict], gains_db: dict
 # ============================================================================
 # FIX 3: overlap-aware analysis windows + separation fallback
 # ============================================================================
-MIN_CLEAN_ANALYSIS_S = 0.30
+# MIN_CLEAN_ANALYSIS_S is defined once, near BG_DISTINCT_COS_MAX above (issue #58).
 LOW_GENDER_CONF = 0.65
-_SEP_MODEL = {"m": None, "err": None}
+_SEP_MODEL = {"m": None, "attempts": 0}
+_SEP_MAX_ATTEMPTS = 2  # issue #55: allow one retry before treating the failure as permanent
+_SEP_LOCK = threading.Lock()
 
 
 def load_separator_cpu(savedir: str | None = None):
+    """Lazily load (and cache) the CPU speaker separator.
+
+    Issue #55: a transient failure (e.g. a flaky download) used to be cached forever after a single
+    attempt, permanently disabling speaker separation for the rest of the run with no visible log.
+    Now at least one retry is allowed, and a loud warning is printed only once retries are exhausted.
+    Issue #57: guarded with a lock so concurrent threads can't race to double-initialize.
+    """
     if savedir is None:
         savedir = str(Path(os.environ.get("HF_HOME", str(Path.home() / ".cache/huggingface"))) / "sepformer-wsj02mix")
-    if _SEP_MODEL["m"] is not None or _SEP_MODEL["err"]:
+    with _SEP_LOCK:
+        if _SEP_MODEL["m"] is not None or _SEP_MODEL["attempts"] >= _SEP_MAX_ATTEMPTS:
+            return _SEP_MODEL["m"]
+        _SEP_MODEL["attempts"] += 1
+        try:
+            from speechbrain.inference.separation import SepformerSeparation
+            _SEP_MODEL["m"] = SepformerSeparation.from_hparams(
+                source="speechbrain/sepformer-wsj02mix", savedir=savedir, run_opts={"device": "cpu"})
+        except Exception as e:  # pragma: no cover
+            _SEP_MODEL["m"] = None
+            if _SEP_MODEL["attempts"] >= _SEP_MAX_ATTEMPTS:
+                print(f"[WARNING][SEPARATOR] speaker separation permanently disabled after "
+                      f"{_SEP_MODEL['attempts']} attempt(s): {e}", flush=True)
+            else:
+                print(f"[WARNING][SEPARATOR] load attempt {_SEP_MODEL['attempts']}/{_SEP_MAX_ATTEMPTS} "
+                      f"failed, will retry on next call: {e}", flush=True)
         return _SEP_MODEL["m"]
-    try:
-        from speechbrain.inference.separation import SepformerSeparation
-        _SEP_MODEL["m"] = SepformerSeparation.from_hparams(
-            source="speechbrain/sepformer-wsj02mix", savedir=savedir, run_opts={"device": "cpu"})
-    except Exception as e:  # pragma: no cover
-        _SEP_MODEL["err"] = str(e)
-        _SEP_MODEL["m"] = None
-    return _SEP_MODEL["m"]
 
 
 def separate_two_speakers(vocals: np.ndarray, sr: int, a: float, b: float):
@@ -830,18 +876,25 @@ def plan_clean_windows(lines: list[dict]) -> dict:
 
 
 def gender_from_signals(f0, w2v_g: str, w2v_conf: float, ac_g: str = "U") -> tuple[str, float, str]:
-    """Same decision ladder as v3.5.2 (w2v confidence wired in), returning (gender, confidence, why)."""
-    if w2v_g in ("M", "F") and w2v_conf >= 0.72:
-        return w2v_g, w2v_conf, "w2v_confident"
+    """Canonical gender decision ladder (issue #78).
+
+    This used to disagree with a separate inline ladder in layer_dub_pipeline.py on real inputs:
+    when the acoustic classifier (ac_g) and w2v disagreed and w2v wasn't confident, this function
+    fell straight to a crude F0-only default and silently dropped the acoustic vote, while the
+    inline ladder checked ac_g before that default. The inline ladder's ordering was the more
+    correct one (acoustic/w2v agreement first, then an unclear-pitch-band w2v vote, then a
+    confident w2v-only vote, then an acoustic-only fallback, and only then the F0-only default),
+    so it's reconciled here and the pipeline now calls this function instead of duplicating it.
+    """
+    if ac_g in ("M", "F") and w2v_g in ("M", "F") and ac_g == w2v_g:
+        return ac_g, max(w2v_conf, 0.6), "acoustic_and_w2v_agree"
     if f0 is not None and 150.0 <= f0 <= 185.0 and w2v_g in ("M", "F") and w2v_conf >= 0.55:
         return w2v_g, w2v_conf, "unclear_pitch_w2v"
-    if ac_g in ("M", "F") and w2v_g == ac_g:
-        return ac_g, max(w2v_conf, 0.6), "acoustic_and_w2v_agree"
-    if f0 is not None:
-        return ("F" if f0 >= 175.0 else "M"), 0.5, "pitch_only"
-    if w2v_g in ("M", "F"):
-        return w2v_g, w2v_conf, "w2v_only"
-    return "U", 0.0, "unknown"
+    if w2v_g in ("M", "F") and w2v_conf >= 0.72:
+        return w2v_g, w2v_conf, "w2v_confident"
+    if ac_g in ("M", "F"):
+        return ac_g, max(w2v_conf, 0.5), "acoustic_only"
+    return ("F" if (f0 or 130.0) >= 175.0 else "M"), 0.5, "pitch_only_default"
 
 
 # ============================================================================
@@ -903,6 +956,14 @@ _NAME_STOP = {"Did", "Do", "Does", "Is", "Are", "Was", "Were", "Can", "Could", "
               "I", "The", "A", "An", "Is", "Did", "What", "What's", "Step", "Hey", "Oh", "Champagne", "Snap", "And", "But",
               "You", "We", "He", "She", "It", "They", "No", "Yes", "Why", "How", "Who", "If", "So", "Are", "Do", "Can"}
 
+# Issue #64 (left partially done): this is a hardcoded single-episode special case baked into a
+# shared pipeline module. A per-show config file would be the right home for it, and
+# experiments/layer_pipeline/v3.x/v3.5.3-dev/show_dataset_v353/ has exactly that kind of
+# infrastructure -- but that config layer was never ported into this canonical v3.5.3/ directory,
+# so moving KNOWN_NAME_RESPELL out requires porting/wiring a whole new config-loading layer here
+# first, which is bigger than a small, contained change. Left in place with this comment flagging
+# the risk: if the pipeline is ever pointed at a different show/character named "Um Hye-rin" by
+# coincidence, this respelling would incorrectly apply to them too.
 # Curated respellings that make English TTS say the Korean name consistently. Keyed by canonical spelling.
 KNOWN_NAME_RESPELL = {
     "Um Hye-rin": "Uhm Hyeh-rin",
@@ -1019,6 +1080,14 @@ def apply_name_map_v353(text: str, name_map: dict, for_tts: bool = False) -> str
     return out
 
 
+# Issue #64 (left partially done): same episode-specific-hardcoding concern as KNOWN_NAME_RESPELL
+# above -- these fact groups (death_cause/relationship/daughter/suicide) were written for one
+# specific episode's plot and are baked into this shared module. A per-show config file is the
+# right place, but (as with KNOWN_NAME_RESPELL) the show-dataset config layer needed for that only
+# exists in v3.5.3-dev/show_dataset_v353/, not here, so porting it is bigger than a contained
+# change. Left in place: if this pipeline runs on a different show whose dialogue happens to
+# mention death/relationship/daughter/suicide keywords in an unrelated context, this gate could
+# misfire on content it was never meant to check.
 _FACT_GROUPS = {
     "death_cause": {"ko": ["사인", "사망 원인", "죽음의 원인", "죽은 이유"], "sr": ["узрок", "смрти"],
                     "en": ["cause of death", "cause of her death", "cause of his death", "why did", "how did", "die", "died", "death"]},
@@ -1062,6 +1131,14 @@ def meaning_gate_v353(ref_text: str, cand_text: str, ko_text: str = "", aux_sour
         if "relationship" in src_groups and "death_cause" not in src_groups and "death_cause" in cand_groups \
                 and "relationship" not in cand_groups:
             return False, "fact_changed(source=relationship, candidate=cause_of_death)"
+        # Issue #54: "daughter" and "suicide" were declared fact groups (computed into src_groups/
+        # cand_groups above) but never actually checked -- wire them in with the same
+        # swapped-fact pattern used for death_cause/relationship above.
+        if "daughter" in src_groups and "suicide" in cand_groups and "daughter" not in cand_groups:
+            return False, "fact_changed(source=daughter, candidate=suicide)"
+        if "suicide" in src_groups and "daughter" not in src_groups and "daughter" in cand_groups \
+                and "suicide" not in cand_groups:
+            return False, "fact_changed(source=suicide, candidate=daughter)"
     ref_nums = set(re.findall(r"\d+", ref_text or ""))
     cand_nums = set(re.findall(r"\d+", cand_text or ""))
     if not ref_nums.issubset(cand_nums) and ref_nums:
