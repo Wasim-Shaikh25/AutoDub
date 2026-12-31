@@ -39,8 +39,8 @@ through `v3.6-rca`). Checked all of them:
 
 ## 2. `layer_dub_v34.py` is byte-identical in two actively-maintained locations
 
-`experiments/layer_pipeline/v3.x/v3.5.3/layer_dub_v34.py` (the "M" path) and
-`experiments/layer_pipeline/v3.x/v3.5.3-dev/code/layer_dub_v34.py` (the "D" path) are
+`pipeline/layer_pipeline/v3.x/v3.5.3/layer_dub_v34.py` (the "M" path) and
+`pipeline/layer_pipeline/v3.x/v3.5.3-dev/code/layer_dub_v34.py` (the "D" path) are
 **currently identical** (same MD5), but they are two separate files, not a shared module
 or a symlink — each has to be hand-edited in both places to stay that way.
 

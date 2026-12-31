@@ -100,8 +100,8 @@ Covered by `test_late_line_fix.py::test_fix_is_wired_into_pipeline_copies` (pure
 **Not done in this change, and still needed before this can be marked resolved on item 48:**
 - **Re-score `dash` with real ChatterboxTTS on CPU.** This machine has no `chatterbox-tts`/`demucs`/`whisperx` installed and none of the test clips (`B/bg_search/dash_22s.wav` etc. are "box only, not in git" per `HANDOFF.md` section 8.5). The fix cannot be scored from here; it needs to run on the box (or wherever the CPU scorecard was run before) with:
   ```bash
-  bash experiments/layer_pipeline/v3.x/tools/cpu_scorecard.sh \
-    --code-dir experiments/layer_pipeline/v3.x/v3.5.3 \
+  bash pipeline/layer_pipeline/v3.x/tools/cpu_scorecard.sh \
+    --code-dir pipeline/layer_pipeline/v3.x/v3.5.3 \
     --out-dir /tmp/autodub_v36_dash --label v36_late_fix \
     --scenes dash --recorded-bg --max-tts-calls 6 \
     --frozen-text-cache /tmp/autodub_frozen_text.json

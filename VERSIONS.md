@@ -3,19 +3,52 @@
 This file is the single source of truth for this repo's clean semantic-version scheme
 (MAJOR.MINOR.PATCH, starting at `1.0.0`). It replaces, going forward, the older ad-hoc
 tag scheme (`v3.0`, `v3.1`, ..., `v3.5.3.5`, `exp-v3.6-rca`, etc.) which mixed formats and
-grew hard to follow across `HANDOFF.md`, `experiments/layer_pipeline/v3.x/VERSIONS.md`
+grew hard to follow across `HANDOFF.md`, `pipeline/layer_pipeline/v3.x/VERSIONS.md`
 and `NOTES.md`.
 
 **The old tags and files are not touched or deleted.** They stay as the historical record
 of experimental, feature-by-feature work. This file starts a fresh, append-only ledger for
 every version released from here on, each with one clear explanation.
 
+### 1.11.2 — 2026-12-31
+
+**What this is**: a user-requested structural move, pure mechanical folder relocation with no
+logic changes. `experiments/layer_pipeline/` held the actual shipped/real layer-dubbing pipeline
+code (`v3.0` through `v3.6`, plus `v3.x/` tooling and tests) -- not a throwaway prototype, despite
+being nested under `experiments/`. Moved to a proper top-level location: **`pipeline/layer_pipeline/`**.
+
+- **Why this name**: `src/autodub/` already exists on this branch as a separate, real shipped
+  product (the CLI/audio pipeline: `src/autodub/cli.py`, `src/autodub/pipeline.py`, etc.), so
+  "the pipeline" is ambiguous between two different things. `pipeline/layer_pipeline/` keeps the
+  existing internal name (`layer_pipeline`, used throughout its own docs and code) while moving it
+  out from under `experiments/` and making clear it sits alongside, not inside, `src/autodub/`.
+- Moved every file and subfolder (`git mv`, history preserved): `v3.0/` ... `v3.5.2`, `v3.x/`
+  (including `v3.5.3`, `v3.5.3-dev`, `v3.6`), `scorers/`, `CHANGELOG.md`, `README.md` -- the entire
+  subtree, 434 files.
+  `experiments/` is now empty (nothing else lived there).
+- Updated every literal reference to the old path across the repo: `FINDINGS.md`, `HANDOFF.md`,
+  this file, and the handful of in-tree docs/comments that pointed at the old path
+  (`pipeline/layer_pipeline/README.md`, `CHANGELOG.md`, `v3.x/tools/run_cpu_scorecard.py`,
+  `v3.x/v3.5.3/multi_character_fixes.py`, `v3.x/v3.5.3/test_v353_voice_order.py`,
+  `v3.x/v3.6/NOTES.md`, `v3.x/v3.6/tts_backends.py`). `HANDOFF.md`'s `LP/` shorthand legend now
+  maps to the new path, so every other `LP/`-prefixed reference in that file is already correct.
+  No `.github/workflows/*.yml` or `scripts/*.sh` referenced the old path (checked, none did).
+- No Python import, `sys.path.insert`, or test referenced the old path as a string -- every
+  `sys.path` manipulation in the moved tree is relative to `__file__`, so no import was broken by
+  the move.
+- Verified: every moved `.py` file (169 total) still parses (`ast.parse`); the full test suite
+  from the new location (`pytest pipeline/layer_pipeline/v3.x/v3.5.3 pipeline/layer_pipeline/v3.x/v3.6`)
+  reproduces the exact same **86 passed, 3 skipped** as immediately before the move.
+- This is purely the folder move. It does not touch item 85 (splitting `layer_dub_pipeline.py`
+  into smaller files) or items 88/89 (merging the `M`/`D` duplicate code paths) -- those stay
+  separate, later passes.
+
 ### 1.11.1 — 2026-12-31
 
 **What this is**: a batch of smaller, independent, well-specified bug fixes found during the
 `docs/issues-tracker` audit (`ISSUES.md`), scoped deliberately to logic fixes made in place (no
 folder moves / file renames / module consolidation -- that's the next pass, building on this
-fixed baseline). All fixes are in `experiments/layer_pipeline/v3.x/v3.5.3/` unless noted.
+fixed baseline). All fixes are in `pipeline/layer_pipeline/v3.x/v3.5.3/` unless noted.
 
 - **#52 (H3)**: `nonverbal_translation_guard_v353` was mutable module-global state on
   `layer_dub_base.py`, so two concurrent `run_pipeline()`-equivalent calls in one process could
@@ -276,8 +309,8 @@ break the `v3.2` reproducibility baseline (`HANDOFF.md` item 18).
 **Status: current stable**
 
 **What this is**: naming-cleanup refactor of the actively-maintained experimental
-pipeline code under `experiments/layer_pipeline/v3.x/v3.5.3/` (`M`) and
-`experiments/layer_pipeline/v3.x/v3.5.3-dev/code/` (`D`), plus the handful of
+pipeline code under `pipeline/layer_pipeline/v3.x/v3.5.3/` (`M`) and
+`pipeline/layer_pipeline/v3.x/v3.5.3-dev/code/` (`D`), plus the handful of
 dev-session analysis scripts directly under `v3.5.3-dev/`. Every file whose name baked
 in a version number or a meaningless numeric prefix (`layer_dub_v34.py`,
 `layer_dub_v35.py`, the ~dozen `v353_*.py` / `v352_*.py` / `v35_*.py` modules, and
@@ -290,7 +323,7 @@ and `v3.6/NOTES.md` were updated to the new names. Full old -> new mapping table
 what was verified are in the `refactor/naming-cleanup` PR description.
 
 **Why PATCH**: pure identifier rename with no behavior change — confirmed by running
-`experiments/layer_pipeline/v3.x/v3.6/test_late_line_fix.py` and both
+`pipeline/layer_pipeline/v3.x/v3.6/test_late_line_fix.py` and both
 `test_nonverbal_classifier.py` copies (M and D) before and after, all passing
 identically, and by `ast.parse`-checking every touched `.py` file. On-disk data-artifact
 filenames the renamed scripts read or write (`dry_run_v353.json`, `preflight_v353.log`,
@@ -371,7 +404,7 @@ handoff calls a feature vs. a fix is.
 **What this is**: corresponds to old tag `v3.5.3.1` (commit `248090a`, "Merge v3.5.3.1
 (PR #41)"): initializes the `v3.5.3` line from `v3.5.2`, adding the full-column
 scorecard and the preflight rule (handoff items 29 and 46: "scorecard gate" / "full CPU
-scorecard"). This is also where `experiments/layer_pipeline/v3.x/v3.5.3/` and the
+scorecard"). This is also where `pipeline/layer_pipeline/v3.x/v3.5.3/` and the
 parallel `v3.x/v3.5.3-dev/code/` dev line both begin.
 
 **Why MINOR**: a genuine new capability (the full-column scorecard and a new preflight
@@ -404,7 +437,7 @@ labeled "snapshot"). This is the largest single step in the whole `v3.2`→`v3.6
 history by far (139 files, ~144k lines changed) — it's the real architectural
 successor to the `v3.2`-era pipeline: emotion matching, a frozen ledger, threaded
 silence-chunking, WavLM-based voice lock, and the per-show character dataset all land
-here (`experiments/layer_pipeline/v3.5/`).
+here (`pipeline/layer_pipeline/v3.5/`).
 
 **Why MINOR, despite the size**: semver's MAJOR is reserved for *breaking* changes, not
 large ones, and `v3.5` deliberately keeps `--baseline v3.2` working (see `HANDOFF.md`
@@ -417,7 +450,7 @@ correction with no new capability" (PATCH) matters here.
 ### 1.2.0 — 2026-12-30
 
 **What this is**: corresponds to old tag `v3.4` (commit `773ef3d`, "Merge v3.4 (PR #37)").
-Adds the `v3.4` experimental pipeline snapshot (`experiments/layer_pipeline/v3.4/`,
+Adds the `v3.4` experimental pipeline snapshot (`pipeline/layer_pipeline/v3.4/`,
 `layer_dub_v34.py` and support files) on top of `1.1.0`.
 
 **Why MINOR**: another additive snapshot, same reasoning as `1.1.0` — no behavior change
@@ -433,7 +466,7 @@ was flagged as a drift risk, not fixed in this backfill.
 
 **What this is**: corresponds to old tag `v3.3` (commit `7fdba01`, "Merge v3.3 (PR #36)",
 content identical to feature-branch tip `exp-v3.3`). Adds the `v3.3` experimental pipeline
-snapshot (`experiments/layer_pipeline/v3.3/`, `layer_dub_v33.py` and its support files) on
+snapshot (`pipeline/layer_pipeline/v3.3/`, `layer_dub_v33.py` and its support files) on
 top of the `v3.2`/`1.0.0` baseline.
 
 **Why MINOR**: a new, additive pipeline snapshot — nothing from `1.0.0` was removed or
@@ -459,6 +492,6 @@ version number always means a later, intentionally-released state of the main pi
 nothing more has to be inferred from tag names or cross-referenced across three documents.
 
 **Contains**: everything on `main` as of the `v3.2` merge — see
-`experiments/layer_pipeline/v3.2/` for the code, and `HANDOFF.md` line 179 /
-`experiments/layer_pipeline/v3.x/VERSIONS.md` for the original write-up of what `v3.2` is
+`pipeline/layer_pipeline/v3.2/` for the code, and `HANDOFF.md` line 179 /
+`pipeline/layer_pipeline/v3.x/VERSIONS.md` for the original write-up of what `v3.2` is
 and why it was the reference point.

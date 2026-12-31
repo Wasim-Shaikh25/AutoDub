@@ -958,7 +958,7 @@ _NAME_STOP = {"Did", "Do", "Does", "Is", "Are", "Was", "Were", "Can", "Could", "
 
 # Issue #64 (left partially done): this is a hardcoded single-episode special case baked into a
 # shared pipeline module. A per-show config file would be the right home for it, and
-# experiments/layer_pipeline/v3.x/v3.5.3-dev/show_dataset_v353/ has exactly that kind of
+# pipeline/layer_pipeline/v3.x/v3.5.3-dev/show_dataset_v353/ has exactly that kind of
 # infrastructure -- but that config layer was never ported into this canonical v3.5.3/ directory,
 # so moving KNOWN_NAME_RESPELL out requires porting/wiring a whole new config-loading layer here
 # first, which is bigger than a small, contained change. Left in place with this comment flagging

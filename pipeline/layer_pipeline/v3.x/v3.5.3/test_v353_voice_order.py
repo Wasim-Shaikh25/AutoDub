@@ -7,7 +7,7 @@ These tests exercise the pure decision logic (voice_fingerprint_gate.py) and the
 WavLM, or any other model weights, so they can run anywhere this repo's dependencies are installed.
 
 A full end-to-end check (real audio cloning quality, UTMOS, back-ASR) still needs a CPU scorecard run
-with real ChatterboxTTS (experiments/layer_pipeline/v3.x/tools/cpu_scorecard.sh) or a GPU listen; that is
+with real ChatterboxTTS (pipeline/layer_pipeline/v3.x/tools/cpu_scorecard.sh) or a GPU listen; that is
 explicitly NOT claimed to be covered here.
 """
 import numpy as np

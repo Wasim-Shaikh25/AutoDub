@@ -11,7 +11,7 @@
 
 ## State at handoff (2026-12-30)
 
-This document was written at the start of a planned 30-hour push, while other jobs were still committing in parallel. Merges and fixes may be partially complete. Before starting, pull the branch and check `git tag`, `git log --oneline --decorate`, `experiments/layer_pipeline/v3.x/VERSIONS.md`, and the [PR list](https://github.com/Wasim-Shaikh25/AutoDub/pulls?q=is%3Apr) for the latest state. Do **not** merge PR #32: it tested worse.
+This document was written at the start of a planned 30-hour push, while other jobs were still committing in parallel. Merges and fixes may be partially complete. Before starting, pull the branch and check `git tag`, `git log --oneline --decorate`, `pipeline/layer_pipeline/v3.x/VERSIONS.md`, and the [PR list](https://github.com/Wasim-Shaikh25/AutoDub/pulls?q=is%3Apr) for the latest state. Do **not** merge PR #32: it tested worse.
 
 ### Update log
 
@@ -26,7 +26,7 @@ When updating, append rows to the tables, add a dated subsection for new results
 
 | Alias | Path |
 |---|---|
-| `LP/` | `experiments/layer_pipeline/` in the repo |
+| `LP/` | `pipeline/layer_pipeline/` in the repo |
 | `M/` | `LP/v3.x/v3.5.3/` — current incremental, tagged code |
 | `D/` | `LP/v3.x/v3.5.3-dev/` — monolithic development version with all v3.5.3 features |
 | `B/` | `/workspace/autodub-k2/user_5min/layer_test/runpod_layer_v35/` — box only, not fully in git |
@@ -407,15 +407,15 @@ Run from the repo root. The wrapper hides CUDA, uses the offline cache `/workspa
 
 ```bash
 cd /workspace/gitver/AutoDub
-bash experiments/layer_pipeline/v3.x/tools/cpu_scorecard.sh \
-  --code-dir /workspace/gitver/AutoDub/experiments/layer_pipeline/v3.x/v3.5.3 \
+bash pipeline/layer_pipeline/v3.x/tools/cpu_scorecard.sh \
+  --code-dir /workspace/gitver/AutoDub/pipeline/layer_pipeline/v3.x/v3.5.3 \
   --out-dir /tmp/autodub_cpu_run --label my_run \
   --scenes party,dash --recorded-bg --max-tts-calls 6 \
   --frozen-text-cache /tmp/autodub_frozen_text.json
 
 # v3.2 golden reproduction
-bash experiments/layer_pipeline/v3.x/tools/cpu_scorecard.sh \
-  --code-dir /workspace/gitver/AutoDub/experiments/layer_pipeline/v3.x/v3.5.3 \
+bash pipeline/layer_pipeline/v3.x/tools/cpu_scorecard.sh \
+  --code-dir /workspace/gitver/AutoDub/pipeline/layer_pipeline/v3.x/v3.5.3 \
   --out-dir /tmp/autodub_v32 --label golden --scenes party --baseline v3.2
 ```
 
@@ -426,7 +426,7 @@ All flags: `--code-dir`, `--out-dir` (required); `--scenes` (default `party,dash
 ```bash
 cd /workspace/gitver/AutoDub
 CUDA_VISIBLE_DEVICES="" HF_HOME=/workspace/hf_cache_v353 \
-  /workspace/autodub-test/.venv/bin/python experiments/layer_pipeline/v3.x/v3.5.3/preflight_check.py \
+  /workspace/autodub-test/.venv/bin/python pipeline/layer_pipeline/v3.x/v3.5.3/preflight_check.py \
   --out-dir /tmp/autodub_preflight --report /tmp/autodub_preflight/report.json \
   --log /tmp/autodub_preflight/preflight.log
 ```
