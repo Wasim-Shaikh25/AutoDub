@@ -486,3 +486,152 @@ stub 88→?, diarize/intelligibility/prosody/qa/stages touched too.
 ### `audio/hwcodec.py` (73 lines) — read in full
 - Purpose: lru_cached NVDEC/NVENC probes + encoder pick.
 - Findings: none found.
+### `audio/intelligibility.py` (373 lines) — read in full
+- Purpose: post-TTS back-check — WER/overlap via injected/faster-whisper/signal
+  transcriber; take picking; safer-retry temperature.
+- Findings:
+  - **F-031** (HIGH, confirmed, lang-generalization): `_WORD_RE = [A-Za-zÀ-ÿ0-9']+` is
+    Latin-only → `normalize_words` returns [] for Korean/Japanese/Arabic/etc. Then:
+    ref=[] & hyp=[] → `word_error_rate` returns 0.0; `word_overlap_ratio` returns 1.0;
+    transcript non-empty → no reasons → `ok=True`, score=1.0. **The intelligibility
+    gate silently auto-passes every non-Latin target** regardless of what TTS said.
+    Directly undermines the lang-generalization goal. Module docstring addresses the
+    model-name choice but not the tokenizer.
+  - **F-032** (medium, confirmed, lang-generalization): THREE surviving
+    `target_lang: str = "en"` defaults PR #91 missed —
+    `check_intelligibility` (:137), `_load_whisper_model_locked` (:303),
+    `_whisper_transcribe` (:347). Contradicts PR #91's "no silent English default"
+    claim (same class as asr/hallucination.py:140). Whether they matter depends on
+    call sites threading settings.target_lang — check synthesize.py.
+  - `_signal_fallback` expected-duration math uses the same Latin-only `normalize_words`
+    → wrong blabber bounds for non-Latin lines (minor; folds into F-031).
+  - `safer_retry_temperature` — verify caller exists (check selection/synthesize).
+
+### `audio/intensity.py` (140 lines) — read in full
+- Purpose: RMS/dB helpers, active-speech RMS, layer-aware dialogue target dB, match.
+- Findings: none found (floor/SMR constants carry rationale comments).
+### `audio/io.py` (66 lines) — read in full
+- Purpose: soundfile WAV read/slice/write + mono/stereo helpers.
+- Findings: none found (`save_wav` peak-normalizes >1.0 — documented behavior).
+
+### `audio/loudness.py` (75 lines) — read in full
+- Purpose: ebur128 integrated-LUFS + true-peak measure; target LUFS resolution.
+- Findings:
+  - nit (suspected): `resolve_target_lufs` line 57 `mode == "fixed" or
+    explicit_lufs is not None and mode == "fixed"` — second clause redundant
+    (A or A·B ≡ A); explicit_lufs silently ignored in "match" mode — possible
+    intent for it to always win. Low.
+  - `match_loudness` uses single-pass `apply_loudnorm`, whose own docstring in
+    ffmpeg.py flags dynamic pumping — check which caller uses single vs two-pass.
+
+### `audio/mix.py` (560 lines) — read in full
+- Purpose: multi-bus mix (music/SFX bed, bg + fg dialogue layers, ducking, relevel,
+  anchor lift, recovered laughs, master bus, two-pass loudness).
+- Findings:
+  - Module docstring + comment say "background English"/"leftover Korean speech" —
+    stale language-specific wording post-generalization (doc-mismatch nit; listed in
+    lang section).
+  - **F-033** (nit, confirmed, dead-code): `clear_clip_cache()` is a no-op returning
+    None — called at mix_timeline:103 but does nothing (cache invalidated by mtime
+    tokens in `_load_clip` instead). Vestigial.
+  - `_duck` helper (line 527) appears uncalled within the file — verify call sites.
+  - `_place_mask_only` loads full clip audio just for length — waste (nit).
+  - `_box_sum_same` "equivalent to np.convolve(...,'same')" claim is off by a half-
+    sample for even widths (left/right pad asymmetry) — harmless for masks (nit).
+## Package: `audio/` (part 2)
+
+### `audio/neural_gender.py` (81 lines) — read in full
+- Purpose: optional HF wav2vec2 gender classifier voter; abstains when unavailable.
+- Findings: none found (label parsing tolerant; conf gate; resample helper shared).
+
+### `audio/overlap_audio.py` (322 lines) — read in full (unwired by design — analysis input)
+- Purpose: SepFormer per-stream separation inside overlapping-dialogue windows, for
+  feature extraction only; reuses char_stems' model/cache; every rejection path falls
+  back to raw mixture.
+- Findings:
+  - nit (suspected): ungrouped-item bucketing in `split_all_overlap_groups` is
+    pairwise-anchored, not transitive — A∩B and B∩C with A∩C=∅ leaves C ungrouped.
+    Edge case; only affects analysis quality, not timing.
+  - The fixed-2-source model's 1:1 rejection for 3+-speaker groups is correctly
+    guarded; embedding refinement has mutual exclusion.
+
+### `audio/pitch.py` (177 lines) — read in full
+- Purpose: semitone math, child-voice clamps, rubberband→pyrubberband→resample fallback.
+- Findings: none found (fallback is duration-preserving by construction; documented).
+
+### `audio/prosody.py` (376 lines) — read in full
+- Purpose: per-line prosody features (intensity class, f0 contour/tone, cadence,
+  internal pauses) + TTS-param mapping + pause-aware text splitting.
+- Findings:
+  - `split_target_text_on_pauses` whitespace-only — docstring explicitly documents the
+    non-space-delimited-script limitation (ja/zh/th). HONEST doc — contrast with qa.py
+    which has the same dependency undocumented (F-034).
+
+### `audio/qa.py` (527+2 lines) — read in full
+- Purpose: per-line dubbed-vs-original comparison (WER/intelligibility, gender, pace,
+  drift, prosody, intensity) → needs_resynth; mix-region repair; sanity checks.
+- Findings:
+  - **F-034** (medium, confirmed, lang-generalization): `translation_sanity`'s
+    word-count gates use `stripped.split()` (whitespace). For non-space-delimited
+    targets (ja/zh/th) every line → ≤1 word → `word_count_mismatch` false-positives
+    on any line ≥2.0s (→ needs_resynth loops), and the over-word-count gate can never
+    fire (under-detection). Same class as prosody's splitting limit, but undocumented.
+  - **F-035** (low, confirmed, lang-generalization): 4th surviving
+    `target_lang: str = "en"` default — `compare_vocal_layers` (:232). It does forward
+    to `check_intelligibility`, so wrong only if the caller omits the arg; check
+    caller in assemble/qa stage.
+  - `audit_segment_sync` overlap only counted when `same_speaker` — deliberate
+    (different speakers may overlap by design); documented behavior.
+
+### `audio/roomtone.py` (163 lines) — read in full
+- Purpose: quietest-grain room tone, region fill with equal-power edges, digital-zero
+  hole detection.
+- Findings: none found.
+
+### `audio/speaker_age.py` (383 lines) — read in full (PR-91 rewritten voter)
+- Purpose: per-speaker age-group fusion — child rule, LLM text cues, optional
+  neural/face voters; MIN_AGE_EVIDENCE gating.
+- Findings:
+  - PR-91 LLM voter verified: `llm_text_age_votes` reads real dialogue text through
+    `llm_adapter.complete_json`, abstains on None/failure, weight = min(3, 1.5*conf).
+    Honest implementation, matching its docstring's stated tradeoffs.
+  - `_WORD_AGES`/`label_to_group` are English — but they parse HF model LABELS, not
+    transcripts — correct scoping, not a lang violation (verified).
+  - `voter.is_age_voter` attribute routing used by `temporary_voters` ✓.
+
+### `audio/speaker_eval.py` (125 lines) — read in full
+- Purpose: CLI scoring of fused gender/age vs a hand-written cast file.
+- Findings: none found.
+
+### `audio/speaker_evidence.py` (408 lines) — read in full
+- Purpose: multi-voter gender fusion (F0, formant F3 LPC, text kinship terms, neural,
+  face, overrides).
+- Findings:
+  - **F-036** (medium, confirmed, lang-generalization asymmetry): Korean kinship-term
+    regexes `오빠|언니`/`형|누나` remain hardcoded and applied unconditionally to segment
+    text. For non-Korean sources they silently contribute zero votes — so the gender
+    text voter exists only for Korean input while PR #91 gave the *age* voter an
+    LLM-based language-agnostic path. Inconsistent depth of generalization; docstring
+    still says "source-language text" (honest), so classified as incomplete
+    generalization rather than a hidden bug.
+  - `temporary_voters` correctly partitions age vs gender voters via `is_age_voter`.
+  - `_resample_lowpass` anti-aliasing rationale documented (real past bug).
+
+### `audio/vad.py` (286 lines) — read in full
+- Purpose: energy/onset VAD — frame envelopes, adaptive threshold, region detection,
+  onset/offset snapping, window subtraction.
+- Findings: docstring "real Korean speech" — stale wording (lang-section cosmetic).
+  `uncovered_speech_regions` keeps `cover_ratio` param as no-op for call-site compat —
+  honest annotation.
+
+### `audio/voice_identity.py` (263 lines) — read in full
+- Purpose: WavLM-SV voice registry + 3-branch per-line decision + collision/identity
+  checks. Replaces VoiceBank.
+- Findings: RECALIBRATION caveat is honest and load-bearing (MATCH_COS=0.82 named
+  placeholder). `put` appends without dedup — per-episode fine (nit). WavLM load
+  cached at module level.
+
+### `audio/voice_reference.py` (306 lines) — read in full
+- Purpose: reference-clip selection + expressiveness scoring + mis-assignment/f0
+  outlier flags + SNR double-denoise (item-25 fix).
+- Findings: none found (constants carry provenance; denoise uses scipy, gated).
