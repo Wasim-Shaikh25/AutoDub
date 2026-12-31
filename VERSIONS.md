@@ -10,6 +10,78 @@ and `NOTES.md`.
 of experimental, feature-by-feature work. This file starts a fresh, append-only ledger for
 every version released from here on, each with one clear explanation.
 
+### 1.14.0 — 2026-12-31
+
+**What this is**: Phase C of the `pipeline/layer_pipeline` -> `src/autodub` unification plan
+(`pipeline/layer_pipeline/UNIFICATION_PLAN.md`) — timing/sync late-line ceiling + emotion
+fusion architecture. MINOR, not PATCH: new capabilities (a real placement-layer late-tolerance
+ceiling, overlap-window analysis-audio separation, a multi-model emotion-fusion architecture,
+and a real acoustic dims model), not a bugfix to existing behavior.
+
+- **`src/autodub/sync/engine.py`** — `SyncConfig` gains `late_tolerance_ms` (default 150) and
+  `late_line_policy` (`"strict"`/`"legacy"`), the real placement-layer ceiling Phase B's
+  `tts/timing_guard.py` left as a pre-placement, duration-only approximation
+  (`fits_available_window`) because the Stage 5 TTS-guard loop runs before `plan_placements()`
+  computes any line's absolute `placed_start`/`placed_end`. `_enforce_gaps_and_overlap` now
+  folds this ceiling in as a dedicated post-check (via `tts.timing_guard.compute_hard_max_end`,
+  now parameterized with a `late_tolerance_s` argument instead of a hardcoded constant), applied
+  unconditionally -- including for genuinely overlapping distinct-speaker lines, where the prior
+  gap-based `max_end` logic deliberately skipped enforcement entirely (exactly item 48's original
+  bug shape) -- except when a line's status is `"natural_extend"`: that status means the line
+  legitimately borrowed real adjacent silence under `mode="natural"`, a src/autodub capability
+  with no equivalent in layer_pipeline's source architecture, and applying the ceiling there
+  would silently disable that already-tested feature rather than fix a timing bug. See
+  `SyncConfig`'s own docstring comment for the full reasoning, and this phase's PR description
+  for why that exemption was the conservative choice on a genuine design ambiguity. New
+  regression tests in `tests/test_sync.py` port items 48/69's scenarios at the engine
+  integration level (`test_late_tolerance_caps_overlapping_line_item_48`,
+  `test_late_tolerance_legacy_policy_allows_looser_overlap_cap`,
+  `test_late_tolerance_does_not_suppress_natural_extend`,
+  `test_late_tolerance_disabled_when_zero`); the original items 48/69 unit-level cases already
+  live in `tests/test_timing_guard.py` since Phase B.
+- **`src/autodub/config.py`** / **`stages/synthesize.py`** — `Settings.late_tolerance_ms` (150)
+  and `Settings.late_line_policy` (`"strict"`) wired through `sync_config_from_settings`.
+- **New `src/autodub/audio/overlap_audio.py`** — ported `pipeline/layer_pipeline`'s
+  `v3.x/v3.6/overlap_speaker_split.py` (ISSUES.md item 31): SepFormer-based separation of an
+  overlapping-lines' shared audio window, for *analysis* input cleanup (ASR fallback,
+  gender/age, emotion, speaker-embedding), not timing/placement -- complementary to
+  `sync.engine`'s placement-level overlap allowance. Reuses Phase A's
+  `audio/char_stems.py`'s existing SepFormer loader and cache (`load_sepformer`/
+  `separate_region`) rather than loading a second, independent separator instance, per this
+  phase's own review of Phase A's module. Ported the orchestration (grouping, onset-order
+  assignment, 3+-speaker guard, distinctness rejection) and its test cases into
+  `tests/test_overlap_audio.py`.
+- **New `src/autodub/emotion_fusion.py`** — ported `pipeline/layer_pipeline`'s
+  `v3.x/v3.5.3/emotion_fusion.py:fuse_emotion()` (ISSUES.md items 65/76): a priority-chain
+  fusion of SenseVoice (category owner), emotion2vec (low-confidence tie-breaker), and
+  WavLM-dims (intensity + confidence-gated polarity override via the item 65/76 fix's
+  `DIMS_OVERRIDE_MIN_VAL_Z=0.55`, kept as a distinct constant from `dims_polarity()`'s own
+  `margin=0.35` -- collapsing them back into one threshold would silently reintroduce the bug).
+  Deliberately placed as a flat sibling module, not a `src/autodub/emotion/` package: the
+  unification plan's own section-2 tree diagram lists both `emotion.py` (unchanged) and a new
+  `emotion/fusion.py` as siblings, which Python's import system cannot represent (a module and
+  a package cannot share one name under the same parent); `emotion.py` is imported as a flat
+  module from well over a dozen call sites, so renaming it to make room for the literal package
+  layout was rejected as unnecessary, risky churn. Does NOT replace or get wired into
+  `emotion.py`'s `classify_line_emotion()` (that taxonomy is already wired to this repo's real
+  TTS backends); `to_autodub_emotion()` provides the explicit alias mapping the plan calls for,
+  reusing `emotion.normalize_emotion()`'s existing fallback rather than inventing a parallel
+  one, since `fuse_emotion()`'s real output domain (7 base SER categories + unknown/other) turns
+  out to already overlap identically with `EMOTIONS`' real-category members -- the plan's own
+  cited taxonomy-mismatch example (`"sarcastic"`/`"determined"`/`"playful"` vs.
+  `"pleading"`/`"laughing"`/`"sighing"`) belongs to a *different*, fuller layer_pipeline taxonomy
+  (its scene-level/non-verbal classifiers, Phase D scope), not to `fuse_emotion()` itself. New
+  tests in `tests/test_emotion_fusion.py` (no upstream test file existed to port; these are new,
+  written against the item 65/76 fix's documented behavior).
+- **New `src/autodub/audio/emotion_dims.py`** — ported `load_emo_dim_model`/`predict_emo_dim`
+  (wrapping `audeering/wav2vec2-large-robust-12-ft-emotion-msp-dim`), a real learned
+  arousal/dominance/valence model with nothing comparable in this repo before (only the
+  hand-tuned heuristic `emotion.score_vocal_arousal`). Not wired into any pipeline call site in
+  this phase (Phase D). New tests in `tests/test_emotion_dims.py`.
+- **Git-history investigation (Korean-timestamp-to-frame-alignment regression check, per the
+  repo owner's explicit request this session)**: see this phase's PR description for the full
+  write-up and cited commits/diffs.
+
 ### 1.13.0 — 2026-12-31
 
 **What this is**: Phase B of the `pipeline/layer_pipeline` -> `src/autodub` unification plan
