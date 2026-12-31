@@ -635,3 +635,124 @@ stub 88→?, diarize/intelligibility/prosody/qa/stages touched too.
 - Purpose: reference-clip selection + expressiveness scoring + mis-assignment/f0
   outlier flags + SNR double-denoise (item-25 fix).
 - Findings: none found (constants carry provenance; denoise uses scipy, gated).
+## Package: `server/`
+
+### `server/__init__.py` (3 lines) — re-export `app`; none.
+
+### `server/app.py` (417 lines) — read in full
+- Purpose: FastAPI UI backend — token auth (header/cookie), media-root browsing with
+  traversal guard, upload handling, job CRUD, SSE events, artifact downloads.
+- Findings:
+  - **Contract check (CLI↔server↔Settings)**: `create_job`'s config dict is a subset
+    of `JOB_SETTING_KEYS` plus `resume`/`pick_dense_window` (consumed by jobs.py
+    directly, not Settings) — correct. `scene_cuts` form → `scene_cut_avoid` key ✓.
+    JOB_SETTING_KEYS also supports `retry_attempts`, `ffmpeg_timeout_s`,
+    `bg_speech_snr_db` (not form-exposed — plumbing superset, fine).
+    Form defaults `source_lang="ko"`, `target_lang="en"` — UI defaults, acceptable.
+    Cross-check each JOB_SETTING_KEYS entry exists as a real Settings field
+    (extra="ignore" drops unknowns silently — F-001) → Settings audit section.
+  - nit (low, security): auth cookie `secure=False` — intentional for a LAN/HTTP
+    tool but token rides plaintext if exposed; documented tradeoff (samesite=strict
+    + httponly mitigate CSRF/XSS).
+  - nit: `/api/auth` POST has no rate-limiting on token brute force (LAN product).
+
+### `server/jobs.py` (252 lines) — read in full
+- Purpose: in-process single-worker job queue with disk persistence + redaction.
+- Findings:
+  - **F-037** (low, confirmed, bug): `_persist` writes `public_job_dict(job)` whose
+    config is redacted — a queued job resubmitted after server restart loses a
+    *custom* `llm_api_key` (resolve falls back to server key/empty). Degradation,
+    not leak (custom URL never receives server key — the guard holds both ways).
+  - `resolve_job_llm_credentials` verified: client URL + no key → empty key, never
+    the server's key at someone else's host. And `settings_from_job_config`
+    re-asserts the resolved key after env-refill — the load-bearing comment is real.
+  - `settings_from_job_config` called twice (create-time validation + run-time) —
+    consistent.
+## Package: `stages/`
+
+### `stages/__init__.py` — re-exports; none.
+
+### `stages/extract.py` (152) — read in full
+- Purpose: stage 1 — audio extract + Demucs 4-stem split + stub mode.
+- Findings: OOM→CPU retry is real; refuses Korean-mix fallback (honest fail). Music bus
+  = bass+other when stems exist (mix.py treats missing stems correctly). none found.
+
+### `stages/assemble.py` (291) — read in full
+- Purpose: stage 6 — bleed suppression, cinema blend, mix_timeline call, QA hook,
+  SRT exports, mux, flow report, outputs.
+- Findings:
+  - `clip_fade_ms=settings.cinema_fade_ms if cinema_blend else 12` — clip edge fade
+    piggybacks on the cinema setting; check cinema_fade_ms default vs 12ms clip
+    norm (suspected nit — a long cinema fade eats line edges).
+  - `speech_windows` falls back to segment windows when vad_alignment missing ✓ —
+    but in chunk mode the *copied* vad_alignment.json exists with whole-episode
+    times (F-003 — the fallback never triggers, wrong windows used).
+  - Flow report runs AFTER QA repairs (mixed is the repaired file) ✓ correct order.
+  - `resolve_target_lufs(mode=settings.loudness_mode, explicit=…only if fixed)` —
+    consistent with loudness.py's dead clause (F-029-adjacent nit holds).
+
+### `stages/speakers.py` (235) — read in full
+- Purpose: stage 3 — reuse stage-2 clustering, apply overrides, build refs, write
+  line clips, optional VoiceIdentityRegistry.
+- Findings: none found (registry same-gender + conflict guard; chunk-aware
+  speakers_needing_review `only=` filter; honest docstring about moved code).
+
+### `stages/transcribe.py` (613) — read in full
+- Purpose: stage 2 — whisperx→faster-whisper ASR, hallucination filter, 3-layer
+  classify (×3 call sites, all threading settings), subtitle discovery/crosscheck,
+  VAD align, bg-speech discovery, speaker assignment + evidence.
+- Findings:
+  - `_stub_transcribe` emits hardcoded Korean text — stub-only, acceptable (note).
+  - `_faster_whisper_transcribe` passes `language=language` where language may be
+    `"auto"` (whisper_code("auto")→"auto"); faster-whisper rejects "auto" —
+    `_bg_transcribe_fn` correctly maps auto→None but this path does not.
+    Suspected bug for source_lang="auto" (medium-suspected, F-038).
+  - `classify_vocal_layers` defaults (-1.0/0.45) never used in production — all
+    three call sites thread settings (-1.2/0.65) → F-030 downgraded to footgun.
+  - `is_hallucinated_segment` re-check on target-sub lines correctly threads
+    settings thresholds ✓.
+  - `llm_adapter` wired to assign_speakers when age_estimation ✓ (PR-91 verified).
+
+### `stages/translate.py` (558) — read in full
+- Purpose: stage 4 — batched translation + cache + nonverbal skip + condense +
+  context polish + LLM verify.
+- Findings:
+  - `(settings.target_lang or "en").lower().startswith("en")` — another `or "en"`
+    literal gating condense (harmless — English-specific condenser; the gate is
+    the point). Lang-section item.
+  - `_repair_is_worse` whitespace word counts — same non-space-script issue (folds
+    into F-034 class).
+  - `apply_llm_vram_guard(settings)` called at :37 and again :493 — check
+    idempotence in llm_budget (nit).
+  - `_resolve_stage4_llm_verify` mutates settings.llm_verify — per-job settings
+    copy makes it safe; note.
+
+### `stages/synthesize.py` (2254) — read in full
+- Purpose: stage 5 — prep (prosody/refs/emotion), parallel TTS, runaway/
+  intelligibility/voice-identity guards, dialogue variants, rewrite loop, fit
+  (stretch+level+envelope+pitch), placement planning, sync_report.
+- Findings:
+  - `select_best_of_n` IS wired (line 1862) — with an accurate comment: no
+    gate-2/3/4 data attached yet so it currently degrades to pick_best_take's
+    ranking. Answers the user's selection question: real call site, gates
+    unfed. tts_identity_gate IS wired too (Phase B done per docstring).
+  - `check_intelligibility`/`compare_vocal_layers` call sites all pass
+    `target_lang=settings.target_lang` → F-032/F-035 dormant defaults.
+  - All variant/rewrite calls thread `target_lang=settings.target_lang` — no
+    literals (PR-91 verified end-to-end).
+  - `_resynthesize_paused_line` discards its `tts` param (`_ = tts`) then calls
+    the batch helper without it → builds cached TTS anyway; misleading dead
+    param (nit).
+  - Turbo intelligibility retry: `attempt >= retries` → last attempt switches to
+    standard Chatterbox (asymmetric fallback, documented in comment ✓).
+  - `_paused_line_needed` whitespace word-count gate (minor, F-034 class).
+  - Comment "Keep tiny.en cached" — stale EN wording (cosmetic).
+  - QA-resynth exaggeration=0.78/cfg=0.38 hardcoded — calibrated constant (nit).
+
+### `stages/qa.py` (822) — read in full
+- Purpose: stage 6.5 — duration match, clarity/intensity/layer compare, region
+  repairs, bounded resynth via build_expressive_tts, splice, report.
+- Findings:
+  - `repair_translations_before_tts` verified: sanity→retranslate→verify chain.
+  - splice keeps fg/mixed stems consistent; rejected-overlap path honored.
+  - `emotion = "angry"` guess for intensity/prosody mismatches — heuristic (nit).
