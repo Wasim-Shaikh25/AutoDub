@@ -10,6 +10,63 @@ and `NOTES.md`.
 of experimental, feature-by-feature work. This file starts a fresh, append-only ledger for
 every version released from here on, each with one clear explanation.
 
+### 1.11.3 — 2026-12-31
+
+**What this is**: consolidates the `v3.5.3` (M) and `v3.5.3-dev/code` (D) duplicate-code-path
+problem flagged in `ISSUES.md` items **#88** and **#89** — several modules were hand-maintained
+byte-for-byte identical in two places, which already caused one real bug this session (a 4-bit
+Qwen quantization change had to be manually re-applied twice because nobody realized both copies
+existed). No logic changed; this is a pure code-location/import refactor plus documentation.
+
+- **Consolidated (moved to one shared location, `pipeline/layer_pipeline/v3.x/_shared/`)**,
+  after verifying each pair byte-for-byte identical: `baseline_compat.py`, `char_stems.py`,
+  `compare_timing_report.py`, `emotion_speaker_detectors.py`, `pipeline_ledger.py`,
+  `voice_fingerprint_gate.py`, `voice_reference_fallback.py`. Both lines' entry points
+  (`layer_dub_pipeline.py`), the D-line's root-level analysis scripts
+  (`analyse_lines.py`/`analyse_lines_extended.py`/`check_bg0004.py`/`dry_run.py`/
+  `proto_char_stems.py`/`build_voice_refs.py`), and both lines' pytest collection (via two new
+  `conftest.py` files) were updated to add `_shared/` to `sys.path` alongside each line's own
+  directory. See `pipeline/layer_pipeline/v3.x/_shared/README.md` for the full import-wiring
+  map.
+- **Byte-identical but deliberately kept duplicated** (not moved, with the reason documented at
+  the top of each file and in `_shared/README.md`): `preflight_check.py` (self-locating via
+  `Path(__file__).resolve().parent` — moving it would change which directory it inspects and
+  writes to) and `test_nonverbal_classifier.py` (imports the genuinely-diverged
+  `multi_character_fixes.py` and is pytest-collected per line — consolidating it would silently
+  drop one line's test coverage).
+- **Genuinely diverged, kept separate, divergence documented with a note at the top of each
+  file** (ISSUES.md #98 context, where applicable): `emotion_and_chunking.py` (M has issue #59's
+  `no_asr_segments` fix, not ported to D), `emotion_fusion.py` (M has issues #65/#76's
+  `DIMS_OVERRIDE_MIN_VAL_Z` fix, not ported to D), `nonverbal_gate.py` (M has issues #53/#64
+  fixes, not ported to D), `voice_reference_resolver.py` (M-only `build_line_level_res` — items
+  41/42 adapter; D-only `build_character_dub_stems` — per-character stacking; neither ported to
+  the other, by design, since each is built for a different data model), `layer_dub_base.py`,
+  `multi_character_fixes.py`, `run_all_gpu_stages.py`, `run_multi_character_test.py` (divergence
+  reason not fully determined beyond the shared item-25 fix in `layer_dub_base.py`/
+  `test_v353_robotic_fix.py` — flagged for human review rather than guessed).
+- **Entry point (`layer_dub_pipeline.py`, both lines) — mapped, not merged**: added
+  `pipeline/layer_pipeline/v3.x/MD_DIVERGENCE.md`, a feature-by-feature map of what's wired into
+  each line's entry point and not the other (item 31 overlap-speaker-split, items 41/42
+  voice-order/fingerprint-retry, item 49 IndexTTS-2.5 backend, and v3.6 `late_line_fix` are
+  M-only; D's own `line_assignment.py`/`emotion_text_override.py` and D's full
+  build→analyze→resolve→stack per-character-stem wiring are D-only). Actually merging this file
+  is item 85 (monolith breakup) territory and out of scope for this pass.
+- **ISSUES.md #98 (items 31/41-42/49 not ported to D)**: unchanged by this pass — all three gaps
+  are specifically in the entry point's own import/call wiring, which this pass deliberately does
+  not touch. See `MD_DIVERGENCE.md` for the detailed status of each.
+- Verified every touched file still parses (`ast.parse`, 40 files). Full M-line + v3.6 suite
+  (`pytest pipeline/layer_pipeline/v3.x/v3.5.3 pipeline/layer_pipeline/v3.x/v3.6 -q`) reproduces
+  the baseline exactly: **86 passed, 3 skipped**. D-line's own pytest-collectible tests
+  (`pipeline/layer_pipeline/v3.x/v3.5.3-dev/code/test_v353_robotic_fix.py`, 4 tests) also pass;
+  `test_nonverbal_classifier.py` under either line collects 0 pytest items (not actually a pytest
+  suite despite its name, true both before and after this pass). `v3.5.3-dev/test_identity_gate_retry.py`
+  fails at collection in this environment on an unrelated, pre-existing cause (local `torch`
+  2.4.1 vs. the `torch>=2.6` `torch.load` restriction the WavLM speaker-embedding path needs,
+  confirmed unrelated to any file this pass touches).
+
+**Why PATCH**: pure code-location/import refactor and documentation; no behavior change — the
+full M-line + v3.6 test suite reproduces the exact same pass/skip count before and after.
+
 ### 1.11.2 — 2026-12-31
 
 **What this is**: a user-requested structural move, pure mechanical folder relocation with no

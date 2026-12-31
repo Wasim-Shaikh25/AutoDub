@@ -19,6 +19,15 @@ CLI / config:
 Per-show override: <show_dataset>/show_config.json {"emotion_model": ..., "speaker_model": ..., "emotion_fusion": ...}
 Priority: explicit CLI > show_config.json > default.
 """
+
+# --- M/D divergence note (restructure/consolidate-m-d-lines, ISSUES.md #88/#89/#98) ---
+# This D-line copy is missing a fix present in the v3.5.3 (M) line copy:
+# - Issues #65/#76: M's copy adds DIMS_OVERRIDE_MIN_VAL_Z (0.55) to gate the dims-vs-category
+#   override on magnitude, not just sign. This copy can still flip a confident category label
+#   on a low-magnitude dims disagreement.
+# Divergence reason: the M-line fix for issues #65/#76 was never ported back to this D-line
+# copy. Not merged in this pass (see pipeline/layer_pipeline/v3.x/v3.5.3/emotion_fusion.py).
+# --- end divergence note ---
 from __future__ import annotations
 import json
 from pathlib import Path

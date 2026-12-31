@@ -1,6 +1,13 @@
 #!/usr/bin/env python3
 """v3.5.2 multi-character / overlapping-speaker + background-chatter test.
 Scenes from episode_new: party (84-116 s, unsubtitled chatter in the gap) and dash (128-150 s, two-speaker '-' cues)."""
+
+# --- M/D divergence note (restructure/consolidate-m-d-lines, ISSUES.md #88/#89/#98) ---
+# Test/driver script for the multi-character + background-chatter scenario; differs
+# substantially from the D-line copy (CPU-only dry-run of a separate scene set in D vs. this
+# line's own scenes). Not fully enumerated in this pass -- divergence reason not determined,
+# flagging for human review. Not merged in this pass.
+# --- end divergence note ---
 import json, sys, traceback
 from pathlib import Path
 import numpy as np

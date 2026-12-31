@@ -6,6 +6,14 @@
   Stage D: Detector comparison (emotion fusion + speaker embeddings)
   Stage E: ep10m K=4 multi-instance rerun (480s timeout + bottleneck profiling)
 """
+
+# --- M/D divergence note (restructure/consolidate-m-d-lines, ISSUES.md #88/#89/#98) ---
+# GPU runner script: large internal differences from the D-line copy in stage order/wiring
+# (M: v3.5.3 stage list; D: v3.5.3-dev stage list per NOTES.md). Not a library module imported
+# elsewhere, so lower risk, but the full delta was not fully enumerated in this pass --
+# divergence reason not determined beyond "each runs its own line's stages", flagging for
+# human review if further consolidation is wanted. Not merged in this pass.
+# --- end divergence note ---
 import json, os, subprocess, sys, time, traceback
 from pathlib import Path
 from types import SimpleNamespace

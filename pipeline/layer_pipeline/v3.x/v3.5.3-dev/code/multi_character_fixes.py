@@ -11,6 +11,13 @@ Root causes fixed (see out/debug_mc_v352/REPORT.md):
 
 Rules kept: no pitch shifting, no time stretching, child anchors never used.
 """
+
+# --- M/D divergence note (restructure/consolidate-m-d-lines, ISSUES.md #88/#89/#98) ---
+# This file has substantial internal differences between the D-line and M-line copies
+# (level matching, fact gate, background filtering helpers per HANDOFF.md). The exact
+# behavioural delta was not fully enumerated in this pass -- divergence reason not
+# determined, flagging for human review. Not merged in this pass.
+# --- end divergence note ---
 from __future__ import annotations
 
 import math

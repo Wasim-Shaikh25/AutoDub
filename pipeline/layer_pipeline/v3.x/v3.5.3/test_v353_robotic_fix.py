@@ -3,6 +3,15 @@
 incremental M/ line. See v3.x/v3.6/NOTES.md section 1.3 and
 v3.5.3-dev/code/test_v353_robotic_fix.py (which also covers the voice-reference SNR gate that
 only exists in the D/ dev line so far)."""
+
+# --- M/D divergence note (restructure/consolidate-m-d-lines, ISSUES.md #88/#89/#98) ---
+# Both copies test the item 25 ("robotic sound") Chatterbox control-range fix shared by
+# both lines' layer_dub_base.py (see HANDOFF.md item 25). The D-line copy additionally
+# exercises D-only voice_reference_resolver.py behaviour (estimate_snr_db / noisy_reference
+# flagging) that this M-line copy does not need extra tests for, since M's
+# voice_reference_resolver.py already carries the same SNR fix verbatim. Not merged in this
+# pass.
+# --- end divergence note ---
 import itertools
 
 from emotion_and_chunking import (

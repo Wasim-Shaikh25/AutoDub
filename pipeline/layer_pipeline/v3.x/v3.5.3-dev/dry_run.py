@@ -16,6 +16,9 @@ import soundfile as sf
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE / "code"))
+# Modules shared byte-for-byte with the v3.5.3 (M) line live in v3.x/_shared/ (see
+# pipeline/layer_pipeline/v3.x/_shared/README.md).
+sys.path.insert(0, str(ROOT / "_shared"))
 OUT = HERE
 DEV = "cpu"
 

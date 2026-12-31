@@ -24,6 +24,20 @@ Policy (--nonverbal-policy):
 Mixed segments (words + laugh): only the word portion is dubbed; the laugh portion stays original and is
 extended to the laugh's own boundaries so a laugh is never cut mid-way.
 """
+
+# --- M/D divergence note (restructure/consolidate-m-d-lines, ISSUES.md #88/#89/#98) ---
+# This M-line copy carries fixes not ported to the v3.5.3-dev (D) line copy:
+# - Issue #53: the sub_words + SenseVoice-nonverbal-event + failed-ASR branch now also
+#   requires the source-text "strong" nonverbal signal (info["strong"]) before dropping a
+#   line that has real subtitle words as nonverbal -- D's copy can still drop it on just the
+#   event + failed-ASR combination.
+# - Issue #64: RECHECK_OVERRIDES['bg_0004'] now carries a `src_contains` content fingerprint,
+#   checked by resolve-override logic, so a different show/episode reusing the same
+#   dialogue-id numbering can't silently pick up this override. D's copy has no fingerprint
+#   check at all.
+# Divergence reason: M received later fixes (issues #53, #64) that were never ported back to
+# D. Not merged in this pass.
+# --- end divergence note ---
 from __future__ import annotations
 import re
 import numpy as np

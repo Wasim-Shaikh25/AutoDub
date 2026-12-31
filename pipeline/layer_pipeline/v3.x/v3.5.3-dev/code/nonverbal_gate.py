@@ -24,6 +24,16 @@ Policy (--nonverbal-policy):
 Mixed segments (words + laugh): only the word portion is dubbed; the laugh portion stays original and is
 extended to the laugh's own boundaries so a laugh is never cut mid-way.
 """
+
+# --- M/D divergence note (restructure/consolidate-m-d-lines, ISSUES.md #88/#89/#98) ---
+# This D-line copy is missing fixes present in the v3.5.3 (M) line copy:
+# - Issue #53: M's copy requires info["strong"] (source-text nonverbal signal) before
+#   dropping a line with real subtitle words as nonverbal; this copy does not.
+# - Issue #64: M's copy fingerprint-checks the RECHECK_OVERRIDES['bg_0004'] override against
+#   the actual source text before applying it; this copy applies it on dialogue-id alone.
+# Divergence reason: the M-line fixes for issues #53/#64 were never ported back to this
+# D-line copy. Not merged in this pass (see pipeline/layer_pipeline/v3.x/v3.5.3/nonverbal_gate.py).
+# --- end divergence note ---
 from __future__ import annotations
 import re
 import numpy as np

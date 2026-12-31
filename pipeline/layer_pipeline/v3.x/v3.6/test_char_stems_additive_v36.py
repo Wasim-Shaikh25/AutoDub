@@ -39,7 +39,9 @@ from pathlib import Path
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "v3.5.3"))
+# char_stems.py was consolidated into v3.x/_shared/ (issues #88/#89): it was byte-identical
+# between the v3.5.3 (M) and v3.5.3-dev (D) lines.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "_shared"))
 import char_stems as cs353  # noqa: E402
 
 try:

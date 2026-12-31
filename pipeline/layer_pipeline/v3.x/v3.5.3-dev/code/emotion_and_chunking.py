@@ -10,6 +10,14 @@
 - Persistent per-show dataset (character_registry + translation_reference + metadata_archive + cross-check)
 - Wasim's silence-based sectioning (fusing VAD + subtitle gaps, zero split cues, with prev/next context)
 """
+
+# --- M/D divergence note (restructure/consolidate-m-d-lines, ISSUES.md #88/#89/#98) ---
+# This D-line copy is missing a fix present in the v3.5.3 (M) line copy:
+# - Issue #59: M's copy adds an explicit `no_asr_segments` flag on background-speech
+#   candidates; this copy still uses only the avg_logprob=-9.0 sentinel.
+# Divergence reason: the M-line fix for issue #59 was never ported back to this D-line copy.
+# Not merged in this pass (see pipeline/layer_pipeline/v3.x/v3.5.3/emotion_and_chunking.py).
+# --- end divergence note ---
 from __future__ import annotations
 import json, math, re, time
 from collections import defaultdict

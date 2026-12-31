@@ -13,6 +13,14 @@ Upgrades over v3.4:
 9. Safe speed fixes: pre-TTS syllable budget, batched meaning judge, pre-cached anchors, optional Hybrid Turbo/Full TTS.
 10. Wasim's silence-based chunking + N-thread shared-model single-GPU execution (zero per-worker model copies).
 """
+
+# --- M/D divergence note (restructure/consolidate-m-d-lines, ISSUES.md #88/#89/#98) ---
+# This is the hardest of the two lines' files to reconcile and is intentionally NOT merged in
+# this pass (that is item 85 / monolith-breakup territory). See
+# pipeline/layer_pipeline/v3.x/MD_DIVERGENCE.md for a feature-by-feature map of what's wired
+# into this copy vs. the other line's copy, and which ISSUES.md #98 gaps (items 31/41-42/49)
+# remain open specifically because of this file's own wiring.
+# --- end divergence note ---
 from __future__ import annotations
 import argparse, concurrent.futures, json, os, re, subprocess, sys, tempfile, threading, time
 from pathlib import Path
@@ -22,6 +30,10 @@ import torch
 
 # Import battle-tested v3.4 DSP / ASR / LLM / Demucs / placement helpers
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+# Modules shared byte-for-byte with the v3.5.3-dev (D) line live in v3.x/_shared/ (see
+# pipeline/layer_pipeline/v3.x/_shared/README.md); add it to the path alongside this line's
+# own directory so flat `import baseline_compat` etc. keep resolving after consolidation.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "_shared"))
 import layer_dub_base as v34
 import multi_character_fixes as fx353
 # v3.6 item 31: real SepFormer-based overlapping-speaker audio separation (analysis-only; does not

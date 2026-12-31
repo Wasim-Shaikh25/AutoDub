@@ -10,6 +10,17 @@ AutoDub v3.3 — Language-Agnostic Layering Pipeline with:
   7. Dual-mode: Subtitled clips (--dialogues JSON) AND No-subtitle clips (language-agnostic Whisper ASR + Qwen2.5-7B-Instruct strict target-script translation).
   8. Full Speed Profile & GPU utilization telemetry (speed_profile_v33.json) + no-risk speed fixes (single Whisper pass, fast in-loop F0, in-memory scipy EQ/comp).
 """
+
+# --- M/D divergence note (restructure/consolidate-m-d-lines, ISSUES.md #88/#89/#98) ---
+# M and D copies share the item 25 ("robotic sound") fix: capped Chatterbox exaggeration
+# <=0.75 / floored cfg_weight>=0.30 in emotion_to_tts_controls_v35, and a pre-stacking-gate
+# fix so a UTMOS-naturalness-failed take is pulled back rather than pushed to higher
+# exaggeration (see HANDOFF.md item 25).
+# Beyond that shared fix, this file has substantial additional differences from the M-line
+# copy (this copy adds a standalone `main()` entry point M's copy lacks, plus internal logic
+# changes throughout). The full extent of those differences was not fully enumerated in this
+# pass -- divergence reason beyond item 25 not determined, flagging for human review.
+# --- end divergence note ---
 import argparse, asyncio, json, math, os, re, subprocess, sys, threading, time, warnings
 from collections import defaultdict
 from pathlib import Path
