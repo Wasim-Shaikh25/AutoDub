@@ -997,3 +997,42 @@ stub 88→?, diarize/intelligibility/prosody/qa/stages touched too.
 ### `tts/beats.py` (120), `tts/cache.py` (158) — read in full
 - beats: beat-duration split uses whitespace words (minor, F-034 class).
 - cache: fingerprint includes target_lang ✓; digest = size+mtime+content ok.
+## Verification pass results
+
+### Language-literal sweep (whole src/ grep for "en"/"ko"/"english"/"korean")
+Every hit is either (a) a legitimate user-facing default (cli.py/config.py/
+server/app.py/dense.py source_lang="ko", target_lang="en" — documented
+defaults, fine), (b) an explicitly-gated English heuristic with an honest
+docstring (variants.py, base.py, verify.py, intelligibility.py:298), (c) a
+language MAP (languages.py, subtitle language/discover aliases — maps are
+supposed to contain lang codes), or (d) a finding already logged (F-032/F-035
+defaults, F-038, F-054..066). `emotion_fusion.py lang="ko"` default — dead
+module anyway (orphan F-00X). No UNlogged silent literal found.
+
+### Renamed-function call-site check (required by the audit prompt)
+compress_target_text / expand_target_text / condense_to_window /
+generate_rule_variants / request_llm_variants / parse_llm_variants /
+_tighten / _expand — ALL call sites pass `settings.target_lang` or the
+threaded `target_lang=` param. ZERO literals. Verified: synthesize.py:1289-1295,
+:1190-1200; translate.py:195; llm.py:111,127,175,208; nllb.py:115,140,162,170,
+184,192; stub.py:76,88; variants.py:214,234 internal.
+
+### tests/ naming-convention check (67 files)
+- Version/PR/batch-baked FILENAMES (10): test_batch_b_regressions.py,
+  test_pr20_v8_fixes.py, test_pr21_review_fixes.py, test_v4_redesign.py,
+  test_v7_fixes.py, test_v8_fixes.py, test_v9_age_eval.py,
+  test_v9_gender_evidence.py, test_v9_small_fixes.py,
+  test_v9_translation_context.py — AGENTS.md naming rule applied to src/ but
+  never propagated to tests/. (test_batch_cost/test_audio_only "batch" names
+  refer to the batch feature, not a version — not violations.)
+- Function-level names inside test files: descriptive, no _vN/_prN inside.
+- STALE IMPORTS: pure-AST check of every `from autodub.* import X` in tests/
+  against actual top-level symbols of all 119 modules → ZERO unresolved/stale
+  imports. No references to compress_english/expand_english/old names.
+- test_v9_age_eval.py's docstring already references the new
+  llm_text_age_votes symbol — consistent.
+
+### Still-open check items
+- Docs staleness sweep (root .md + docs/) — next.
+- CLI↔server↔Settings threading — next.
+- Packaging/dependency check — next.
