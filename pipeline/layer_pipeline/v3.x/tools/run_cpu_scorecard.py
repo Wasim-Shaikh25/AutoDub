@@ -21,7 +21,7 @@ import torch
 
 ROOT_V35 = Path("/workspace/autodub-k2/user_5min/layer_test/runpod_layer_v35")
 OFFLINE_V353 = ROOT_V35 / "out/v353_offline"
-DEFAULT_SCORER = Path("/workspace/gitver/AutoDub/experiments/layer_pipeline/v3.x/v3.5.3-dev/code/compare_timing_report.py")
+DEFAULT_SCORER = Path("/workspace/gitver/AutoDub/pipeline/layer_pipeline/v3.x/v3.5.3-dev/code/compare_timing_report.py")
 SMALL_LLM_DIR = "/workspace/pbr-poc-qwen/outputs/models/Qwen__Qwen2.5-0.5B-Instruct"
 
 SCENE_CFG = {

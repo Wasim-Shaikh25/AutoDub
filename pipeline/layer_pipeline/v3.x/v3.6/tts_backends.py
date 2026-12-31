@@ -1,7 +1,7 @@
 """
 v3.6 item 49 -- TTS backend abstraction + IndexTTS-2.5 alternative engine.
 
-Design source: `experiments/layer_pipeline/v3.x/v3.6/NOTES.md`, section 2
+Design source: `pipeline/layer_pipeline/v3.x/v3.6/NOTES.md`, section 2
 ("v3.6 Expressive Backend Plan"), written by Grok Bot on 2026-12-30 from a
 real 10-line GPU emotion comparison (`out/emotion_research/gpu_poc/emotion_poc/
 j2_emotion_report.json`): IndexTTS-2.5 scored avg expression 54.19/100 vs

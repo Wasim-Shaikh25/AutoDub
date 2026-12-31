@@ -4,7 +4,7 @@ Version history of the experimental layer dubbing pipeline. It is kept apart fro
 product code on `main` and from PR #32 (`cursor/layering-pipeline-b017`).
 
 ```
-experiments/layer_pipeline/
+pipeline/layer_pipeline/
   CHANGELOG.md      what changed in each version
   scorers/          compare_layers_v4.py (v4 comparator, added with v3.1)
   v3.0/ ... v3.5/   one folder per version: code, launch/run/terminate scripts, small reports
@@ -47,7 +47,7 @@ that stop the pod.
 
 ### v3.5 options
 ```bash
-cd experiments/layer_pipeline/v3.5
+cd pipeline/layer_pipeline/v3.5
 # v3.5 default behaviour, 4 threads
 python3 layer_dub_v35.py <work_dir> --wav new_clip_2m09s.wav --dialogues ../v3.0/dialogues_merged.json \
     --out-prefix v35_2m09s_t4 --threads 4 --anchor-dir anchors_v35_cache --show-dataset show_ds

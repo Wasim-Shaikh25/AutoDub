@@ -1,7 +1,7 @@
 # Changelog: experimental layer pipeline (v3.0 to v3.5)
 
 These are the experimental "layer" dubbing pipeline versions that ran on RunPod GPUs.
-They live only on the `experiments/layer-pipeline` branch, in `experiments/layer_pipeline/`.
+They live only on the `experiments/layer-pipeline` branch, in `pipeline/layer_pipeline/`.
 Each version has its own folder (`v3.0/` ... `v3.5/`) and its own commit and tag (`exp-v3.0` ... `exp-v3.5`).
 Scores are for the 2m09s test clip (24 subtitle lines) unless stated otherwise.
 "Core" is the core-quality pass. "Strict" is the all-columns pass.
