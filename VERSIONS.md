@@ -10,6 +10,75 @@ and `NOTES.md`.
 of experimental, feature-by-feature work. This file starts a fresh, append-only ledger for
 every version released from here on, each with one clear explanation.
 
+### 1.16.0 — 2026-12-31
+
+**What this is**: Phase E — the final phase — of the `pipeline/layer_pipeline` -> `src/autodub`
+unification plan (`pipeline/layer_pipeline/UNIFICATION_PLAN.md`). Deletes
+`pipeline/layer_pipeline/` (447 files) now that every genuinely-working mechanism it held has a
+real, wired home in `src/autodub/`. MINOR, not PATCH: removes a whole superseded source tree and
+closes out a 5-phase architectural effort, not a bugfix.
+
+**The 5 phases, in one place, for whoever reads this file without the PR history:**
+
+- **Phase A** (1.12.0) — voice identity & per-character stems: `audio/char_stems.py` (new
+  per-character stem separation), `audio/voice_identity.py` (WavLM-SV fingerprint registry,
+  replacing the old MFCC+F0 `VoiceBank`), `audio/voice_reference.py` (merged reference
+  scoring + two ported quality fixes).
+- **Phase B** (1.13.0) — TTS best-of-N selection, identity gate, late-line timing guard:
+  `tts/selection.py` (4-gate best-of-N ranking), `tts/timing_guard.py` (the ported
+  `150ms` late-tolerance ceiling as a reusable function), `tts/identity_gate.py` (the
+  post-TTS re-embed/cosine-compare/rerender loop `src/autodub` had no equivalent for at all).
+- **Phase C** (1.14.0) — sync late-tolerance ceiling, overlap-audio split, emotion fusion:
+  `SyncConfig.late_tolerance_ms`/`late_line_policy` in `sync/engine.py` (the absolute-timeline
+  enforcement Phase B's duration-only guard couldn't provide), `audio/overlap_audio.py`
+  (SepFormer overlap-window cleanup), `emotion_fusion.py` + `audio/emotion_dims.py` (ported
+  priority-chain multi-model emotion fusion + the audeering dims-model wrapper).
+- **Phase D** (1.15.0) — discovery (unsubtitled background speech) + orchestration wiring:
+  `discovery/background_speech.py` (re-ASRs and promotes previously-flagged-only
+  `unsubtitled` regions into real dialogue), `discovery/nonverbal.py` (a deliberately inert
+  interface pending ISSUE-56's still-open classifier-reconciliation question), plus an audit
+  that found and fixed `tts/selection.py`'s own orphaned call site from Phase B.
+- **Phase E** (this entry) — decommission: deleted `pipeline/layer_pipeline/` entirely after
+  verifying the above, moved confirmed research-only material (items 7/13/14/45) and the one
+  confirmed ported-but-unwired gap (`char_stems.py`/`overlap_audio.py`, item 102) into
+  `ISSUES/ISSUE-<N>/` folders so nothing is silently lost with the tree.
+
+**Pre-deletion verification** (this phase's own checklist, independent of trusting Phases
+A-D's PR descriptions): every capability area `UNIFICATION_PLAN.md` section 1 named as
+"genuinely layer_pipeline's advantage, worth porting" was cross-checked by grep against
+`src/autodub` for both existence *and* a real caller (not just importable-but-orphaned).
+Found and confirmed already-known: `audio/char_stems.py`/`audio/overlap_audio.py` are real,
+tested, but have no caller in `stages/`/`pipeline.py` — this was already disclosed in Phase
+D's own 1.15.0 entry above as a deliberate, documented non-wiring (pending GPU verification),
+re-confirmed here and given its own tracking number (`ISSUES.md` item 102 /
+`ISSUES/ISSUE-102/README.md`) rather than treated as new information.
+Nothing else was found unported. No test in the real `tests/` suite imports
+`pipeline.layer_pipeline` or `layer_pipeline` (confirmed by repo-wide grep before deletion).
+
+**Research-only material preserved, not deleted**: `ISSUES/ISSUE-7/SPEED_RESEARCH.md` (GPU
+speed/threading research), `ISSUES/ISSUE-13/EMOTION_RESEARCH.md` (cross-lingual SER research),
+`ISSUES/ISSUE-14/MULTI_INSTANCE_DESIGN.md` (multi-process single-GPU design), and
+`ISSUES/ISSUE-45/EMOTION_AFFECT_CURVE_RESEARCH.md` (the affect-curve-transfer research
+`UNIFICATION_PLAN.md` section 4 named explicitly) — none of these were implemented anywhere,
+on either side, and are kept verbatim for any future implementer. `ISSUES/ISSUE-56/` (the two
+parked non-verbal-classifier implementations) was already created by Phase D and is unchanged
+by this phase, just re-confirmed present.
+
+**`experiments/layer_pipeline/`**: does not exist on this branch (or its base,
+`feature/clean-versioning`) — it was renamed to `pipeline/layer_pipeline/` in an ancestor
+commit, before this unification effort began. It still exists, untouched, on `main` (a
+separate, not-yet-merged branch, out of scope for this PR — see `ISSUES.md` item 100's note on
+PR #51).
+
+**Dangling-reference sweep**: repo-wide grep for `pipeline/layer_pipeline`/`layer_pipeline`
+after deletion found no references in `.github/workflows/*`, `pyproject.toml`, `README.md`, or
+`AGENTS.md`. `HANDOFF.md` had several operational shell-command examples pointing at now-deleted
+paths; appended a dated note to its own update log marking every `LP/`-prefixed path below that
+note as historical rather than rewriting the document's history. `FINDINGS.md`/`ISSUES.md`/this
+file's own older entries keep their `pipeline/layer_pipeline` mentions as the historical record
+they are — those files are append-only logs of what was true at the time, not operational
+instructions expected to resolve against the current tree.
+
 ### 1.15.0 — 2026-12-31
 
 **What this is**: Phase D of the `pipeline/layer_pipeline` -> `src/autodub` unification plan

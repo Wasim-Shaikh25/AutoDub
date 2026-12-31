@@ -40,14 +40,14 @@ Last updated: 2026-12-31, against `feature/clean-versioning` @ `db5e019` (merge 
 | 4 | Voice lock across sections | done | — | |
 | 5 | Fingerprints | done | — | WavLM speaker fingerprints. |
 | 6 | Show dataset | done | — | |
-| 7 | Speed research | done | — | |
+| 7 | Speed research | done | — | Research doc moved to `ISSUES/ISSUE-7/SPEED_RESEARCH.md` during Phase E (`pipeline/layer_pipeline/` deletion); see that folder's `README.md` for what was/wasn't acted on. |
 | 8 | Timing rule + red mark | done | — | v3.5.1. |
 | 9 | Late-line retry fix | done | — | Superseded by item 48's real fix. |
 | 10 | Emotion checker fix | done | — | Superseded/extended by item 43. |
 | 11 | Child voices blocked | done | — | v3.4 onward. |
 | 12 | Fewer extra characters on clip3 | done | — | v3.5.1. |
-| 13 | Emotion detector research | done | — | |
-| 14 | Multi-instance on one GPU | done | — | K=4 startup trace remains item 34. |
+| 13 | Emotion detector research | done | — | Research doc moved to `ISSUES/ISSUE-13/EMOTION_RESEARCH.md` during Phase E (`pipeline/layer_pipeline/` deletion); see that folder's `README.md`. |
+| 14 | Multi-instance on one GPU | done | — | K=4 startup trace remains item 34. Design doc moved to `ISSUES/ISSUE-14/MULTI_INSTANCE_DESIGN.md` during Phase E (`pipeline/layer_pipeline/` deletion). |
 | 15 | Git tags v3.0–v3.5.2 | done | — | |
 | 16 | Scorecard early-end pass | done | — | |
 | 17 | Internal silences removed | done | — | v3.5.2. |
@@ -78,7 +78,7 @@ Last updated: 2026-12-31, against `feature/clean-versioning` @ `db5e019` (merge 
 | 42 | Fingerprint gate with retries | **done** (M line) | PR #72 (port, v1.10.0) | Ported from `main`'s PR #59, including its already-merged high-severity fix (item 91, ledger trace on no-fingerprint — fixed on `main` before this port happened), and the consolidated timing-window check (item 82). |
 | 43 | Negative/death text never happy | **merged, real-GPU-A/B-verified**, further hardened | PR #68/#72 (sync from `main`); PR #75 (v1.11.1, item 65/76 fix) | Carries `main`'s real A/B GPU verification. **Additionally fixed here** (not on `main`): the dims-vs-category polarity override is now confidence-gated (`DIMS_OVERRIDE_MIN_VAL_Z = 0.55`, items 65/76). |
 | 44 | Junk background lines dropped and logged | done | — | |
-| 45 | Expressive emotion research | open (see "Emotion research" section below for a newer, different research pass) | — | |
+| 45 | Expressive emotion research | open (see "Emotion research" section below for a newer, different research pass) | — | Research doc moved to `ISSUES/ISSUE-45/EMOTION_AFFECT_CURVE_RESEARCH.md` during Phase E (`pipeline/layer_pipeline/` deletion); see that folder's `README.md`. |
 | 46 | Full CPU scorecard | done | — | |
 | 47 | Feature-by-feature versioned merges | done | — | |
 | 48 | Dash late lines root cause (`+450ms` vs `+150ms`) | **done** | PR #68/#72 (synced from `main`) | |
@@ -185,6 +185,8 @@ and after this branch ported + extended + restructured on top of them. Confirmed
 | 99 | Fix PRs' working components need porting into `feature/clean-versioning` | **done** | PR #72 | All 5 (items 24/25/31/41/42/49) ported, re-targeted onto this branch's renamed file layout. |
 | 100 | Merging the open PRs one by one, "when you say go" | wip | — | Merged on this branch since the previous draft: #68, #69, #70, #72, #73, #74, #75, #76, #78, #79. **Still open, pending the user's go-ahead**: PR #51 (`feature/clean-versioning` → `main`) — now a much larger merge than originally scoped, since this branch has restructured its folder layout, deduplicated M/D modules, and split the monolith since PR #51 was opened. PR #77 (affect-curve research doc) is also open against this branch, docs-only, no code. |
 | 101 | `validate-version.yml` base-ref scoping bug | **done** | PR #70, merged | Unchanged from the previous draft. |
+| 102 | `audio/char_stems.py`/`audio/overlap_audio.py` ported into `src/autodub` but never wired into `stages/`/`pipeline.py` | **open, deliberately not force-wired** | Phase D (`VERSIONS.md` 1.15.0) found it; Phase E (`VERSIONS.md` 1.16.0, `pipeline/layer_pipeline/` deletion) re-confirmed it and gave it this tracking number + `ISSUES/ISSUE-102/` | Real, tested code (not research-only); orphaned by deliberate choice, pending a real GPU A/B verification pass before wiring a GPU-heavy, unverified stem-separation call path into the main per-line flow. See `ISSUES/ISSUE-102/README.md` for the full writeup and what a future wiring pass needs to do. |
+| 103 | Decommission `pipeline/layer_pipeline/` (Phase E of `pipeline/layer_pipeline/UNIFICATION_PLAN.md`) | **done** | This branch (`unify/phase-e-cleanup`) | All 447 files deleted after verifying every capability area `UNIFICATION_PLAN.md` section 1 flagged as "genuinely layer_pipeline's advantage" has a real, wired home in `src/autodub` (items 102's char_stems/overlap_audio gap is the one exception, tracked above — already ported, just not wired, not lost). Research-only material moved to `ISSUES/ISSUE-7/`, `ISSUES/ISSUE-13/`, `ISSUES/ISSUE-14/`, `ISSUES/ISSUE-45/`, `ISSUES/ISSUE-102/` first. See `VERSIONS.md`'s 1.16.0 entry for the full 5-phase summary. |
 
 ---
 
