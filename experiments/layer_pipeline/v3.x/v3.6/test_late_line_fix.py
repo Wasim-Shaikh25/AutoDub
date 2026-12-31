@@ -30,6 +30,19 @@ def test_dash_overlapping_lines_cannot_exceed_150ms():
     )
     assert abs((h_legacy - 11.271) - 0.45) < 1e-6
 
+def test_v32_non_overlapping_never_crosses_next_line():
+    """item #69 (A-CRIT): under --timing-rule v3.2, a non-overlapping line's
+    hard_max_end must never exceed the next line's start minus the 40ms guard,
+    even though the +0.20s floor past ko_en would otherwise push it later.
+    Before the fix this branch used max() instead of min() and could legally
+    place audio past next_s0 - 0.04, overlapping the next line's own window."""
+    h = compute_hard_max_end(
+        snap_start=9.0, ko_en=11.0, next_s0=11.10, total_dur=22.0,
+        is_overlapping=False, timing_rule="v3.2",
+    )
+    # ko_en + 0.20 = 11.20, next_s0 - 0.04 = 11.06 -- must take the SMALLER one.
+    assert abs(h - 11.06) < 1e-6, f"v3.2 non-overlapping hard_max_end crossed next line: {h}"
+
 def test_hybrid_and_identity_gate_reject_late():
     best = {"gate_b": True, "gate_cut": True, "gate_timing": True, "late_ms": 40}
     late_full = {"gate_b": True, "gate_cut": True, "gate_timing": False, "late_ms": 321}
@@ -79,6 +92,7 @@ def test_fix_is_wired_into_pipeline_copies():
 
 if __name__ == "__main__":
     test_dash_overlapping_lines_cannot_exceed_150ms()
+    test_v32_non_overlapping_never_crosses_next_line()
     test_hybrid_and_identity_gate_reject_late()
     test_patch_applies_cleanly_to_v353_dev()
     test_fix_is_wired_into_pipeline_copies()

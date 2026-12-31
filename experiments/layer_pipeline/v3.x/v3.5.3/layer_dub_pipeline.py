@@ -1507,7 +1507,11 @@ def run_pipeline(args, shared_models: dict | None = None):
             elif item.get("is_overlapping", False):
                 hard_max_end = min(total_dur, ko_en + 0.45)
             else:
-                hard_max_end = min(total_dur, max(ko_en + 0.20, next_s0 - 0.04))
+                # item #69 (A-CRIT): min(), not max() -- must respect BOTH the +0.20s
+                # floor past this line's own Korean audio AND the deadline before the
+                # next line's start (next_s0 - 0.04). max() here let a take legally
+                # overlap the next line's window under --timing-rule v3.2.
+                hard_max_end = min(total_dur, min(ko_en + 0.20, next_s0 - 0.04))
 
             locked_anch = item["locked_anchor"]
             orig_v_db = item["orig_vocals_rms_db"]

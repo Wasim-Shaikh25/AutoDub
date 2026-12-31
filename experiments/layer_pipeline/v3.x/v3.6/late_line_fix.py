@@ -36,7 +36,11 @@ def compute_hard_max_end(
     # Legacy v3.2 compatibility
     if is_overlapping:
         return min(total_dur, ko_en + 0.45)
-    return min(total_dur, max(ko_en + 0.20, next_s0 - 0.04))
+    # item #69 (A-CRIT): this must be min(), not max() -- the line's end has to respect
+    # BOTH the +0.20s floor past its own Korean audio AND the deadline before the next
+    # line's start (next_s0 - 0.04). Using max() here let a take legally overlap the
+    # next line's window under --timing-rule v3.2 (the supposed frozen golden baseline).
+    return min(total_dur, min(ko_en + 0.20, next_s0 - 0.04))
 
 
 def should_accept_hybrid_full_take(best: dict, full_c: dict, timing_rule: str = "v3.5.1") -> bool:
@@ -86,7 +90,7 @@ def patch_layer_dub_pipeline_source(src_text: str) -> str:
         '            elif item.get("is_overlapping", False):\n'
         '                hard_max_end = min(total_dur, ko_en + 0.45)\n'
         '            else:\n'
-        '                hard_max_end = min(total_dur, max(ko_en + 0.20, next_s0 - 0.04))'
+        '                hard_max_end = min(total_dur, min(ko_en + 0.20, next_s0 - 0.04))'
     )
     if old_block not in src_text:
         raise ValueError("Expected hard_max_end block not found in layer_dub_pipeline.py")
