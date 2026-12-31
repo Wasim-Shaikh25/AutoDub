@@ -278,6 +278,30 @@ def _shift_row(item: dict, k: float, chunk_duration: float) -> dict | None:
     return moved
 
 
+def _shift_vad_alignment(src: Path, dest: Path, k: float, chunk_duration: float) -> None:
+    """Re-base ``vad_alignment.json``'s bleed windows onto the chunk's own timeline.
+
+    The file's ``bleed_windows`` are whole-episode-absolute times. Unlike
+    ``segments.json`` rows (shifted by ``_shift_row``), this file was being copied
+    verbatim into the chunk, so ``load_bleed_windows`` returned whole-episode windows
+    that `stages/assemble.py` then applied to the chunk's 0-based audio — suppressing
+    bleed at the wrong offsets while ``speech_regions``/``unsubtitled_regions`` are
+    write-only by this stage and don't need shifting.
+    """
+    try:
+        data = json.loads(src.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    shifted = []
+    for item in data.get("bleed_windows") or []:
+        a = max(0.0, float(item.get("start", 0.0)) - k)
+        b = min(chunk_duration, float(item.get("end", 0.0)) - k)
+        if b > a:
+            shifted.append({"start": a, "end": b})
+    data["bleed_windows"] = shifted
+    dest.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+
 def _seed_translation(prep_dir: Path, work_dir: Path, kept_ids: set[str], k: float, chunk_duration: float) -> bool:
     """Give a chunk its lines from the whole-episode translation; False means it translates itself."""
     src = Path(prep_dir) / "stage4" / "translated.json"
@@ -368,9 +392,11 @@ def make_prepare_seeder(
             rows.append(moved)
             kept_ids.add(str(item.get("id")))
         (out2 / "segments.json").write_text(json.dumps(rows, indent=2, ensure_ascii=False), encoding="utf-8")
-        for name in ("speaker_evidence.json", "subtitle_meta.json", "subtitle_crosscheck.json", "asr_telemetry.json", "vad_alignment.json"):
+        for name in ("speaker_evidence.json", "subtitle_meta.json", "subtitle_crosscheck.json", "asr_telemetry.json"):
             if (stage2 / name).exists():
                 shutil.copy2(stage2 / name, out2 / name)
+        if (stage2 / "vad_alignment.json").exists():
+            _shift_vad_alignment(stage2 / "vad_alignment.json", out2 / "vad_alignment.json", k, chunk_duration)
 
         for f in stage3.glob("*"):
             if f.is_file() and f.name != "refs.json":

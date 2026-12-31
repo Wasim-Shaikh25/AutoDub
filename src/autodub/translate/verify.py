@@ -14,7 +14,10 @@ _HANGUL_RE = re.compile(r"[\uac00-\ud7af]")
 _KANA_RE = re.compile(r"[\u3040-\u30ff]")
 _HAN_RE = re.compile(r"[\u4e00-\u9fff]")
 _LATIN_WORD_RE = re.compile(r"[A-Za-zÀ-ÿ']+")
-_SPOKEN_RE = re.compile(r"[A-Za-zÀ-ÿ\uac00-\ud7af\u3040-\u30ff\u4e00-\u9fff]")
+# Any single Unicode letter (any script), not just the original Latin+Hangul+kana+Han
+# allowlist, which made this reject every ar/ru/hi/th/he translation as "no spoken
+# words" regardless of correctness.
+_SPOKEN_RE = re.compile(r"[^\W\d_]", re.UNICODE)
 _FENCE_RE = re.compile(r"```.*?```", re.S)
 _META_RE = re.compile(
     r"(here is the translation|here's the translation|"
@@ -272,7 +275,7 @@ def _spoken_words(text: str, target_lang: str) -> list[str]:
 
 
 def _is_repetition_loop(text: str) -> bool:
-    words = [w.lower() for w in re.findall(r"[A-Za-zÀ-ÿ\uac00-\ud7af']+", text)]
+    words = [w.lower() for w in re.findall(r"[^\W_]+(?:'[^\W_]+)*", text, re.UNICODE)]
     if not words:
         return False
     # Dramatic repeats such as "No, no, no, no!" or "I did it" x3 are valid.

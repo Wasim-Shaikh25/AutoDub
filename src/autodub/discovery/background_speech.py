@@ -77,11 +77,14 @@ MIN_SRC_CHARS = 4
 # twice (bleed/echo), not a second, distinct background speaker.
 OVERLAP_DUPLICATE_JACCARD = 0.45
 
-# Word-run matcher (token/Jaccard comparison): contiguous word-character spans.
-_WORD_CHARS_RE = re.compile(r"[A-Za-z0-9\uac00-\ud7a3\u3040-\u30ff\u4e00-\u9fff]+")
+# Word-run matcher (token/Jaccard comparison): contiguous word-character spans, any
+# script. Was Latin+Hangul+kana+Han-only, which scored 0 word-chars for ar/ru/hi/th
+# candidates and so rejected ALL background speech in those languages via MIN_SRC_CHARS.
+_WORD_CHARS_RE = re.compile(r"[^\W_]+", re.UNICODE)
 # Single-character matcher (ported from multi_character_fixes.py's `_hangul_count`, generalized
-# off Korean-only): counts actual word characters, not runs, for the length floor below.
-_WORD_CHAR_RE = re.compile(r"[A-Za-z0-9\uac00-\ud7a3\u3040-\u30ff\u4e00-\u9fff]")
+# off Korean-only, then off the Latin+Hangul+kana+Han allowlist to any script): counts
+# actual word characters, not runs, for the length floor below.
+_WORD_CHAR_RE = re.compile(r"[^\W_]", re.UNICODE)
 
 
 @dataclass

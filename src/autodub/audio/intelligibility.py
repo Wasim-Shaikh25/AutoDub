@@ -29,7 +29,11 @@ BORDERLINE_RATIO_LOW = 0.55
 BORDERLINE_RATIO_HIGH = 1.45
 MAX_INTELLIGIBILITY_RETRIES = 2
 
-_WORD_RE = re.compile(r"[A-Za-zÀ-ÿ0-9']+")
+# Any run of Unicode letters/digits (any script), with internal apostrophes kept so
+# contractions ("don't") stay one token. Was Latin-only ([A-Za-zÀ-ÿ0-9']+), which made
+# normalize_words() return [] for any non-Latin target -> ref=[]/hyp=[] -> this gate
+# vacuously passed (WER=0.0, overlap=1.0) regardless of what the TTS actually said.
+_WORD_RE = re.compile(r"[^\W_]+(?:'[^\W_]+)*", re.UNICODE)
 
 TranscribeFn = Callable[[Path], str]
 
