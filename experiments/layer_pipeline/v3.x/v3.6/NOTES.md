@@ -12,7 +12,7 @@ Scope: CPU root-cause of v3.5.3 GPU regressions on `dash` and `party`, surgical 
   - `dash_0001_s2`: `ko_active_end=11.271s`, `placed_start=9.131s`, `placed_end=11.601s`, `end_delta_ms=+330ms`, `trunc_s=0`, `gate_cut=True`, `tts_calls=5`, `rewrite_reason="needed shorter by 2935ms (init=+450ms)"`.
   - `dash_0002_s1`: `ko_active_end=12.962s`, `placed_start=11.563s`, `placed_end=13.283s`, `end_delta_ms=+321ms`, `trunc_s=0`, `gate_cut=True`, `tts_calls=5`, `rewrite_reason="needed shorter by 576ms (init=+450ms)"`.
 - **Identity gate ruled out**: In `ledger_v353_dash.json`, `step_8b_voice_identity_gate` had `replaced=false, rerenders=0` for all 3 dash lines.
-- **Primary bug (`layer_dub_v35.py:1560-1565`)**:
+- **Primary bug (`layer_dub_pipeline.py:1560-1565`)**:
   ```python
   if item.get("is_overlapping", False):
       hard_max_end = min(total_dur, ko_en + 0.45)
@@ -21,8 +21,8 @@ Scope: CPU root-cause of v3.5.3 GPU regressions on `dash` and `party`, surgical 
   ```
   Checking `is_overlapping` **before** `cfg.timing_rule == "v3.5.1"` gave every overlapping line a **+450 ms** `hard_max_end` instead of **+150 ms**. As a result, `simulate_placement_with_natural_pause` did not cap/truncate audio up to +450 ms (`trunc_s=0, gate_cut=True`), and once `max_tts_calls=5` was hit, the pipeline placed the +330 ms / +321 ms late take verbatim.
 - **Secondary holes found**:
-  1. `layer_dub_v35.py:1749` (hybrid TTS full Chatterbox promotion): checks `full_c["gate_b"] and full_c["gate_cut"]` without checking `full_c["gate_timing"]` / `late_ms <= 150`.
-  2. `layer_dub_v35.py:1991` (`step_8b_voice_identity_gate` `_rerender`): swaps in a newly synthesized WAV without checking that `placed_start + len(wav)/sr <= hard_max_end` and `<= ko_active_end + 0.15`.
+  1. `layer_dub_pipeline.py:1749` (hybrid TTS full Chatterbox promotion): checks `full_c["gate_b"] and full_c["gate_cut"]` without checking `full_c["gate_timing"]` / `late_ms <= 150`.
+  2. `layer_dub_pipeline.py:1991` (`step_8b_voice_identity_gate` `_rerender`): swaps in a newly synthesized WAV without checking that `placed_start + len(wav)/sr <= hard_max_end` and `<= ko_active_end + 0.15`.
 - **Fix (implemented & CPU-tested in `v3.6/late_line_fix.py`)**:
   - Check `cfg.timing_rule == "v3.5.1"` **first**; set `hard_max_end = min(total_dur, ko_en + 0.15)` even when `is_overlapping=True`.
   - Gate hybrid `full_c` promotion on `gate_timing and late_ms <= 150`.
@@ -35,7 +35,7 @@ Scope: CPU root-cause of v3.5.3 GPU regressions on `dash` and `party`, surgical 
   - `dash_0002_s1`: `tts_text="Did Ume Hye-rin pass away?"` → `heard="Did you hear me? Here, ring, pass away."` (`word_overlap=1.0`, but `check_proper_nouns_heard` failed because none of `["ume", "hye", "rin"]` appeared in `heard`).
 - **Root causes**:
   1. **Short/noisy separated clone reference**: `show_char_006_F.wav` is only **2.41 s** (Demucs-separated Korean stem); `show_char_005_F.wav` is 4.46 s. Combined with high Chatterbox `exag` (0.71–0.95) and low `cfg_w` (0.25–0.45), Chatterbox severely slurs out-of-distribution Korean names.
-  2. **Name respelling / OOV proper noun**: `"Ume Hye-rin"` (6 words total) causes both Chatterbox mispronunciation and Whisper back-ASR phonetic drift (`"Amély Hyren"`, `"you hear me? Here, ring"`), failing the strict `check_proper_nouns_heard` token check in `layer_dub_v34.py:929`.
+  2. **Name respelling / OOV proper noun**: `"Ume Hye-rin"` (6 words total) causes both Chatterbox mispronunciation and Whisper back-ASR phonetic drift (`"Amély Hyren"`, `"you hear me? Here, ring"`), failing the strict `check_proper_nouns_heard` token check in `layer_dub_base.py:929`.
 - **Recommended fix**:
   - Verify `name_pronunciation_map` (use phonetic English respelling for TTS input only, e.g. `"Um Hye-rin"` / `"Uhm Hyeh-rin"`, while allowing fuzzy phonetic match in `check_proper_nouns_heard` for known glossary names).
   - Lower Chatterbox `exag` cap when using short (<6 s) provisional clone references, or switch to IndexTTS-2.5 (which scored higher speaker similarity `0.758` vs `0.699` on the 10-line emotion benchmark).
@@ -61,7 +61,7 @@ Based on the completed 10-line GPU emotion comparison (`out/emotion_research/gpu
 - **IndexTTS-2.5 (`emo_alpha=0.85`)**: avg expression **50.14** (raw 55.13), timing 9/10, FP 8/10 (`avg_spk_cos=0.778`), ASR 5/10, all gates **4/10**.
 - **Chatterbox v3.5.3**: avg expression **37.77** (raw 43.99), timing 6/10, FP 3/10 (`avg_spk_cos=0.699`), ASR 9/10, all gates **2/10**.
 
-### Architecture to wire into `layer_dub_v35.py` (in `v3.6/`)
+### Architecture to wire into `layer_dub_pipeline.py` (in `v3.6/`)
 1. **CLI flags**:
    - `--tts-backend {chatterbox,indextts25}` (default: `chatterbox` so v3.5.3 is 100% reproducible).
    - `--indextts-emo-alpha <float>` (default: `0.65`).

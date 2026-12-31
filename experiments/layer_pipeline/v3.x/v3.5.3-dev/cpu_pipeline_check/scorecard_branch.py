@@ -39,7 +39,7 @@ for sc, wav in (("party", "bg_party_32s.wav"), ("dash", "dash_22s.wav")):
         sf.write(t / "fg.wav", fg, sr)
         sf.write(t / "mix.wav", bg + fg, sr)
         subprocess.run([
-            sys.executable, str(ROOT / "code/compare_metadata_v35.py"),
+            sys.executable, str(ROOT / "code/compare_timing_report.py"),
             "--report-json", str(report), "--orig-wav", str(orig),
             "--no-vocals", str(ROOT.parent / f"v352/no_vocals_mc352_{sc}.wav"),
             "--dub-mix", str(t / "mix.wav"), "--dub-fg", str(t / "fg.wav"),

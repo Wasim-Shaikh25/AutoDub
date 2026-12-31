@@ -21,7 +21,7 @@ import torch
 
 ROOT_V35 = Path("/workspace/autodub-k2/user_5min/layer_test/runpod_layer_v35")
 OFFLINE_V353 = ROOT_V35 / "out/v353_offline"
-DEFAULT_SCORER = Path("/workspace/gitver/AutoDub/experiments/layer_pipeline/v3.x/v3.5.3-dev/code/compare_metadata_v35.py")
+DEFAULT_SCORER = Path("/workspace/gitver/AutoDub/experiments/layer_pipeline/v3.x/v3.5.3-dev/code/compare_timing_report.py")
 SMALL_LLM_DIR = "/workspace/pbr-poc-qwen/outputs/models/Qwen__Qwen2.5-0.5B-Instruct"
 
 SCENE_CFG = {
@@ -125,7 +125,7 @@ def compute_extra_metrics(rep: dict, voc_path: Path, fg_path: Path) -> dict:
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--code-dir", required=True, help="Directory containing layer_dub_v35.py")
+    ap.add_argument("--code-dir", required=True, help="Directory containing layer_dub_pipeline.py")
     ap.add_argument("--out-dir", required=True, help="Output directory for this run")
     ap.add_argument("--scenes", default="party,dash", help="Comma-separated scenes: party,dash,2m09s,clip3")
     ap.add_argument("--label", default="cpu_run", help="Label prefix for reports/scorecards")
@@ -148,7 +148,7 @@ def main():
     (out_dir / "out").mkdir(parents=True, exist_ok=True)
 
     sys.path.insert(0, str(code_dir))
-    import layer_dub_v35 as v35
+    import layer_dub_pipeline as v35
     from transformers import AutoModelForCausalLM, AutoTokenizer
     from chatterbox.tts import ChatterboxTTS
 

@@ -5,7 +5,7 @@ from late_line_fix import (
     compute_hard_max_end,
     should_accept_hybrid_full_take,
     identity_rerender_fits_window,
-    patch_layer_dub_v35_source,
+    patch_layer_dub_pipeline_source,
 )
 
 def test_dash_overlapping_lines_cannot_exceed_150ms():
@@ -43,8 +43,8 @@ def test_hybrid_and_identity_gate_reject_late():
     assert identity_rerender_fits_window(int(2.24 * sr), sr, 9.131, 11.421, 11.271, "v3.5.1")
 
 def test_patch_applies_cleanly_to_v353_dev():
-    """The patcher applies cleanly to an UNFIXED copy of layer_dub_v35.py."""
-    src_path = Path(__file__).resolve().parent.parent / "v3.5.3-dev" / "code" / "layer_dub_v35.py"
+    """The patcher applies cleanly to an UNFIXED copy of layer_dub_pipeline.py."""
+    src_path = Path(__file__).resolve().parent.parent / "v3.5.3-dev" / "code" / "layer_dub_pipeline.py"
     if not src_path.exists():
         return
     src_text = src_path.read_text(encoding="utf-8")
@@ -52,7 +52,7 @@ def test_patch_applies_cleanly_to_v353_dev():
         # Already fixed directly (not via the patcher) -- covered by
         # test_fix_is_wired_into_pipeline_copies() instead.
         return
-    patched = patch_layer_dub_v35_source(src_text)
+    patched = patch_layer_dub_pipeline_source(src_text)
     assert "hard_max_end = min(total_dur, ko_en + 0.15)" in patched
     assert "_hybrid_timing_ok" in patched
     compile(patched, str(src_path), "exec")
@@ -61,8 +61,8 @@ def test_patch_applies_cleanly_to_v353_dev():
 def test_fix_is_wired_into_pipeline_copies():
     """v3.6: both the tagged incremental line (M) and the dev line (D) must carry the fix."""
     root = Path(__file__).resolve().parent.parent
-    m_path = root / "v3.5.3" / "layer_dub_v35.py"
-    d_path = root / "v3.5.3-dev" / "code" / "layer_dub_v35.py"
+    m_path = root / "v3.5.3" / "layer_dub_pipeline.py"
+    d_path = root / "v3.5.3-dev" / "code" / "layer_dub_pipeline.py"
     for p in (m_path, d_path):
         if not p.exists():
             continue
@@ -76,7 +76,6 @@ def test_fix_is_wired_into_pipeline_copies():
         d_text = d_path.read_text(encoding="utf-8")
         assert "_hard_max_end = pl.get(\"hard_max_end\")" in d_text
         assert "_pl_en > float(_hard_max_end) + 1e-6" in d_text
-
 
 if __name__ == "__main__":
     test_dash_overlapping_lines_cannot_exceed_150ms()

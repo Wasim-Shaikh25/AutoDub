@@ -1,6 +1,6 @@
 # AutoDub v3.5.3 Feature-by-Feature Version Log
 
-All scorecards below are **CPU-only with REAL ChatterboxTTS synthesis** (8 CPU threads, same model & settings as GPU; `Qwen2.5-0.5B-Instruct` as CPU LLM substitute for 7B which OOMs on 15 GiB RAM). Scored with `compare_metadata_v35.py` (all columns including `PITCH_DISTANCE <= 4 st` and `nonverbal_preserved`).
+All scorecards below are **CPU-only with REAL ChatterboxTTS synthesis** (8 CPU threads, same model & settings as GPU; `Qwen2.5-0.5B-Instruct` as CPU LLM substitute for 7B which OOMs on 15 GiB RAM). Scored with `compare_timing_report.py` (all columns including `PITCH_DISTANCE <= 4 st` and `nonverbal_preserved`).
 
 ## Baselines
 
@@ -23,7 +23,7 @@ All scorecards below are **CPU-only with REAL ChatterboxTTS synthesis** (8 CPU t
 ## Feature-by-Feature Versions
 
 ### `exp-v3.5.3.1` — Tooling, Full-Column Scorecard & Preflight
-- **Feature**: Initialize `v3.x/v3.5.3/` from `exp-v3.5.2`; add updated `compare_metadata_v35.py` (`PITCH_DISTANCE` 4 st gate + `nonverbal_preserved` PASS counting), `preflight_v353.py`, `runtime_v353.json`, `v353_fixes.py` (library only), and reusable CPU scorecard runner (`v3.x/tools/run_cpu_scorecard.py` + `cpu_scorecard.sh`).
+- **Feature**: Initialize `v3.x/v3.5.3/` from `exp-v3.5.2`; add updated `compare_timing_report.py` (`PITCH_DISTANCE` 4 st gate + `nonverbal_preserved` PASS counting), `preflight_check.py`, `runtime_v353.json`, `multi_character_fixes.py` (library only), and reusable CPU scorecard runner (`v3.x/tools/run_cpu_scorecard.py` + `cpu_scorecard.sh`).
 - **Before -> After**: Identical to `exp-v3.5.2` CPU baseline (no pipeline behavior change): party Core 2/3, Timing 3/3, Emo 2/3, LvlDiff 4.52 dB; dash Core 1/4, Timing 4/4, Emo 0/4, LvlDiff 4.87 dB.
 - **v3.2 golden reproduction**: PASS (party Core 2/2, Timing 2/2, 0 late, 0 overlaps, 0 leaks, 50.3s).
 - **Decision**: **MERGED & TAGGED `exp-v3.5.3.1`**.
@@ -40,7 +40,7 @@ All scorecards below are **CPU-only with REAL ChatterboxTTS synthesis** (8 CPU t
 - **Decision**: **MERGED & TAGGED `exp-v3.5.3.2`** (zero regressions; huge level-matching improvement +1 dash emo).
 
 ### `exp-v3.5.3.3` — Name Map + Meaning / Fact Gate
-- **Feature**: Wire `fx353.meaning_gate_v353(ref_text, c, src_asr)` into `verify_meaning_batch_v35` (`v35_emotion_and_chunking.py`), blocking added descriptive facts ("the renowned actress") and fact-swaps ("cause of death" -> "relationship").
+- **Feature**: Wire `fx353.meaning_gate_v353(ref_text, c, src_asr)` into `verify_meaning_batch_v35` (`emotion_and_chunking.py`), blocking added descriptive facts ("the renowned actress") and fact-swaps ("cause of death" -> "relationship").
 - **Unit test**: PASS (blocks added descriptive facts & cause-of-death->relationship swap; accepts valid cause-of-death phrasing).
 - **After (`v353_3_det`)**:
   - party: 5 lines (2 quiet BG lines below Silero VAD threshold) | All-Col 0/5 | Core 1/5 | Timing 3/5 | Emo 4/5 | Late 0 | Ov 0 | Leaks 0 | NV 12 | Mean |LvlDiff| **0.23 dB** (277.3s, TTS 158.6s)
@@ -60,8 +60,8 @@ All scorecards below are **CPU-only with REAL ChatterboxTTS synthesis** (8 CPU t
 - **Decision**: **MERGED & TAGGED `exp-v3.5.3.4`** (100% timing pass on both clips, 0 late/ov/leaks, 0.04 dB / 1.55 dB level diff, 35% faster).
 
 ### `exp-v3.5.3.5` — Non-Verbal Gate (Wordless Vocalisations Keep Original Audio at 1.0x)
-- **Feature**: Add `v353_nonverbal_gate.py`, `test_v353_nonverbal.py`, `layer_dub_v34.py` nonverbal translation guard + auto-discovery filter, BG nonverbal intake, and `--nonverbal-policy keep_original` (1.0x original audio preservation, gated on `baseline != "v3.2"`).
-- **Unit test**: `test_v353_nonverbal.py` PASS.
+- **Feature**: Add `nonverbal_gate.py`, `test_nonverbal_classifier.py`, `layer_dub_base.py` nonverbal translation guard + auto-discovery filter, BG nonverbal intake, and `--nonverbal-policy keep_original` (1.0x original audio preservation, gated on `baseline != "v3.2"`).
+- **Unit test**: `test_nonverbal_classifier.py` PASS.
 - **After (`v353_5_det`)**:
   - party: 4 lines | Core 2/4 | Timing 4/4 | Emo 2/4 | Late 0 | Ov 0 | Leaks 0 | PitchFail 2 | NV Kept 9 (incl. `bg_0004` scream/laugh preserved as PASS) | Mean |LvlDiff| **0.04 dB** (209.8s, TTS 124.5s)
   - dash: 4 lines | Core 1/4 | Timing 4/4 | Emo 1/4 | Late 0 | Ov 0 | Leaks 0 | PitchFail **3 (-1)** | NV Kept **5 (+2)** | Mean |LvlDiff| **1.39 dB** (-0.16 dB) (312.9s, TTS 198.7s)

@@ -14,8 +14,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import v353_fixes as fx353  # noqa: E402
-import layer_dub_v34 as v34  # noqa: E402
+import multi_character_fixes as fx353  # noqa: E402
+import layer_dub_base as v34  # noqa: E402
 
 
 def test_build_name_map_prefers_um_over_ume_when_both_seen():

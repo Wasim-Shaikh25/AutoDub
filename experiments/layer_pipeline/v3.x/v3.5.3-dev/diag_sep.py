@@ -3,7 +3,7 @@ from pathlib import Path
 import numpy as np, soundfile as sf
 HERE=Path(__file__).resolve().parent; ROOT=HERE.parents[1]
 sys.path.insert(0,str(HERE/"code"))
-import layer_dub_v34 as v34, v353_fixes as fx, v353_char_stems as cs, v35_emotion_and_chunking as ec
+import layer_dub_base as v34, multi_character_fixes as fx, char_stems as cs, emotion_and_chunking as ec
 DEV="cpu"
 ag_proc, ag_mod = v34.load_age_gender_model(DEV)
 spk = ec.load_speaker_embedder_v35(DEV)

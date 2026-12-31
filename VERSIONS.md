@@ -10,6 +10,63 @@ and `NOTES.md`.
 of experimental, feature-by-feature work. This file starts a fresh, append-only ledger for
 every version released from here on, each with one clear explanation.
 
+### 1.10.0 — 2026-12-31
+
+**What this is**: ports the logic (not just the text diff) of 5 fix PRs that merged into
+`main` after this clean-versioning backfill chain was built, on top of the file renames
+from `refactor/naming-cleanup`, so this line does not fall further behind `main`'s proven
+fixes. Also merges `refactor/naming-cleanup` itself onto this branch's tip, resolving its
+conflicts with the already-synced 1.9.0 content.
+
+- **Renaming merge**: `refactor/naming-cleanup` (file/function renames for clarity, e.g.
+  `layer_dub_v35.py` -> `layer_dub_pipeline.py`, `v353_char_stems.py` -> `char_stems.py`)
+  merged onto this branch's tip. 3 conflicts (`HANDOFF.md`, `VERSION`, `test_late_line_fix.py`)
+  resolved by keeping the 1.9.0-synced content and updating it to the renamed file names.
+- **Item 24 (per-character stems)**: ported the structural additive-only fix — the
+  per-character-stems step now runs strictly after voice-lock (not merely after dialogue
+  discovery), on a `.copy()` of the vocals buffer, under an RNG snapshot/restore. New
+  `v3.5.3/char_stems.py`; `test_char_stems_additive_v36.py` passes (CPU, no GPU).
+- **Item 25 (robotic voice)**: capped Chatterbox `exaggeration<=0.75`/floored
+  `cfg_weight>=0.30` at the single `eval_candidate_v35` choke point (`emotion_and_chunking.py`
+  + `layer_dub_pipeline.py`, both M and D lines); fixed the pre-stacking gate so a take that
+  already failed the UTMOS naturalness check is pulled calmer instead of pushed further off;
+  added `estimate_snr_db`/stronger denoise/`noisy_reference` flag to
+  `voice_reference_resolver.py` (D only). `test_v353_robotic_fix.py` passes in both lines.
+- **Item 31 (overlapping-speaker split)**: new `v3.6/overlap_speaker_split.py` (standalone
+  SepFormer separation, reusing `char_stems.py`'s accept/reject logic without its full
+  clustering/VAD pipeline), wired into `layer_dub_pipeline.py` GLOBAL PHASE 5 behind
+  `--overlap-speaker-split` (default on except `--baseline v3.2`); analysis-only, never
+  touches timing/placement/mixing. `test_overlap_speaker_split.py` passes (CPU; the
+  SepFormer-backend-mocked tests skip cleanly where `speechbrain`/`torch`/`librosa` aren't
+  all installed, same as documented on `main`).
+- **Items 41/42 (voice order + fingerprint-gated retries)**: ported `voice_fingerprint_gate.py`
+  and `voice_reference_fallback.py` verbatim into `v3.5.3/`, and a trimmed
+  `voice_reference_resolver.py` (no `build_character_dub_stems`, needs item 24's full stems;
+  adds a `build_line_level_res` adapter so these items don't need them). Wired into
+  `layer_dub_pipeline.py` behind `--voice-source dataset_or_clone` (new default outside
+  `--baseline v3.2`): per-line voice-order decision frozen and enforced (not just logged) as
+  `step_3b_voice_branch`; post-TTS fingerprint identity gate bounded to 2 re-renders as
+  `step_8b_voice_identity_gate`, reusing `late_line_fix.identity_rerender_fits_window()` for
+  the timing check. Fixed a real bug while wiring this in: the WavLM speaker embedder is now
+  kept loaded (not freed for VRAM right after clustering) whenever voice-order cloning is
+  active, so the gate can actually run. `test_v353_voice_order.py` passes.
+- **Item 49 (IndexTTS-2.5 backend)**: new `v3.6/tts_backends.py` (`TTSBackend` interface,
+  `ChatterboxBackend` with zero behaviour change, `IndexTTS25Backend` dual-prompt call shape,
+  `select_best_of_n` 4-gate ranking, `energy_envelope_transfer`), wired into
+  `layer_dub_pipeline.py` behind `--tts-backend {chatterbox,indextts25}` (default
+  `chatterbox`, unchanged) plus `--indextts-emo-alpha`/`--rerank-n`/`--energy-transfer(-strength)`.
+  `test_tts_backends.py` passes, 22/22 on CPU (mocked dispatch + pure logic). Real
+  IndexTTS-2.5 inference needs a GPU and is not run here.
+
+**Not done in this port**: no CPU scorecard (real ChatterboxTTS) or GPU run for any of the
+5 items — every claim above is "CPU-structural / unit-tested", matching how each item is
+still described in `HANDOFF.md`. Item 24's own VAD regression (party/dash `bg_0001`/
+`party_0002`) is unchanged by this port; it is a structural fix, not a re-verified one.
+
+**Why MINOR**: all five items are additive/corrective behind their own flags (several
+default-on, matching `main`'s behavior) and none change `--baseline v3.2`'s reproduction
+path, which stays fully disabled for every one of them.
+
 ### 1.9.0 — 2026-12-31
 
 **What this is**: syncs in 7 commits (via a merge of `main`) that were real-GPU-verified
@@ -69,9 +126,45 @@ break the `v3.2` reproducibility baseline (`HANDOFF.md` item 18).
 
 <!-- Newest first. Add new entries directly below this line, above 1.0.0. -->
 
-### 1.8.1 — 2026-12-30
+### 1.8.2 — 2026-12-31
 
 **Status: current stable**
+
+**What this is**: naming-cleanup refactor of the actively-maintained experimental
+pipeline code under `experiments/layer_pipeline/v3.x/v3.5.3/` (`M`) and
+`experiments/layer_pipeline/v3.x/v3.5.3-dev/code/` (`D`), plus the handful of
+dev-session analysis scripts directly under `v3.5.3-dev/`. Every file whose name baked
+in a version number or a meaningless numeric prefix (`layer_dub_v34.py`,
+`layer_dub_v35.py`, the ~dozen `v353_*.py` / `v352_*.py` / `v35_*.py` modules, and
+`analyse_lines_v353.py` / `analyse_v353b.py` / `build_voice_refs_v353.py` /
+`dry_run_v353.py` / `make_report_v353.py` / `v353_report_extra.py`) was renamed to a
+name that describes what the file actually does, via `git mv` to preserve history. The
+v3.6 late-line-fix patcher (`late_line_fix.py:patch_layer_dub_v35_source`) was renamed
+to `patch_layer_dub_pipeline_source` to match. `HANDOFF.md`, both `VERSIONS.md` files
+and `v3.6/NOTES.md` were updated to the new names. Full old -> new mapping table and
+what was verified are in the `refactor/naming-cleanup` PR description.
+
+**Why PATCH**: pure identifier rename with no behavior change — confirmed by running
+`experiments/layer_pipeline/v3.x/v3.6/test_late_line_fix.py` and both
+`test_nonverbal_classifier.py` copies (M and D) before and after, all passing
+identically, and by `ast.parse`-checking every touched `.py` file. On-disk data-artifact
+filenames the renamed scripts read or write (`dry_run_v353.json`, `preflight_v353.log`,
+`preflight_v353_report.json`, etc.) were deliberately left unchanged, since those are
+behavior, not naming, and changing them would have broken existing box-side caches and
+cross-script path assumptions.
+
+**Scope explicitly excluded** (see the PR description for the full reasoning): the
+frozen, already-tagged historical snapshots under `v3.1/` ... `v3.5.2/` and `v3.5/`
+(each matches its own old `vX.Y` tag; renaming inside a tagged historical release would
+misrepresent what that release actually shipped); the one-off, already-applied
+`patch_*.py` scripts and `inspect_tmp.py` under `v3.5.3-dev/` (historical records of
+patches already applied once, not maintained modules); `FINDINGS.md` (a dated audit
+record describing the pre-rename state, left as history); and function/variable-level
+identifiers that are dict/JSON-ledger keys or cache-path literals rather than naming
+problems (renaming those would risk silently breaking frozen ledger/report JSON for a
+debatable clarity gain).
+
+### 1.8.1 — 2026-12-30
 
 **What this is**: corresponds to old tag `v3.6-rca` (commit `233babf`, "Merge v3.6-rca
 (PR #46)"): the `HANDOFF.md` document written for Claude's takeover of this project —
@@ -187,8 +280,9 @@ to anything earlier, `v3.2` reproducibility preserved.
 
 **Audit note**: this version's `layer_dub_v34.py` is an early ancestor of the file that,
 much later, ends up duplicated byte-for-byte between the `v3.5.3` and `v3.5.3-dev` trees
-— see `FINDINGS.md` §2 for why that duplication is flagged as a drift risk, not fixed in
-this backfill.
+(renamed to `layer_dub_base.py` in both places by the `refactor/naming-cleanup` naming
+cleanup — see its `VERSIONS.md` entry) — see `FINDINGS.md` §2 for why that duplication
+was flagged as a drift risk, not fixed in this backfill.
 
 ### 1.1.0 — 2026-12-30
 
