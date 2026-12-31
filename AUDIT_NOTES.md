@@ -856,3 +856,144 @@ stub 88→?, diarize/intelligibility/prosody/qa/stages touched too.
     never injected into the prompt; for target=ja the LLM is told the line is
     English (medium — prompt may produce English variants).
   - `parse_llm_variants` fallback hardcodes window_s=2.0 (nit).
+## Package: `translate/`
+
+### `translate/__init__.py`, `result.py` — none found.
+
+### `translate/llm_adapter.py` (258) — NEW FILE (PR #91), read in full
+- Purpose: single shared LLM completion adaptor (remote OpenAI-compatible +
+  local 4-bit HF), one retry site, `build_llm_adapter` mirrors factory routing.
+- Verified: LLMTranslator/LocalLLMTranslator both delegate internally ✓;
+  speaker_age wiring confirmed earlier ✓. Honest docstring.
+- Findings: none of note (LocalLLMAdapter falls back to bare prompt when no chat
+  template — acceptable; do_sample=True would error at temperature=0.0 but the
+  only 0.0 call site is _is_interjection via complete_json → fine, generates).
+
+### `translate/base.py` (427) — read in full [PR-91 focal]
+- Verified: compress/expand_target_text take REQUIRED target_lang, no-op for
+  non-en (documented openly). condense_to_window allows en/es/fr/de/pt — the
+  contraction/discourse tables are English regexes that harmlessly no-op on
+  es/fr/de/pt text; only budget check + punct cleaning act (acceptable, note).
+- Findings: `_token_key`, `_restore_terminal_punct` dead (already flagged in
+  ARCHITECTURE_PROPOSALS.md — confirms that doc's list).
+
+### `translate/stub.py` (88) — stub Korean phrase table + "en" literals —
+  stub-only by design (note, same class as _stub_transcribe).
+
+### `translate/factory.py` (118) — read in full
+- Verified: remote→local→NLLB→FallbackTranslator chain; build_llm_verifier /
+  build_context_llm mirror correctly. apply_llm_vram_guard idempotent → the
+  double-call in stages/translate.py is harmless (resolves earlier nit).
+
+### `translate/fallback.py` (150) — read in full
+- **F-060**: translate_batch returns primary results WITHOUT per-line
+  verify_translation_line — the batch path skips the verification translate_line
+  applies. LLM backends that don't batch (base class loops translate_line) are
+  unaffected; a future batching LLM primary would silently skip the gate
+  (suspected, low-medium).
+
+### `translate/llm.py` (320), `local_llm.py` (64) — read in full
+- PR-91 delegation verified; prompts interpolate source_lang/target_lang ✓.
+- Nit: LocalLLMTranslator.__init__ builds an unused RemoteLLMAdapter ("" url)
+  in super().__init__ before overriding — harmless.
+
+### `translate/llm_budget.py` (96) — read in full; clean.
+
+### `translate/nllb.py` (198) — read in full; all rewrite paths thread
+  target_lang ✓; comment documents the Call-911→119 regression guard.
+
+### `translate/context.py` (252) — read in full
+- Verified: locked human-sub lines protected; every edit re-verified +
+  `_worse` whitespace-word guard (F-034 class).
+- **F-061 (lang)**: `{target_lang} second opinion (from the audio)` label wraps
+  whisper_draft output — which is ALWAYS English (Whisper translate task is
+  en-only). For target≠en the prompt mislabels English text as the target
+  language. And stages/translate.py:311 runs whisper_draft for any target —
+  wasted large-v3 pass for non-en targets. Real PR-91 miss.
+
+### `translate/verify.py` (308) — read in full
+- **F-062 (lang)**: `_SPOKEN_RE` accepts Latin+Hangul+kana+Han only → ar/ru/hi/th
+  candidate text fails `no_spoken_words` at line 99 → translation verification
+  rejects ALL output in those scripts. Same systematic {Latin+Hangul+kana+Han}
+  allowlist as F-054 — this is the pattern, not a one-off.
+- `_is_repetition_loop` tokenizer also excludes ar/ru/th → loop check silently
+  off for those (minor).
+- `_is_interjection` en-only fallback — explicitly documented deviation ✓.
+- `literal` gloss check en-gated ✓.
+
+### `translate/whisper_draft.py` (78) — docstring honestly says "writes English
+  directly" (the F-061 root). `language=source_lang` passed unguarded — source
+  "auto" would fail the same way as F-038 (minor, same class).
+
+## Package: `tts/`
+
+### `tts/__init__.py`, `base.py`, `stub.py` — none found.
+
+### `tts/edge.py` (57) + `languages.py` interaction — **F-063**:
+  `settings.edge_voice` defaults to "en-US-JennyNeural" (non-empty) →
+  `edge_voice_for`'s override branch always wins → EDGE_VOICES per-language
+  table is DEAD in default config. `--tts edge --target-lang ko` uses the
+  English voice unless user also passes --edge-voice. Fix would be default "".
+
+### `tts/factory.py` (67) — read in full [truthfulness check]
+- Verified: `settings.backend` is a LIVE field (config.py:33 BackendProfile,
+  not a dead legacy field). turbo→chatterbox fallback real; indextts2 unguarded
+  (raises raw if init fails — asymmetric vs turbo's logged fallback; nit);
+  chatterbox failure → honest "Edge-TTS fallback is disabled" RuntimeError;
+  hybrid_expressive=True wraps turbo by default.
+
+### `tts/hybrid.py` (200) — read in full [truthfulness check]
+- Verified: routing = is_high_emotion → IndexTTS2-if-checkpoints else standard
+  Chatterbox; absent-model fallback logs + degrades (matches CLI help claim).
+  `indextts_checkpoints_available` counts ANY file in dir as available →
+  IndexTTS2Backend then may fail → warning + Chatterbox fallback ✓ safe.
+- build_expressive_tts never returns flat turbo for QA repairs ✓.
+
+### `tts/selection.py` (115) — read in full
+- Verified WIRED (synthesize.py:1862) — resolves the orphan question. Gates
+  2-4 receive no data at the call site today so it degrades to pick_best_take
+  ranking — both the module docstring and the call-site comment admit this
+  openly ✓ truthful.
+
+### `tts/guard.py` (128) — read in full
+- `_WORD_RE` Latin-only again BUT `spoken_word_count` falls back to whitespace
+  tokens and expected_spoken_duration has a char-count bound → for CJK the
+  expected duration is biased LOW (~0.8s floor) → runaway threshold laxer for
+  CJK text (lang, minor-moderate; F-034 family but with partial mitigation).
+- SEC_PER_WORD band explicitly documented as English conversational (honest).
+
+### `tts/timing_guard.py` (177), `tts/identity_gate.py` (131) — read in full
+- Verified: identity rerenders gated by fits_available_window ✓ wired from
+  synthesize.py:2003. The module's own "design ambiguity" note honestly flags
+  the duration-domain approximation.
+- `should_accept_hybrid_full_take` + `identity_rerender_fits_window` — zero src
+  callers (ported for tests/Phase-C use; docstring admits it). Check tests use.
+
+### `tts/indextts2.py` (186) — read in full
+- `_indextts_lang`: ko→"EN", unlisted → "EN" default (en fallback; IndexTTS has
+  no ko/ar/ru modes — model limitation, but silent). `duration_factor_for`
+  whitespace-words + 0.36s/word English calibration (lang, minor).
+- `_generate_param_names` adds "**" marker that `_accepts` never checks —
+  dead marker (nit).
+- inspect-driven kwargs building is careful and honest.
+
+### `tts/parallel.py` (261) — read in full; OOM step-down + crash recovery
+  coherent; `gpu_assignments` always non-empty → `assignments[0]` safe.
+
+### `tts/chatterbox.py` (220) — read in full
+- **F-064 (lang)**: `_chatterbox_lang` maps en/ko/ja/zh/es/fr/de → "en" for ALL
+  other targets (ar/ru/hi/th/id/vi/pt get language_id="en" on the multilingual
+  model) — silent wrong-language hint. Also `(language or "en")` double-default.
+- **F-065 (lang)**: `utterance_candidates` injects English "Well, {stem}." and
+  "{stem} now." retry phrasings into non-English lines on the crash path.
+
+### `tts/chatterbox_turbo.py` (379) — read in full
+- **F-066 (lang)**: `language` param accepted then dropped — Turbo generate has
+  no language_id (`_TURBO_BLOCKED_KWARGS`). Non-English target text hits an
+  English-only model silently; no warning when language != "en".
+- Per-line turbo→chatterbox fallback is real (both load-failure and
+  line-failure paths) ✓; prompt-looping for <5.2s refs verified.
+
+### `tts/beats.py` (120), `tts/cache.py` (158) — read in full
+- beats: beat-duration split uses whitespace words (minor, F-034 class).
+- cache: fingerprint includes target_lang ✓; digest = size+mtime+content ok.
