@@ -207,3 +207,74 @@ def test_natural_vs_exact_window_difference():
     exact = available_window(clip, 0.3, 0.4, SyncConfig(mode="exact"))
     assert exact == 1.0
     assert abs(natural - 1.7) < 1e-9
+
+
+# ---------------------------------------------------------------------------------------------
+# Phase C: SyncConfig.late_tolerance_ms regression tests, ported at the sync.engine integration
+# level (not just the standalone tts/timing_guard.py unit tests in test_timing_guard.py), for
+# ISSUES.md items 48 and 69 -- see sync/engine.py's SyncConfig.late_tolerance_ms docstring comment
+# and the Phase C PR description for the full reasoning.
+# ---------------------------------------------------------------------------------------------
+
+
+def test_late_tolerance_caps_overlapping_line_item_48():
+    """item 48: an overlapping (distinct-speaker) line's placed end must never run more than
+    late_tolerance_ms past its OWN source-audio end, even though it is explicitly allowed to run
+    into the next speaker's window. Before this phase, the gap-based max_end logic in
+    _enforce_gaps_and_overlap skipped overlapping lines entirely, which is the exact shape of the
+    original bug (a loose, unintended allowance for overlapping lines)."""
+    clips = [
+        TimedClip("a", "SPEAKER_00", 0.0, 1.0, 2.0, 0),  # tts (2.0s) >> original (1.0s)
+        TimedClip("b", "SPEAKER_01", 0.8, 3.0, 2.0, 0),  # genuinely overlaps "a"
+    ]
+    config = SyncConfig(mode="natural", late_tolerance_ms=150, late_line_policy="strict")
+    decisions = plan_placements(clips, media_duration=5.0, config=config)
+    a = decisions[0]
+    assert a.status == "capped"
+    # Never later than +150ms past its own source-audio end (clip "a".end == 1.0).
+    assert a.placed_end <= 1.0 + 0.150 + 1e-6
+    # ...but it is still allowed to run past its own original end into "b"'s window (that's the
+    # overlap allowance itself, untouched by this phase).
+    assert a.placed_end > 1.0
+
+
+def test_late_tolerance_legacy_policy_allows_looser_overlap_cap():
+    """Same scenario as item 48 above, but under late_line_policy="legacy": the looser, historical
+    +450ms overlap allowance still applies (and is verifiably different from the strict +150ms
+    cap), matching tts/timing_guard.py's compute_hard_max_end legacy branch."""
+    clips = [
+        TimedClip("a", "SPEAKER_00", 0.0, 1.0, 2.0, 0),
+        TimedClip("b", "SPEAKER_01", 0.8, 3.0, 2.0, 0),
+    ]
+    config = SyncConfig(mode="natural", late_tolerance_ms=150, late_line_policy="legacy")
+    decisions = plan_placements(clips, media_duration=5.0, config=config)
+    a = decisions[0]
+    assert abs(a.placed_end - (1.0 + 0.45)) < 1e-6
+
+
+def test_late_tolerance_does_not_suppress_natural_extend():
+    """The late-tolerance ceiling must never disable mode="natural"'s own, already-tested
+    silence-borrowing feature: a line legitimately extended into real adjacent silence
+    ("natural_extend") has no equivalent concept in layer_pipeline's source architecture and must
+    stay exempt from this ceiling."""
+    clips = [
+        TimedClip("s1", "SPEAKER_00", 0.0, 2.0, 2.30, 0),
+        TimedClip("s2", "SPEAKER_01", 2.80, 4.00, 1.00, 0),
+    ]
+    config = SyncConfig(mode="natural", min_gap_ms=150, late_tolerance_ms=150)
+    decisions = plan_placements(clips, media_duration=5.0, config=config)
+    d = decisions[0]
+    assert d.status == "natural_extend"
+    # This line legitimately ends well past clip.end (2.0) + late_tolerance_ms (0.15) -- the
+    # ceiling must not have truncated it.
+    assert d.placed_end > 2.0 + 0.150 + 1e-6
+
+
+def test_late_tolerance_disabled_when_zero():
+    """late_tolerance_ms=0 degenerates to "cap at exactly the source-audio end" under the strict
+    policy -- confirms the knob is load-bearing and not a no-op constant."""
+    clips = [TimedClip("s1", "SPEAKER_00", 0.0, 1.0, 2.0, 0)]
+    config = SyncConfig(mode="exact", late_tolerance_ms=0, late_line_policy="strict")
+    decisions = plan_placements(clips, media_duration=5.0, config=config)
+    d = decisions[0]
+    assert d.placed_end <= 1.0 + 1e-6

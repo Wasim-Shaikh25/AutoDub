@@ -55,19 +55,24 @@ def compute_hard_max_end(
     total_duration: float,
     is_overlapping: bool,
     timing_rule: TimingRule = "strict",
+    late_tolerance_s: float = LATE_TOLERANCE_S,
 ) -> float:
     """Hard ceiling on a line's placed end, so a strict-rule line is never later than
-    ``source_active_end + LATE_TOLERANCE_S``.
+    ``source_active_end + late_tolerance_s``.
 
     ``snap_start``: the line's placed start. ``source_active_end``: where the line's own
     source-audio activity ends. ``next_start``: the next line's placed start. ``total_duration``:
-    media duration (final clamp).
+    media duration (final clamp). ``late_tolerance_s`` defaults to the ported constant
+    (``LATE_TOLERANCE_S``) but a caller with its own configured tolerance (e.g.
+    ``sync.engine.SyncConfig.late_tolerance_s``) may pass it explicitly -- the legacy branch's
+    ``+0.45``/``+0.20`` numbers are historical constants from the source system and are not
+    driven by this parameter.
     """
     if timing_rule == "strict":
-        strict_end = min(total_duration, source_active_end + LATE_TOLERANCE_S)
+        strict_end = min(total_duration, source_active_end + late_tolerance_s)
         if is_overlapping:
             # Overlapping speakers may overlap the next speaker's window, but must never end
-            # more than LATE_TOLERANCE_S after their own source-audio end.
+            # more than late_tolerance_s after their own source-audio end.
             floor_end = min(total_duration, snap_start + 0.25)
             return max(floor_end, strict_end) if strict_end < snap_start + 0.25 else strict_end
         return min(total_duration, max(snap_start + 0.25, min(strict_end, next_start - 0.04)))

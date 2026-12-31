@@ -10,6 +10,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 SyncMode = Literal["natural", "exact"]
+LateLinePolicy = Literal["strict", "legacy"]
 TTSBackendName = Literal["chatterbox", "chatterbox-turbo", "indextts2", "edge", "stub"]
 TranslatorName = Literal["llm", "nllb", "stub"]
 DeviceName = Literal["auto", "cuda", "cpu"]
@@ -73,6 +74,14 @@ class Settings(BaseSettings):
     max_borrow_ms: int = 1200
     max_borrow_before_ms: int = 250
     max_borrow_after_ms: int = 350
+    # Ported from layer_pipeline's late_line_fix.py (ISSUES.md items 43/48/50/51/69) via
+    # sync/engine.py's SyncConfig.late_tolerance_ms: a placed line's own end may never run more
+    # than this many ms past its own source-audio end, except when it legitimately borrowed
+    # adjacent silence under mode="natural" (see SyncConfig's docstring comment for the full
+    # reasoning on that exemption). Not the same measurement as min_gap_ms above -- see the same
+    # docstring comment for why the two should never be conflated despite both defaulting to 150.
+    late_tolerance_ms: int = 150
+    late_line_policy: LateLinePolicy = "strict"
     words_per_second: float = 2.5
     length_from_original: bool = True
     scene_cut_avoid: bool = True

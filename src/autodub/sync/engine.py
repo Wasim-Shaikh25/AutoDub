@@ -8,10 +8,13 @@ pipeline never creates chipmunk or sluggish audio unless explicitly overridden.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Iterable, Sequence
+from typing import Iterable, Literal, Sequence
 
 from autodub.models import DialogueSegment, SyncDecision
 from autodub.sync.rewrite import capped_speed, stretch_bounds
+from autodub.tts.timing_guard import LATE_TOLERANCE_S, compute_hard_max_end
+
+LateLinePolicy = Literal["strict", "legacy"]
 
 
 @dataclass
@@ -28,10 +31,37 @@ class SyncConfig:
     max_borrow_before_ms: int = 250
     max_borrow_after_ms: int = 350
     allow_overlap: bool = True
+    # Ported from pipeline/layer_pipeline's v3.x/v3.6/late_line_fix.py (ISSUES.md items
+    # 43/48/50/51/69), via tts/timing_guard.py's absolute-timestamp functions (Phase B).
+    # This is the actual placement-layer ceiling the unification plan's section 1.5 calls for:
+    # a line's PLACED end must never run more than `late_tolerance_ms` past its own
+    # source-audio end (`clip.end`), mirroring layer_pipeline's `compute_hard_max_end`.
+    #
+    # Naming note (do not conflate, per the plan's explicit warning): this is a *different*
+    # measurement from `min_gap_ms` above. `min_gap_ms` is the minimum silence between two
+    # DIFFERENT lines; `late_tolerance_ms` is how far THIS line's own end may run past its own
+    # source-audio end. Both happen to default to 150 in their respective source systems, which
+    # is a coincidence of the ported numbers, not a shared meaning.
+    #
+    # Deliberately NOT applied to a line whose status is "natural_extend": that status means the
+    # line legitimately borrowed real adjacent silence under `mode="natural"` (a src/autodub
+    # capability layer_pipeline's monolithic architecture never had -- it placed every line
+    # anchored to its own source timestamp with no silence-borrowing concept at all). Applying
+    # layer_pipeline's hard ceiling to that status would silently disable natural-mode's own,
+    # already-tested borrowing feature rather than fix a timing bug. The ceiling still applies to
+    # every other status (`ok`, `polish`, `capped`, `short`), including the gap-violation and
+    # hard-cap corrections below it, which is exactly the "runaway take" scenario the ceiling was
+    # built for. See this phase's PR description for the full writeup of this decision.
+    late_tolerance_ms: int = int(LATE_TOLERANCE_S * 1000)
+    late_line_policy: LateLinePolicy = "strict"
 
     @property
     def min_gap_s(self) -> float:
         return self.min_gap_ms / 1000.0
+
+    @property
+    def late_tolerance_s(self) -> float:
+        return self.late_tolerance_ms / 1000.0
 
     @property
     def same_speaker_gap_s(self) -> float:
@@ -392,6 +422,49 @@ def _enforce_gaps_and_overlap(
             decision.placed_end = max(decision.placed_start + 0.04, max_end)
             decision.target_duration = decision.placed_end - decision.placed_start
             decision.status = "capped"
+
+        # Late-tolerance ceiling (SyncConfig.late_tolerance_ms), ported from layer_pipeline's
+        # compute_hard_max_end via tts/timing_guard.py (ISSUES.md items 43/48/50/51/69). This is
+        # a SEPARATE check from the gap-based max_end logic above, and runs unconditionally
+        # (including when overlapped_next is True) -- unlike the gap-based checks, which
+        # deliberately skip overlapping lines entirely ("genuine original overlap may start
+        # slightly early"). That skip is exactly the shape of item 48's original bug: an
+        # overlapping line must still never end more than late_tolerance_ms past its OWN
+        # source-audio end, even though it is explicitly allowed to run into the next speaker's
+        # window. Exempted only for "natural_extend" (see SyncConfig.late_tolerance_ms docstring).
+        if decision.status != "natural_extend":
+            next_start_for_cap = clips[next_i].start if next_i is not None else media_duration
+            late_cap = compute_hard_max_end(
+                snap_start=decision.placed_start,
+                source_active_end=clip.end,
+                next_start=next_start_for_cap,
+                total_duration=media_duration,
+                is_overlapping=overlapped_prev or overlapped_next,
+                timing_rule=config.late_line_policy,
+                late_tolerance_s=config.late_tolerance_s,
+            )
+            if decision.placed_end > late_cap + 1e-6:
+                allowed = max(0.04, late_cap - decision.placed_start)
+                speed = capped_speed(
+                    decision.tts_duration, allowed, config.max_stretch_pct, config.allow_hard_stretch
+                )
+                candidate_end = decision.placed_start + (decision.tts_duration / speed if speed else allowed)
+                if candidate_end <= late_cap + 1e-6:
+                    # A small additional speed-up keeps the audio intact and respects the ceiling.
+                    decision.speed_factor = speed
+                    decision.target_duration = decision.tts_duration / speed if speed else allowed
+                    decision.placed_end = candidate_end
+                    decision.stretch_ratio = decision.speed_factor
+                else:
+                    # Even the max permitted speed-up cannot fit it; hard-truncate like the
+                    # gap-based ceiling above does in the same situation.
+                    decision.placed_end = max(decision.placed_start + 0.04, late_cap)
+                    decision.target_duration = decision.placed_end - decision.placed_start
+                decision.status = "capped"
+                decision.warnings.append(
+                    f"late-tolerance ceiling applied: held within {config.late_tolerance_ms}ms "
+                    "of this line's own source-audio end"
+                )
 
 
 def rewrite_budget_seconds(clip: TimedClip, slack_before: float, slack_after: float, config: SyncConfig) -> float:
