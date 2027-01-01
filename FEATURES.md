@@ -254,7 +254,7 @@ the end of their theme with the next free number.
 | 158 | Mux length follows the video, without `-shortest` | Subtitle or audio ending early cut the dubbed video | clamp mux to probed video duration | in src/autodub |
 | 159 | Skip a tiny cue that repeats the previous line | A sliced track repeated one sentence in a window too short to speak | drop the repeated short cue before dubbing | in src/autodub |
 | 160 | Rendered-wav overlap check against the next timestamp | Planned end and stacked audio length can disagree after the ±8% stretch cap | compare fitted wav duration with the next line start | in src/autodub; the mixer and the foreground stem stop a wav at the next line start, and QA records a rendered overlap. GPU listen still open |
-| 161 | Original-vs-dub scoreboard in the v3.2 compare_metadata layout | Session-2 findings were hard to compare with the old two-video report | `ISSUES/ISSUE-107/SCOREBOARD_SESSION2.txt` kept as a reference | session-2 baseline was Core 5/50, 4 gender mismatches, and silent short replies. The owner will delete the scoreboard later. A new GPU dub still needs its own scoreboard |
+| 161 | Original-vs-dub scoreboard in the v3.2 compare_metadata layout | Findings from the baseline dub were hard to compare with the old two-video report | `ISSUES/ISSUE-107/SCOREBOARD.txt` kept as a reference | baseline was Core 5/50, 4 gender mismatches, and silent short replies. The owner will delete the scoreboard later. A new GPU dub still needs its own scoreboard |
 
 ---
 
@@ -295,4 +295,4 @@ Everything above whose honest status is **needs GPU validation** or
 - **Detector benchmark + model-selection flags** (#84), ablation ladder harness (#129), scorecard red-mark/UNFILLED report (#42), `--dialogues` JSON ingestion (#10), Silero-VAD audio-only discovery w/ per-span lang-ID (#9/#12).
 - **Static language heuristics** (script regexes, stopwords, kinship terms, emotion cue lists, meta-chatter patterns, English fitting tables, hallucination phrases, interjection lists, carrier phrases) — deliberately deleted 1.18.0; consumers abstain honestly; **LLM replacements all pending — ISSUE-104**.
 
-_Last updated 2027-01-01 against `cursor/session2-stack-timestamps-b017` (VERSION 1.18.4), based on `fix/audit-followups`. Row 38 now records per-cue timestamps. Row 161 records the session-2 scoreboard kept as a reference. Claims marked `(unverified)` were not independently re-confirmed in code this pass._
+_Last updated 2027-01-01 against PR #95 (VERSION 1.18.4), based on `fix/audit-followups`. Row 38 now records per-cue timestamps. Row 161 records the ISSUE-107 baseline scoreboard kept as a reference. Claims marked `(unverified)` were not independently re-confirmed in code this pass._

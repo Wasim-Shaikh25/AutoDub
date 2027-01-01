@@ -1,17 +1,17 @@
 # Handoff for Claude and Devine
 
-Read this before changing session-2 dubbing behavior. The owner will delete `SCOREBOARD_SESSION2.txt` later. Until then it is the reference comparison of the uploaded original slice against the uploaded session-2 dub.
+Read this before changing per-cue stacking/timestamp dubbing behavior. The owner will delete `SCOREBOARD.txt` later. Until then it is the reference comparison of the uploaded original slice against the baseline dub.
 
 Branch: `cursor/session2-stack-timestamps-b017`
 PR: https://github.com/Wasim-Shaikh25/AutoDub/pull/95
 Base: `fix/audit-followups`
 
-This scoreboard measures the old session-2 dub. It is not a listen of the code now on this branch. A new GPU dub still has to be scored and heard.
+This scoreboard measures the baseline dub. It is not a listen of the code now on this branch. A new GPU dub still has to be scored and heard.
 
 ## Read in this order
 
 1. This file.
-2. `SCOREBOARD_SESSION2.txt` — per-cue original-vs-dub baseline.
+2. `SCOREBOARD.txt` — per-cue original-vs-dub baseline.
 3. `SESSION.md` — full session record.
 4. `FEATURES.md` — current status. Do not delete or renumber rows.
 5. `AGENTS.md` — issue-registry workflow and living docs.
@@ -29,11 +29,11 @@ This scoreboard measures the old session-2 dub. It is not a listen of the code n
 
 ## Scoreboard baseline
 
-File: `ISSUES/ISSUE-107/SCOREBOARD_SESSION2.txt`
+File: `ISSUES/ISSUE-107/SCOREBOARD.txt`
 
 How it was measured:
 - Original audio was extracted from the 132.048 s picture slice and padded by 0.065 s, because audio starts 0.065 s after video.
-- Dub mix and foreground stem are the uploaded 132.048 s session-2 outputs.
+- Dub mix and foreground stem are the uploaded 132.048 s baseline outputs.
 - Cue windows come from the uploaded original and dubbed subtitle files. 50 cues.
 - Gender comes from the pipeline F0 estimator. Unknown gender is not counted as a mismatch.
 - Meaning drift and source-language leak were not scored. This environment had no back-ASR and no residual stems.

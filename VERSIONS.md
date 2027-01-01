@@ -16,20 +16,20 @@ every version released from here on, each with one clear explanation.
 
 - Each dubbed cue keeps its own timestamp. Turn merge no longer reads terminal punctuation or letter case.
 - Line pace uses spoken characters and the original acoustic window. Script syllable tables are gone.
-- The session-2 scoreboard is kept at `ISSUES/ISSUE-107/SCOREBOARD_SESSION2.txt` as a reference.
+- The ISSUE-107 baseline scoreboard is kept at `ISSUES/ISSUE-107/SCOREBOARD.txt` as a reference.
 
 ### 1.18.3 — 2027-01-01
 
-**What this is**: keep the v3.2 timing rules where the session held two answers, and write the session-2 scoreboard.
+**What this is**: keep the v3.2 timing rules where two answers were on the table, and write the baseline scoreboard.
 
 - Stretch and dialogue pitch default to 0 on settings, CLI, and the web UI. Rewrite attempts default to 3.
 - The foreground stem stops at the next line timestamp.
 - Gender is checked again after rewrites. A remaining conflict is flagged for QA repair.
-- The session-2 original-vs-dub scoreboard is kept as a reference in `ISSUES/ISSUE-107/SCOREBOARD_SESSION2.txt`.
+- The original-vs-dub baseline scoreboard is kept as a reference in `ISSUES/ISSUE-107/SCOREBOARD.txt`.
 
 ### 1.18.2 — 2027-01-01
 
-**What this is**: ISSUE-107 closes the remaining session gaps that code can close.
+**What this is**: ISSUE-107 closes the remaining gaps that code can close.
 
 - Lines no longer start before their original onset.
 - F0 matching no longer pitch-shifts a take.
@@ -39,7 +39,7 @@ every version released from here on, each with one clear explanation.
 
 ### 1.18.1 — 2027-01-01
 
-**What this is**: session-2 placement and mux fixes on the stacking timeline.
+**What this is**: placement and mux fixes on the per-cue stacking timeline.
 
 - Finished same-speaker lines stay separate and are stacked at their own timestamps. Every cue keeps its own timestamp — cue merging is off entirely, so no script- or punctuation-shaped "unfinished sentence" heuristic is needed.
 - Mux no longer pads an already aligned mix by `video_start`, and no longer uses `-shortest`. Output length follows the video duration.

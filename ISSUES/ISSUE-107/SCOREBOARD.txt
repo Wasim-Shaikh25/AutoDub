@@ -1,6 +1,6 @@
-=== SIDE-BY-SIDE ORIGINAL vs DUB METADATA REPORT (session-2) ===
+=== SIDE-BY-SIDE ORIGINAL vs DUB METADATA REPORT (ISSUE-107 baseline) ===
 Reference ruler: v3.2 compare_metadata columns, language-agnostic.
-This scoreboard measures the uploaded session-2 dub. It is the baseline,
+This scoreboard measures the uploaded baseline dub. It is the baseline,
 not a GPU listen of the code fixes on this branch.
 Original: orig_from_mkv.wav (130.439s, pad 0.065s)
 Dub mix:  The.K2.S01E02._2016_.1080p.WEBRIP.HEVC.OPUS2.0.dense.dubbed_2dae.wav (132.048s)
