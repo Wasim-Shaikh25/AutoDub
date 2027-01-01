@@ -75,6 +75,54 @@ names. Version history belongs in `VERSIONS.md` and git tags, not filenames.
   `HF_HOME`, and enable NVIDIA MPS when available. The coordinator pattern for
   this lives in `ISSUES/ISSUE-36/multi_instance_runner.py`.
 
+## Product laws — binding rules from HANDOFF.md §2 (never violate)
+
+- **Never speed up or slow down audio** — change the dialogue instead.
+- **A line may end early; it must never end late** or overlap the next line or
+  scene. No early starts before the source speech. Later lines must not shift.
+- **No lip sync — ever.** The user removed it; do not re-add it.
+- **Wordless vocalizations** (laughs, screams, sighs, crying) keep the original
+  audio; never turn them into words.
+- **One locked voice per character** across all sections/episodes, from a
+  per-show registry. Order: dataset fingerprint → wordless keeps original →
+  clone from the character's own clean lines. No ready-made synthetic voices.
+- **Tight gender/age** — never give a female speaker a child voice.
+- **Per-line scorecard before stacking** (timestamp, length, gender, age,
+  intensity, expression); the scorecard should head toward 100%.
+- **Background speech** is dubbed at its original level, including unsubtitled.
+- **Hard facts stay exact** (names, numbers, negations); one fixed pronunciation
+  per name; timing rewrites keep meaning + carry change notes.
+- **Language-agnostic** — Korean→English is the test pair, not a hardcode.
+- **Root-cause debugging + one-change ablations** from the best baseline; do
+  not layer patches on patches.
+- Goal: **60-min episode < 30 min on one GPU**, cheaply.
+
+## RunPod / GPU procedure — binding (extends the GPU rules above)
+
+- **CPU preflight before every launch**: compile/import check, dry run, disk
+  space, ONE copy per model in a shared `HF_HOME`, outputs on the container
+  disk (`/tmp` or `/workspace/out`), staggered instance startup.
+- **Record and report the actual GPU rented** and count total spend across ALL
+  pods in a session (a silent GPU-swap once reported the wrong card).
+- **EXITED is not terminated** — a stopped pod still bills storage. Always
+  `podTerminate` then verify `pods: []` / $0/h.
+- **Download outputs before terminating.** Every run must produce a
+  downloadable video artifact — metrics alone are not proof.
+- **Set `PYTHONUTF8=1`** for runs that write Korean text.
+- **Multi-instance**: K=3 is the practical setting (K=4 startup is a known
+  unsolved problem — ISSUE-36). Stagger ~20-60s, wait-for-ready, ~2GiB/job
+  headroom, abort if it would push VRAM past ~80%.
+- **First 10 minutes check** on a dialogue-heavy window before any long run.
+- **GPU only when the user says so**, strictly one GPU.
+
+## How audio is judged without listening (HANDOFF §11)
+
+Every "checked the audio" means MEASURED per-line vs the source: back-ASR word
+overlap ≥0.85 + proper-noun check, UTMOS naturalness, WavLM identity cosine vs
+character fingerprint, F0/pitch distance (≤4 semitones), VAD start/end lateness
+(≤150ms, no overlap, no early onset), per-stem loudness, emotion match vs source.
+Numbers first; then ask the user to listen for what numbers can't show.
+
 ## Documentation index — every `.md` file in this repo, what it's for, when to read it
 
 Read this before adding a new doc file, or before trusting an old one's claims about
