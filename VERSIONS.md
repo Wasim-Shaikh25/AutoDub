@@ -16,7 +16,7 @@ every version released from here on, each with one clear explanation.
 
 - Each dubbed cue keeps its own timestamp. Turn merge no longer reads terminal punctuation or letter case.
 - Line pace uses spoken characters and the original acoustic window. Script syllable tables are gone.
-- The session-2 scoreboard stays a comparison artifact and is not stored in the repo.
+- The session-2 scoreboard is kept at `ISSUES/ISSUE-107/SCOREBOARD_SESSION2.txt` as a reference.
 
 ### 1.18.3 — 2027-01-01
 
@@ -25,7 +25,7 @@ every version released from here on, each with one clear explanation.
 - Stretch and dialogue pitch default to 0 on settings, CLI, and the web UI. Rewrite attempts default to 3.
 - The foreground stem stops at the next line timestamp.
 - Gender is checked again after rewrites. A remaining conflict is flagged for QA repair.
-- The session-2 original-vs-dub scoreboard was generated for comparison and is not stored in the repo.
+- The session-2 original-vs-dub scoreboard is kept as a reference in `ISSUES/ISSUE-107/SCOREBOARD_SESSION2.txt`.
 
 ### 1.18.2 — 2027-01-01
 

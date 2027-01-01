@@ -6,7 +6,7 @@
 
 The owner asked for every remaining session gap to be tracked as one issue and fixed in one pass, using the stacking-and-timestamp strategy and the current language-agnostic standards.
 
-The full session record is in `SESSION.md`. The follow sheet for Claude and Devine is `FOLLOW.md`. The session-2 scoreboard is a comparison artifact and is not stored in the repo.
+The full session record is in `SESSION.md`. The handoff for Claude and Devine is `FOLLOW.md`. The session-2 scoreboard is `SCOREBOARD_SESSION2.txt`, kept as a reference until the owner deletes it.
 
 ## Conflicts kept
 

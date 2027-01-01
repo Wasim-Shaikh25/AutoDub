@@ -1,0 +1,153 @@
+=== SIDE-BY-SIDE ORIGINAL vs DUB METADATA REPORT (session-2) ===
+Reference ruler: v3.2 compare_metadata columns, language-agnostic.
+This scoreboard measures the uploaded session-2 dub. It is the baseline,
+not a GPU listen of the code fixes on this branch.
+Original: orig_from_mkv.wav (130.439s, pad 0.065s)
+Dub mix:  The.K2.S01E02._2016_.1080p.WEBRIP.HEVC.OPUS2.0.dense.dubbed_2dae.wav (132.048s)
+Dub fg:   The.K2.S01E02._2016_.1080p.WEBRIP.HEVC.OPUS2.0.dense.dubbed_fg_vocals_d17c.wav (132.048s)
+Cues compared: 50 (original 50, dubbed 50)
+Core PASS: 5/50 (10.0%)
+Strict PASS: 3/50 (6.0%)
+Timing within ±150 ms (end): 14/50
+Gender mismatches: 4
+Overlap count: 5
+Dropped or silent cues: 24
+Intensity fails: 20
+Intensity correlation: 0.064
+Median end delta: +128 ms
+1s-sweep silence gaps: 1
+Meaning drift: not scored (no back-ASR on this machine)
+Source-language leak: not scored (no separated residual stems)
+Intensity column compares original mix with dubbed mix on the same cue window.
+
+--- ISSUE TAXONOMY (counts & timestamps) ---
+  late_end                : 24 | 1.32-2.12s (cue_0001), 18.73-20.08s (cue_0007), 23.84-25.83s (cue_0009), 28.50-28.98s (cue_0010), 30.61-32.56s (cue_0011), 36.12-36.24s (cue_0013), 36.28-36.82s (cue_0014), 50.14-52.56s (cue_0020) (+16 more)
+  intensity_mismatch      : 20 | 1.32-2.12s (cue_0001), 4.22-6.84s (cue_0002), 6.90-7.05s (cue_0003), 7.09-7.37s (cue_0004), 20.44-23.80s (cue_0008), 30.61-32.56s (cue_0011), 33.46-34.68s (cue_0012), 46.89-48.60s (cue_0017) (+12 more)
+  silence_gap             : 19 | 4.22-6.84s (cue_0002), 10.60-13.03s (cue_0005), 15.43-16.10s (cue_0006), 23.84-25.83s (cue_0009), 33.46-34.68s (cue_0012), 37.94-43.67s (cue_0015), 46.89-48.60s (cue_0017), 53.64-56.64s (cue_0021) (+11 more)
+  start_drift             : 16 | 23.84-25.83s (cue_0009), 36.12-36.24s (cue_0013), 36.28-36.82s (cue_0014), 46.89-48.60s (cue_0017), 48.64-48.76s (cue_0018), 49.07-49.18s (cue_0019), 53.64-56.64s (cue_0021), 67.14-67.50s (cue_0025) (+8 more)
+  early_end               : 12 | 4.22-6.84s (cue_0002), 7.09-7.37s (cue_0004), 10.60-13.03s (cue_0005), 15.43-16.10s (cue_0006), 33.46-34.68s (cue_0012), 46.89-48.60s (cue_0017), 73.72-80.40s (cue_0028), 102.98-104.73s (cue_0037) (+4 more)
+  dropped_line            :  5 | 6.90-7.05s (cue_0003), 7.09-7.37s (cue_0004), 48.64-48.76s (cue_0018), 49.07-49.18s (cue_0019), 104.77-105.20s (cue_0038)
+  overlap                 :  5 | 20.44-23.80s (cue_0008), 36.12-36.24s (cue_0013), 62.70-64.64s (cue_0023), 84.42-89.88s (cue_0030), 98.66-101.12s (cue_0034)
+  gender_mismatch         :  4 | 23.84-25.83s (cue_0009), 64.68-66.36s (cue_0024), 68.04-70.40s (cue_0026), 123.28-123.80s (cue_0048)
+  silence_sweep_vs_orig   :  1 | 114.0-115.0s
+
+--- 1s-STEP SILENCE SWEEP (orig mix > -30 dB & dub fg < -40 dB) ---
+  114.0-115.0s orig=-29.8dB dub_fg=-91.6dB
+
+ID        Orig(s)     Dub(s)      StMs   EnMs   DurR Cov%  F0(O->D)    G     RMS(O->D)     OV    | Fails
+--------------------------------------------------------------------------------------------------------
+cue_0001  1.3-2.1     1.3-2.3        +20   +180 1.20  74.0   141->160  M>U   -32.3->-25.6  0.00 | late_end;intensity_mismatch
+cue_0002  4.2-6.8     4.2-6.1         +0   -757 0.71  39.3   400->296  F>F   -34.8->-27.0  0.00 | silence_gap;early_end;intensity_mismatch
+cue_0003  6.9-7.0     6.9-6.9         +0   -146 0.00   0.0     0->0    U>U   -27.6->-51.7  0.00 | dropped_line;intensity_mismatch
+cue_0004  7.1-7.4     7.1-7.1         +0   -285 0.00   0.0   174->0    U>U   -32.7->-51.1  0.00 | dropped_line;early_end;intensity_mismatch
+cue_0005  10.6-13.0   10.6-12.5       +0   -493 0.80  51.1   133->117  M>M   -30.2->-27.6  0.00 | silence_gap;early_end
+cue_0006  15.4-16.1   15.4-15.9      +20   -190 0.69  46.5   115->123  M>M   -29.3->-26.3  0.00 | silence_gap;early_end
+cue_0007  18.7-20.1   18.7-20.3       +0   +190 1.14  80.5   221->211  F>F   -29.9->-26.6  0.00 | late_end
+cue_0008  20.4-23.8   20.4-23.9      -60   +100 1.05  78.1   130->126  M>M   -31.5->-25.1  0.06 | intensity_mismatch;overlap
+cue_0009  23.8-25.8   23.6-26.0     -280   +187 1.23  33.0   242->113  F>M   -30.5->-30.2  0.00 | silence_gap;start_drift;late_end;gender_mismatch
+cue_0010  28.5-29.0   28.5-29.2       +0   +180 1.37  58.8   344->225  F>F   -29.9->-29.2  0.00 | late_end
+cue_0011  30.6-32.6   30.6-32.7      +20   +185 1.08  78.5   201->210  F>F   -29.4->-23.4  0.00 | late_end;intensity_mismatch
+cue_0012  33.5-34.7   33.5-34.4      +20   -240 0.79  49.3   231->218  F>F   -31.2->-23.9  0.00 | silence_gap;early_end;intensity_mismatch
+cue_0013  36.1-36.2   35.9-36.4     -240   +196 4.52  93.8   122->261  U>F   -31.0->-28.9  0.16 | start_drift;late_end;overlap
+cue_0014  36.3-36.8   35.9-37.0     -400   +184 2.09  94.4   116->129  M>M   -29.6->-25.9  0.00 | start_drift;late_end
+cue_0015  37.9-43.7   37.9-43.6      -60    -70 1.00  50.3   167->134  U>M   -30.4->-29.6  0.00 | silence_gap
+cue_0016  45.5-46.0   45.5-46.0       +0    -30 0.94  57.6   364->251  F>F   -28.9->-24.5  0.00 | PASS
+cue_0017  46.9-48.6   46.7-48.4     -180   -176 1.00  52.6   277->194  F>F   -28.6->-21.4  0.00 | silence_gap;start_drift;early_end;intensity_mismatch
+cue_0018  48.6-48.8   48.4-48.6     -240   -116 2.07   0.0    87->0    U>U   -30.5->-120.0  0.00 | dropped_line;start_drift;intensity_mismatch
+cue_0019  49.1-49.2   48.4-49.1     -660   -110 6.00   0.0   225->0    U>U   -30.6->-120.0  0.00 | dropped_line;start_drift;intensity_mismatch
+cue_0020  50.1-52.6   50.1-52.8       +0   +200 1.08  64.9   131->112  M>M   -28.9->-26.5  0.00 | late_end
+cue_0021  53.6-56.6   53.4-56.8     -240   +182 1.14  49.1   165->128  U>M   -29.2->-24.4  0.00 | silence_gap;start_drift;late_end;intensity_mismatch
+cue_0022  59.0-61.1   59.0-61.1      +20    -15 0.98  75.0   210->225  F>F   -28.7->-26.2  0.00 | PASS
+cue_0023  62.7-64.6   62.7-64.8       +0   +198 1.10  47.7   242->189  F>F   -30.2->-30.6  0.16 | silence_gap;late_end;overlap
+cue_0024  64.7-66.4   64.7-66.5      +20   +185 1.10  55.9   252->109  F>M   -31.9->-24.4  0.00 | late_end;gender_mismatch;intensity_mismatch
+cue_0025  67.1-67.5   66.8-67.7     -340   +200 2.50  64.3    88->370  U>F   -29.4->-23.8  0.00 | start_drift;late_end;intensity_mismatch
+cue_0026  68.0-70.4   67.7-70.6     -380   +200 1.25  75.8   135->190  M>F   -29.4->-23.4  0.00 | start_drift;late_end;gender_mismatch;intensity_mismatch
+cue_0027  71.5-72.5   71.5-72.7      +20   +200 1.17  75.8   118->114  M>M   -28.6->-24.4  0.00 | late_end
+cue_0028  73.7-80.4   73.7-77.5      +20  -2940 0.56  44.8   119->126  M>M   -29.6->-24.7  0.00 | silence_gap;early_end;intensity_mismatch
+cue_0029  82.4-82.6   82.4-82.8      -20   +200 2.22 100.0   259->224  F>F   -27.5->-24.0  0.00 | late_end
+cue_0030  84.4-89.9   84.1-90.1     -340   +185 1.10  64.5   220->224  F>F   -31.0->-27.4  0.06 | start_drift;late_end;overlap
+cue_0031  90.0-90.1   90.0-90.2      -40    +20 1.43  47.1   207->203  U>U   -38.4->-23.9  0.00 | silence_gap;intensity_mismatch
+cue_0032  93.1-97.3   93.1-97.3       +0    -51 0.99  62.2   308->277  F>F   -30.2->-26.6  0.00 | PASS
+cue_0033  97.9-98.6   97.6-98.7     -260    +40 1.42  67.4   318->313  F>C   -28.4->-25.6  0.00 | start_drift
+cue_0034  98.7-101.1  98.9-101.3    +240   +196 0.98  42.1   188->276  F>F   -32.0->-31.7  0.16 | silence_gap;start_drift;late_end;overlap
+cue_0035  101.2-101.3 101.1-101.4    -40   +167 3.23  78.6   246->229  U>F   -30.4->-29.0  0.00 | late_end
+cue_0036  101.7-101.8 101.8-101.9   +120    +80 0.71  23.5   247->173  U>U   -27.2->-43.2  0.00 | silence_gap;intensity_mismatch
+cue_0037  103.0-104.7 103.0-104.4     +0   -289 0.83  67.0   298->285  F>F   -27.6->-24.9  0.00 | early_end
+cue_0038  104.8-105.2 104.4-104.8   -360   -431 0.84   0.0   165->0    U>U   -32.4->-55.8  0.00 | dropped_line;start_drift;early_end;intensity_mismatch
+cue_0039  106.4-107.0 106.4-107.1    +20   +161 1.26  91.7   194->164  F>U   -31.2->-29.5  0.00 | late_end
+cue_0040  107.8-109.7 108.2-109.9   +480   +188 0.85  64.2   191->205  F>F   -30.6->-28.8  0.00 | start_drift;late_end
+cue_0041  110.7-111.9 110.6-111.2    -60   -656 0.49  33.8   177->184  F>F   -32.8->-33.8  0.00 | silence_gap;early_end
+cue_0042  113.0-113.3 113.0-113.5     +0   +200 1.67 100.0   180->201  F>F   -28.5->-26.2  0.00 | late_end
+cue_0043  113.7-113.7 113.7-113.9    +20   +160 2.75  64.3   222->0    U>U   -41.4->-35.7  0.00 | late_end;intensity_mismatch
+cue_0044  115.0-115.3 115.0-115.5     +0   +190 1.58  80.8   386->222  U>F   -28.2->-30.5  0.00 | late_end
+cue_0045  116.4-117.4 116.4-117.2    +20   -240 0.75  58.7   136->111  M>M   -29.3->-27.6  0.00 | early_end
+cue_0046  118.1-120.0 118.2-120.1    +60   +110 1.03  35.0   141->158  M>M   -29.4->-29.7  0.00 | silence_gap
+cue_0047  120.8-123.2 121.0-123.3   +200    +21 0.93  50.8   160->125  M>M   -30.1->-27.6  0.00 | silence_gap;start_drift
+cue_0048  123.3-123.8 123.6-124.0   +320   +159 0.69  50.0   219->108  F>M   -28.7->-27.5  0.00 | silence_gap;start_drift;late_end;gender_mismatch
+cue_0049  124.5-124.7 124.6-124.8   +120   +145 1.19  43.8     0->0    U>U   -31.8->-44.2  0.00 | silence_gap;intensity_mismatch
+cue_0050  126.3-129.3 126.3-128.4    +20   -891 0.69  54.5   207->203  F>F   -31.6->-31.6  0.00 | silence_gap;early_end
+
+
+--- SESSION-2 PIPELINE QA SUMMARY (uploaded qa_report) ---
+  gender_mismatches: 4
+  intensity_correlation: 0.4836933754162228
+  intensity_fails: 24
+  timing_fails: 13
+  overlap_count: 1
+  intelligibility_fails: 26
+  max_start_drift_s: 0.8590266871165682
+  max_end_overrun_s: 0.9311489040060366
+  layer_fail: 38
+  layer_total: 48
+
+--- CUE TEXT (original | dubbed subtitle) ---
+cue_0001: 조금만 | Wait a moment.
+cue_0002: 더요? | Yeah?
+cue_0003: 죄송합니다. | Sorry.
+cue_0004: 사원님, | Officer.
+cue_0005: 외람되지만 제가 한 말씀 올려도 되겠습니까? | A bit overbearing, but I can make my point.
+cue_0006: 그런 일은 없을 겁니다. | That won't happen.
+cue_0007: 형호실장이 어떻게 학원 할 수 있죠? | How can someone like you even apply?
+cue_0008: 그 직원은 제가 특힘 내릴 맡고 있을 때 제일 휘하에 있던 친구입니다. | That guy is under me when I’m pushing hard, and he’s one of my friends.
+cue_0009: 애초에 JSS 힘으로는 잡을 수 없는 친구였습니다. | He didn’t stand a chance with that JSS guy.
+cue_0010: 그러니까. | Well.
+cue_0011: JSS가 무능한 게 아니라 | JSS isn’t just useless, he’s good at it, right?
+cue_0012: 그 친구가 실력이 좋다? | That guy is good at it?
+cue_0013: JSS가 무능한 게 아니라 그 친구가 실력이 좋다? | JSS isn't dumb, he's good at it, right?
+cue_0014: 변명하지만 사실입니다. | I'm sorry, but it's true.
+cue_0015: 그 친구는 특임대에서 억울하게 불명의 제대를 당하고 블랙스톤이라는 PMC에서 최정의 전투원으로 활약한 사람입니다. | That guy was falsely accused and dishonored by the Special Prosecutor, and he fought as a Blackstone PMC pilot.
+cue_0016: 블랙스톤? | Blackstone?
+cue_0017: 최정의 전투원? | KIM Jeong's combat unit?
+cue_0018: PMC라면? | PMC, huh?
+cue_0019: 네. | Uh-huh.
+cue_0020: 요즘 국제적으로 성업하고 있는 전쟁 대행기업입니다. | We're doing well internationally with war contractors.
+cue_0021: 그리고 그 친구는 이라크에서 활약한 최고급 용병이었고요. | And he was a top mercenary who fought in Iraq.
+cue_0022: 그럼 누군가 그 친구를 고용해서... 그건 아닙니다. | Then hire someone for that friend... That's not it.
+cue_0023: 그렇게 확신하는 근거는? | What's your basis for that certainty?
+cue_0024: 그 친구는 지금 도망자 신세입니다. | That guy is an escaped criminal now.
+cue_0025: 도망자? | Fugitive?
+cue_0026: 블랙스톤에서 모종의 사건으로 쫓기는 신세가 되었습니다. | I was chased by some event at Blackstone.
+cue_0027: 인터폴에도 수배가 된 상태이고요. | I'm also wanted by Interpol.
+cue_0028: 소문으로는 IS로 넘어갔다는 얘기도 돌았는데 국내에 숨어 들어있는지는 저도 어제 CCTV를 보고 알았습니다. | There was talk that it went to IS, but I found out yesterday from CCTV that it's hiding here domestically.
+cue_0029: 소문으로는 IS로 넘어갔다는 얘기도 돌았는데 국내에 숨어 들어있는지는 저도 어제 CCTV를 보고 알았습니다. | Word got around that they went to IS. I found out yesterday on CCTV that they're hiding here domestically.
+cue_0030: 됐고 어쨌든 결론은 JSS에선 처리를 못한다는 말이네? | Alright then, the conclusion is that we can't handle it here at JSS, right?
+cue_0031: 아닙니다, 사모님. | No ma'am.
+cue_0032: 총 맞고 안 죽는 놈이 세상에 어디 계십니까? | Who the hell is out there who doesn't get hurt when I hit them?
+cue_0033: 반드시 제 손으로. | Sure, just my hands.
+cue_0034: 소재 파악 정도는 할 수 있겠어요, 국 대표님? | I can handle it, Mr. President?
+cue_0035: 예? | Uh huh?
+cue_0036: 반드시 제가 찾아내가. | I'll find you definitely.
+cue_0037: 제가 찾아내가. | I can handle it.
+cue_0038: 김 실장. | Ms. Kim.
+cue_0039: 네, 사모님. | Sure, ma'am.
+cue_0040: 대표님한테 그 친구 소재 보고받으면 | Get the guy’s location to the boss, okay?
+cue_0041: 자기가 직접 처리해. | Handle it yourself.
+cue_0042: 자기가 직접 처리해. | Handle it yourself.
+cue_0043: 네, 알겠습니다. | Sure, I understand.
+cue_0044: 사모님, | Mrs. X
+cue_0045: 저에게 한 번만 기회를 주십시오. | Give me just one chance.
+cue_0046: 그 친구 그냥 버리기 너무 아까운 친구입니다. | That friend, just toss him, too bad.
+cue_0047: 만일 그 친구를 우리 손에 넣을 수만 있다면. | If I could just have that friend of mine.
+cue_0048: 실장님. | Mr. Director.
+cue_0049: 네. | Sure.
+cue_0050: 실장님은 의원님이나 잘 지키세요. | Please take good care of the mayor and the council members.
