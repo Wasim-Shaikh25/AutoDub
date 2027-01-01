@@ -281,7 +281,7 @@ def _from_file(
     )
     role = check.accepted_as
     language = _normalize_lang(target_lang) if role == "target" else (
-        _normalize_lang(source_lang) if role == "source" else (check.detected_language or tagged)
+        (tagged or _normalize_lang(source_lang)) if role == "source" else (check.detected_language or tagged)
     )
     if role not in {"target", "source"}:
         logger.warning("Subtitle file %s rejected by cue-text language check: %s", path, check.reason)

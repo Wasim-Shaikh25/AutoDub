@@ -419,7 +419,12 @@ def _enforce_gaps_and_overlap(
             and decision.placed_end > max_end + 1e-6
         ):
             # Hard-cap the foreground end. Later lines stay on their own onsets.
-            decision.placed_end = max(decision.placed_start + 0.04, max_end)
+            # Keep the line's own acoustic window. Crushing it to the leftover
+            # gap is what made short replies inaudible and rushed.
+            own_end = decision.placed_start + max(0.04, clip.end - clip.start)
+            decision.placed_end = max(own_end, min(decision.placed_end, max_end))
+            if decision.placed_end > max_end + 1e-6:
+                decision.placed_end = max(own_end, max_end)
             decision.target_duration = decision.placed_end - decision.placed_start
             decision.status = "capped"
 
@@ -458,7 +463,8 @@ def _enforce_gaps_and_overlap(
                 else:
                     # Even the max permitted speed-up cannot fit it; hard-truncate like the
                     # gap-based ceiling above does in the same situation.
-                    decision.placed_end = max(decision.placed_start + 0.04, late_cap)
+                    own_end = decision.placed_start + max(0.04, clip.end - clip.start)
+                    decision.placed_end = max(own_end, late_cap)
                     decision.target_duration = decision.placed_end - decision.placed_start
                 decision.status = "capped"
                 decision.warnings.append(

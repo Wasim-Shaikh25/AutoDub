@@ -98,19 +98,15 @@ def verify_cues_language(
             check.matched = True
             check.accepted_as = "target"
             check.reason = f"container tag {tagged_language!r} matches target {expected} (cue-text detection abstains)"
-        elif tagged == source or source in {"", "auto"}:
-            # Source unknown or matching: a file explicitly tagged with a
-            # non-target language is a source-language track by elimination.
+        else:
+            # Cue-text detection abstains, so a tag that is not the target
+            # language cannot be spoken as the dub. Keep the track as source
+            # text and translate it. Rejecting a mistagged track drops the
+            # timestamps and forces the dub onto raw ASR.
             check.accepted_as = "source"
             check.reason = (
                 f"container tag {tagged_language!r} is not target {expected}; "
                 f"accepted as source track (cue-text detection abstains)"
-            )
-        else:
-            check.accepted_as = ""
-            check.reason = (
-                f"container tag {tagged_language!r} matches neither target {expected} "
-                f"nor source {source or 'n/a'} (cue-text detection abstains)"
             )
         return check
 

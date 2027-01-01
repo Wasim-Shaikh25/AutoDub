@@ -18,6 +18,9 @@ every version released from here on, each with one clear explanation.
 - Mux no longer pads an already aligned mix by `video_start`, and no longer uses `-shortest`. Output length follows the video duration.
 - In-window vocal-bleed floor lowered from about -12 dB to about -18 dB, with a small window widen.
 - A Stage 5 take whose measured gender conflicts with the line is rerendered. QA gender repair drops a reference that conflicts with the original line.
+- A subtitle track whose container tag matches neither language is kept as source text and translated, including a mistagged embedded track. Translation uses that track language.
+- A tiny cue that repeats the previous line is not dubbed again. A take far shorter than its words is retried. Placement keeps a line's own acoustic window instead of crushing it into the leftover gap. Rewrite attempts default to 3, and dialogue pitch default is 0.
+- Whisper tagging is relative to the speaker's own level. `AUTODUB_LLM_MODEL` and `AUTODUB_LLM_4BIT` are read.
 
 ### 1.18.0 — 2026-12-31
 

@@ -171,6 +171,7 @@ def run_transcribe(
                 (discovery.language_check or {}).get("reason") or "n/a",
             )
 
+    segments = drop_repeated_short_lines(segments)
     segments, speech_regions, unsubtitled, contested = align_segments_to_vocals(
         segments,
         vocals,
@@ -615,6 +616,36 @@ def _segments_from_whisper(raw: list[dict]) -> list[DialogueSegment]:
             )
         )
     return segments
+
+
+def drop_repeated_short_lines(segments: list[DialogueSegment]) -> list[DialogueSegment]:
+    """Skip a tiny cue that repeats the previous line's text.
+
+    A sliced subtitle track can emit the same sentence again inside a window
+    too short to speak it. Dubbing that fragment repeats the line and then
+    crushes the take.
+    """
+    kept: list[DialogueSegment] = []
+    previous_text = ""
+    previous_duration = 0.0
+    for seg in segments:
+        text = " ".join((seg.text or "").split())
+        duration = max(0.0, float(seg.end) - float(seg.start))
+        if (
+            seg.is_dubbed
+            and text
+            and text == previous_text
+            and duration <= 0.45
+            and previous_duration >= duration
+        ):
+            seg.layer = LAYER_AMBIENT_BED
+            seg.role = LAYER_AMBIENT_BED
+            logger.info("Skipped repeated short cue %s (%.2fs)", seg.id, duration)
+        elif seg.is_dubbed and text:
+            previous_text = text
+            previous_duration = duration
+        kept.append(seg)
+    return kept
 
 
 def _write_srt(segments: list[DialogueSegment], path: Path, field: str = "text") -> None:

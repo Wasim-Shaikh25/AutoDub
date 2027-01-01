@@ -71,6 +71,9 @@ def is_runaway_clip(duration: float, text: str, window_duration: float) -> bool:
         return True
     if dur > expected * 2.8 and dur > window + 1.5:
         return True
+    # A take far shorter than the words is a failed render, not a fast line.
+    if expected >= 0.35 and dur < max(0.12, 0.35 * expected):
+        return True
     return False
 
 
