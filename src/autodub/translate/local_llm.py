@@ -60,5 +60,48 @@ class LocalLLMTranslator(LLMTranslator):
         self._complete_payload(prompt)
         return getattr(self, "_last_raw", "")
 
+    def translate_batch(
+        self,
+        items: list[dict],
+        *,
+        source_lang: str,
+        target_lang: str,
+    ) -> list:
+        """One completion per ~8 lines instead of one per line (ISSUE-106).
+
+        Lines the batch leaves ``None`` fall back to the per-line prompt — a
+        malformed batch never fabricates or drops a translation.
+        """
+        from autodub.translate.batch_llm import translate_lines_batch
+        from autodub.translate.result import TranslationResult
+
+        rows = translate_lines_batch(
+            items,
+            source_lang=source_lang,
+            target_lang=target_lang,
+            adapter=self._adapter,
+        )
+        results: list[TranslationResult] = []
+        for i, (item, row) in enumerate(zip(items, rows)):
+            if row is not None:
+                results.append(
+                    TranslationResult(
+                        text=row["translation"],
+                        emotion=row["emotion"],
+                        emotion_intensity=row["intensity"],
+                    )
+                )
+                continue
+            results.append(
+                self.translate_line(
+                    str(item.get("text") or ""),
+                    source_lang=source_lang,
+                    target_lang=target_lang,
+                    duration_s=float(item.get("duration_s") or 1.0),
+                    speaker=str(item.get("speaker") or ""),
+                )
+            )
+        return results
+
     def unload(self) -> None:
         self._adapter.unload()

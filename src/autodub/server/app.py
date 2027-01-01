@@ -198,7 +198,7 @@ async def create_job(
     words_per_second: float = Form(default=2.5),
     use_subtitles: bool = Form(default=True),
     subtitle_first: bool = Form(default=True),
-    cinema_blend: bool = Form(default=True),
+    cinema_blend: bool = Form(default=False),
     pick_dense_window: float = Form(default=0.0),
     context_translate: bool = Form(default=True),
     frame_snap: bool = Form(default=True),

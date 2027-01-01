@@ -171,7 +171,7 @@ def run_transcribe(
                 (discovery.language_check or {}).get("reason") or "n/a",
             )
 
-    segments, speech_regions, unsubtitled = align_segments_to_vocals(
+    segments, speech_regions, unsubtitled, contested = align_segments_to_vocals(
         segments,
         vocals,
         pad_s=settings.vad_pad_s,
@@ -222,6 +222,7 @@ def run_transcribe(
         regions=speech_regions,
         unsubtitled=unsubtitled,
         windows=bleed_windows,
+        contested=contested,
     )
     discovery_meta["vad_pad_s"] = settings.vad_pad_s
     discovery_meta["unsubtitled_vocal_regions"] = len(unsubtitled)

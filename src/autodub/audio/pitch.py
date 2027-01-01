@@ -15,7 +15,9 @@ from autodub.audio.prosody import f0_contour
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_DIALOGUE_PITCH_SEMITONES = 0.8
+# No blanket lift — the F0-match correction below handles per-speaker pitch;
+# a systematic +0.8 st shift raised every dubbed voice (ISSUE-106 pitch complaints).
+DEFAULT_DIALOGUE_PITCH_SEMITONES = 0.0
 ADULT_F0_CLAMP_ST = 2.0
 CHILD_F0_MAX_ST = 7.0
 CHILD_F0_HZ = 250.0

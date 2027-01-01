@@ -64,7 +64,9 @@ class NLLBTranslator(Translator):
             label="nllb generate",
         )
         out = self._tokenizer.batch_decode(generated, skip_special_tokens=True)[0].strip()
-        return out or text
+        # Honest empty: returning the source text leaks the source language into
+        # the dub and passes downstream leak checks (ISSUE-106).
+        return out
 
     def translate_batch(
         self,
@@ -111,7 +113,8 @@ class NLLBTranslator(Translator):
             )
             decoded = self._tokenizer.batch_decode(generated, skip_special_tokens=True)
             for item, text, raw in zip(chunk, texts, decoded):
-                translated = (raw or "").strip() or text
+                # Honest empty like translate(): never fall back to source text.
+                translated = (raw or "").strip()
                 translated = condense_to_window(
                     translated,
                     float(item.get("duration_s") or 1.0),

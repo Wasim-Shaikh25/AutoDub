@@ -25,6 +25,10 @@ list by ``batch_size``, call this once per chunk inside a
 ``None`` entries.
 
 Run the self-test: ``PYTHONPATH=src python ISSUES/ISSUE-106/batch_llm_translate.py``
+
+**Ported**: canonical implementation now lives at
+``src/autodub/translate/batch_llm.py``; ``LocalLLMTranslator.translate_batch``
+consumes it (this file is the development record).
 """
 
 from __future__ import annotations

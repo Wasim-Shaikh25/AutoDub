@@ -125,7 +125,7 @@ class Settings(BaseSettings):
     asr_max_no_speech: float = 0.65
     asr_max_compression: float = 2.4
     subtitle_first: bool = True
-    cinema_blend: bool = True
+    cinema_blend: bool = False
     cinema_fade_ms: int = 40
     chunk_seconds: float = 300.0
     chunk_workers: int = 1

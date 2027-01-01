@@ -658,7 +658,7 @@ if [[ -f "$EPISODE" ]]; then
   run_step "s1_dub_10min" autodub dub "$EPISODE" \
     --source-lang ko --target-lang en \
     --tts chatterbox-turbo --translator nllb \
-    --llm-model "$AUTODUB_LLM_MODEL" \
+    --llm-model "$AUTODUB_LLM_MODEL" --one-shot-llm \
     --pick-dense-window "$DUB_SECONDS" \
     --resume --output "$DUB_DIR" -v
   WORK_DIR="$(find "$DUB_DIR" -maxdepth 1 -type d -name '.work_*' | head -1 || true)"
@@ -739,7 +739,7 @@ if [[ -f "$EPISODE" && -n "$WORK_DIR" ]]; then
   # resume path: identical command must short-circuit every stage
   run_step "s3d_resume_check" autodub dub "$EPISODE" \
     --source-lang ko --target-lang en --tts chatterbox-turbo --translator nllb \
-    --llm-model "$AUTODUB_LLM_MODEL" \
+    --llm-model "$AUTODUB_LLM_MODEL" --one-shot-llm \
     --pick-dense-window "$DUB_SECONDS" --resume --output "$DUB_DIR"
 fi
 

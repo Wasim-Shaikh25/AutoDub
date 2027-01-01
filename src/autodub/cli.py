@@ -82,7 +82,7 @@ def dub(
     subtitle: Optional[Path] = typer.Option(None, "--subtitle", exists=True, readable=True, help="Optional .srt/.ass/.vtt sidecar"),
     subtitles: bool = typer.Option(True, "--subtitles/--no-subtitles", help="Auto-detect sidecar or embedded soft subtitles"),
     subtitle_first: bool = typer.Option(True, "--subtitle-first/--no-subtitle-first", help="Anchor dialogue to embedded/sidecar target subtitles"),
-    cinema_blend: bool = typer.Option(True, "--cinema-blend/--no-cinema-blend", help="Match dubbed voices to the original scene acoustics"),
+    cinema_blend: bool = typer.Option(False, "--cinema-blend/--no-cinema-blend", help="Match dubbed voices to the original scene acoustics"),
     pick_dense_window: Optional[float] = typer.Option(None, "--pick-dense-window", help="Dub only the densest N-second dialogue window"),
     chunks: bool = typer.Option(False, "--chunks/--no-chunks", help="Split the episode into silence-snapped chunks"),
     chunk_seconds: float = typer.Option(300.0, "--chunk-seconds"),
@@ -249,7 +249,7 @@ def batch(
     gpu_hourly_usd: float = typer.Option(0.39, "--gpu-hourly-usd"),
     subtitles: bool = typer.Option(True, "--subtitles/--no-subtitles", help="Auto-match sidecar/embedded subtitles per episode"),
     subtitle_first: bool = typer.Option(True, "--subtitle-first/--no-subtitle-first", help="Anchor dialogue to embedded/sidecar target subtitles"),
-    cinema_blend: bool = typer.Option(True, "--cinema-blend/--no-cinema-blend", help="Match dubbed voices to the original scene acoustics"),
+    cinema_blend: bool = typer.Option(False, "--cinema-blend/--no-cinema-blend", help="Match dubbed voices to the original scene acoustics"),
     verbose: bool = typer.Option(False, "--verbose", "-v"),
 ) -> None:
     """Dub every episode in a folder (season batch)."""

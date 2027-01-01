@@ -1,6 +1,18 @@
 # ISSUE-106 — Session-1 dubbed-video defects
 
-**Status:** audit complete — six reports written (3 defect + 3 feature-coverage), fixes staged next (no `src/` ports yet, per repo rule).
+**Status:** fixes **ported to `src/`** and validated by `tests_106_fixes.py` (10/10):
+
+| Symptom | Port |
+|---|---|
+| Echo + Korean bleed | `stages/assemble.py` cleans `other.wav` → `other_clean.wav` alongside `bgm_clean.wav`; `mix_timeline(other_path=other_stem)` — the previously-dead `bleed_suppress` now reaches the bed |
+| Slapback echo | `cinema_blend` default → `False` in config + both CLI commands + web-API form |
+| "gggrgrgrrg" | `audio/roomtone.py` rotates ≤6 quietest grains with equal-power crossfades (periodicity test passes) |
+| Korean text leak | `translate/nllb.py` empty decode → `""` (single + batch paths) |
+| Pitch lift | `audio/pitch.py` `DEFAULT_DIALOGUE_PITCH_SEMITONES` 0.8 → 0.0 |
+| Overlap evidence | `audio/align.py` `_separate_overlaps` returns contested spans → `vad_alignment.json:contested_windows` |
+| 228 model loads | `translate/resident.py` `ResidentTranslator` wired into `stages/synthesize.py` rewrite loop (VRAM-gated); `translate/batch_llm.py` wired into `LocalLLMTranslator.translate_batch` |
+
+Earlier audit reports below remain the reference record.
 
 ## Owner listen notes (`dense.dubbed.mkv`, 10-min K2 window, 2026-12-31 pod run)
 

@@ -43,6 +43,7 @@ from autodub.emotion import (
     is_high_emotion,
 )
 from autodub.gpu import (
+    LOCAL_LLM_FOOTPRINT_GIB,
     clamp_worker_count,
     cpu_prep_workers,
     effective_tts_workers_with_llm,
@@ -54,6 +55,7 @@ from autodub.gpu import (
 )
 from autodub.vram import release_cuda_memory
 from autodub.translate.llm_budget import apply_llm_vram_guard, local_llm_requested
+from autodub.translate.resident import ResidentTranslator, vram_ok_for_residency
 from autodub.models import DialogueSegment
 from autodub.tts.beats import synthesize_with_pauses
 from autodub.retry import retry_call, retry_settings
@@ -398,8 +400,18 @@ def run_synthesize(
             if not verified_target:
                 translator = translator or build_translator(settings)
             local_llm_rewrite = (not verified_target) and _translator_uses_local_llm(translator, settings)
+            resident = False
             if local_llm_rewrite:
                 tts_owned = _pause_tts_for_llm(tts_owned, workers=workers, settings=settings)
+                if translator is not None:
+                    ok, why = vram_ok_for_residency(LOCAL_LLM_FOOTPRINT_GIB)
+                    if ok and not isinstance(translator, ResidentTranslator):
+                        translator = ResidentTranslator(translator)
+                        resident = True
+                        translator.hold_residency()
+                        logger.info("Stage 5 keeping local LLM resident across rewrite attempts")
+                    elif not ok:
+                        logger.info("Stage 5 LLM residency skipped (%s)", why)
             active = list(rewrite_items)
             for attempt in range(1, config.max_rewrite_attempts + 1):
                 rewrite_jobs: list[dict] = []
@@ -448,8 +460,9 @@ def run_synthesize(
                 if not rewrite_jobs:
                     break
                 if local_llm_rewrite and translator is not None:
-                    translator.unload()
-                    translator = None
+                    translator.unload()  # deferred while residency is held
+                    if not resident:
+                        translator = None
                     release_cuda_memory("Stage 5 unload LLM before rewrite TTS")
                     logger.info("Stage 5 paused TTS workers during LLM rewrite; resuming full-parallel TTS")
                 rewrite_workers = workers
@@ -508,6 +521,8 @@ def run_synthesize(
                 if still_open and local_llm_rewrite and translator is None:
                     translator = build_translator(settings)
                     tts_owned = _pause_tts_for_llm(tts_owned, workers=workers, settings=settings)
+            if resident and translator is not None:
+                translator.release_residency()
 
         clips: list[TimedClip] = []
         texts: dict[str, str] = {}
@@ -624,7 +639,8 @@ def run_synthesize(
             tts_owned.unload()
         release_stage5_models()
         if translator is not None:
-            translator.unload()
+            _force = getattr(translator, "force_unload", None)
+            (_force or translator.unload)()
         # Keep tiny.en cached for Stage 6 QA; only TTS/LLM leave VRAM here.
         release_cuda_memory("after Stage 5 TTS")
 
@@ -2030,6 +2046,8 @@ def _guard_voice_identity_takes(
 def _translator_uses_local_llm(translator: Translator | None, settings: Settings) -> bool:
     if translator is None:
         return bool(local_llm_requested(settings) and (settings.one_shot_llm or settings.translator == "llm"))
+    if isinstance(translator, ResidentTranslator):
+        return _translator_uses_local_llm(translator.inner, settings)
     if isinstance(translator, LocalLLMTranslator):
         return True
     if isinstance(translator, FallbackTranslator) and isinstance(translator.primary, LocalLLMTranslator):

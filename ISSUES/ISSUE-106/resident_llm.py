@@ -26,6 +26,11 @@ resident model alongside whatever runs next (the 3B-on-16GB session profile
 proved ~7GB headroom; a 7B on the same card does not have it).
 
 Run the self-test: ``PYTHONPATH=src python ISSUES/ISSUE-106/resident_llm.py``
+
+**Ported**: canonical implementation now lives at
+``src/autodub/translate/resident.py`` (this file is the development record;
+``hold_residency``/``release_residency`` were added for the
+``stages/synthesize.py`` rewrite-loop port).
 """
 
 from __future__ import annotations
