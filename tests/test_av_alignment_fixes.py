@@ -153,17 +153,15 @@ def test_mux_does_not_delay_an_already_aligned_mix(tmp_path: Path):
     assert best[1] <= 0.08
 
 
-def test_borrowed_before_is_capped_at_quarter_second():
+def test_lines_do_not_start_before_their_original_onset():
     clips = [
         TimedClip("s1", "SPEAKER_00", 2.0, 3.0, 3.4, 0),
         TimedClip("s2", "SPEAKER_01", 4.2, 5.2, 1.0, 0),
     ]
     config = SyncConfig(mode="natural", min_gap_ms=150)
-    slacks = compute_slacks(clips, media_duration=6.0, config=config)
-    assert slacks[0][0] <= 0.25 + 1e-9
     decisions = plan_placements(clips, media_duration=6.0, config=config)
-    assert decisions[0].borrowed_before <= 0.25 + 1e-9
-    assert decisions[0].placed_start >= clips[0].start - 0.25 - 1e-9
+    assert decisions[0].borrowed_before == 0.0
+    assert decisions[0].placed_start >= clips[0].start - 1e-9
 
 
 def test_angry_shout_is_detected_with_high_intensity():

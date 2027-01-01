@@ -28,7 +28,7 @@ class SyncConfig:
     cautious_stretch_max: float = 1.08
     max_rewrite_attempts: int = 1
     max_borrow_ms: int = 1200
-    max_borrow_before_ms: int = 250
+    max_borrow_before_ms: int = 0
     max_borrow_after_ms: int = 350
     allow_overlap: bool = True
     # Ported from the deleted layer_pipeline tree's v3.x/v3.6/late_line_fix.py (ISSUES.md items

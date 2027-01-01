@@ -26,6 +26,24 @@ def test_short_line_keeps_its_own_acoustic_window():
     assert second.placed_end - second.placed_start >= 0.18
 
 
+def test_mixer_stops_a_line_before_the_next_timestamp(tmp_path: Path):
+    import numpy as np
+    import soundfile as sf
+    from autodub.audio.mix import _place_clips
+
+    sr = 16000
+    first = tmp_path / "a.wav"
+    second = tmp_path / "b.wav"
+    tone = (0.2 * np.sin(2 * np.pi * 220 * np.arange(sr) / sr)).astype(np.float32)
+    sf.write(first, tone, sr)
+    sf.write(second, tone[: sr // 4], sr)
+    dest = np.zeros((sr * 2, 2), dtype=np.float32)
+    mask = np.zeros(sr * 2, dtype=np.float32)
+    _place_clips([(0.0, first), (0.4, second)], dest, mask, tmp_path, sr, sr * 2, fade_ms=4)
+    # The first 1 s tone must not continue after the second line has ended.
+    assert float(np.max(np.abs(dest[int(0.70 * sr) : int(0.95 * sr), 0]))) < 0.05
+
+
 def test_llm_env_overrides_reach_settings(monkeypatch):
     monkeypatch.setenv("AUTODUB_LLM_MODEL", "example/local-model")
     monkeypatch.setenv("AUTODUB_LLM_4BIT", "0")

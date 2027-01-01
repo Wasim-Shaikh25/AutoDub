@@ -278,6 +278,7 @@ def _from_file(
         target_lang,
         source_lang=source_lang,
         tagged_language=tagged or language_hint,
+        explicit=source == "explicit",
     )
     role = check.accepted_as
     language = _normalize_lang(target_lang) if role == "target" else (

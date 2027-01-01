@@ -242,11 +242,16 @@ def _place_clips(
     total_frames: int,
     fade_ms: int = 12,
 ) -> None:
-    for start, clip_path in clips:
+    ordered = sorted(clips, key=lambda item: float(item[0]))
+    for index, (start, clip_path) in enumerate(ordered):
         clip_audio, _ = _load_clip(clip_path, work, sample_rate)
         clip_audio = to_stereo(clip_audio)
         offset = max(0, int(round(start * sample_rate)))
         end = min(total_frames, offset + clip_audio.shape[0])
+        if index + 1 < len(ordered):
+            # Stacked audio must stop before the next line's timestamp.
+            next_offset = max(0, int(round(float(ordered[index + 1][0]) * sample_rate)))
+            end = min(end, next_offset)
         if end <= offset:
             continue
         sl = clip_audio[: end - offset].copy()

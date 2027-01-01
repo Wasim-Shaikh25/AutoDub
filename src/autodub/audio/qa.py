@@ -65,6 +65,33 @@ def match_audio_duration(
     return repaired, info
 
 
+def audit_rendered_overlaps(fitted: list[dict], *, gap_s: float = 0.0) -> list[dict]:
+    """Flag a fitted wav that runs into the next line's start."""
+    from autodub.audio.io import duration_seconds, load_wav
+
+    rows = []
+    ordered = sorted(fitted, key=lambda item: float(item.get("start") or 0.0))
+    for index, item in enumerate(ordered[:-1]):
+        path = Path(str(item.get("path") or ""))
+        if not path.exists():
+            continue
+        audio, sr = load_wav(path)
+        rendered_end = float(item.get("start") or 0.0) + duration_seconds(audio, sr)
+        next_start = float(ordered[index + 1].get("start") or 0.0)
+        overlap = rendered_end - (next_start - float(gap_s))
+        if overlap > 0.02:
+            rows.append(
+                {
+                    "segment_id": item.get("segment_id"),
+                    "next_segment_id": ordered[index + 1].get("segment_id"),
+                    "rendered_end": rendered_end,
+                    "next_start": next_start,
+                    "overlap_s": overlap,
+                }
+            )
+    return rows
+
+
 def audit_segment_sync(segments: list[dict], *, media_duration: float) -> dict:
     rows = []
     max_start_drift = 0.0

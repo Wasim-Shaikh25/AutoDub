@@ -162,7 +162,7 @@ def sync_config_from_settings(settings: Settings) -> SyncConfig:
         cautious_stretch_max=1.0 + settings.max_stretch_pct / 100.0,
         max_rewrite_attempts=settings.max_rewrite_attempts,
         max_borrow_ms=settings.max_borrow_ms,
-        max_borrow_before_ms=getattr(settings, "max_borrow_before_ms", 250),
+        max_borrow_before_ms=getattr(settings, "max_borrow_before_ms", 0),
         max_borrow_after_ms=getattr(settings, "max_borrow_after_ms", 350),
         late_tolerance_ms=getattr(settings, "late_tolerance_ms", 150),
         late_line_policy=getattr(settings, "late_line_policy", "strict"),

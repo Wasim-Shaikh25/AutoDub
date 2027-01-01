@@ -287,22 +287,21 @@ def test_pitch_lift_and_child_f0_correction(tmp_path: Path):
         dubbed_f0_hz=114.0,
         gender="male",
     )
-    # Adult correction clamps at ±2 plus the +0.8 global lift.
-    assert 0.8 <= adult <= 2.8 + 1e-6
+    # Only an explicit global shift is applied. F0 matching does not pitch-shift.
+    assert abs(adult - 0.8) < 1e-6
     child = combined_pitch_semitones(
-        global_semitones=0.8,
+        global_semitones=0.0,
         original_f0_hz=266.6,
         dubbed_f0_hz=178.8,
         gender="child",
     )
-    assert child >= 6.0
+    assert abs(child) < 1e-6
     src = tmp_path / "line.wav"
     dst = tmp_path / "pitched.wav"
     write_tone(src, duration=0.6, freq=180, amp=0.25)
-    info = apply_dialogue_pitch(src, dst, global_semitones=0.8, original_f0_hz=266.6, gender="child")
+    info = apply_dialogue_pitch(src, dst, global_semitones=0.0, original_f0_hz=266.6, gender="child")
     assert dst.exists()
-    assert info["child"] is True
-    assert info["semitones"] >= 6.0
+    assert abs(info["semitones"]) < 1e-6
     audio, sr = load_wav(dst)
     assert audio.size > 0
     # 0.0 disables the global lift when F0 already matches.

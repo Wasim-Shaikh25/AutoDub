@@ -110,6 +110,9 @@ def run_qa_repair(
             for item in fitted
         ]
     sync_audit = audit_segment_sync(sync_segments, media_duration=float(media_duration or 0.0))
+    from autodub.audio.qa import audit_rendered_overlaps
+
+    rendered_overlaps = audit_rendered_overlaps(fitted)
 
     speech_levels: list[float] = []
     clarity_rows: list[dict] = []
@@ -427,7 +430,7 @@ def run_qa_repair(
         "dubbed_duration": duration_after,
         "max_start_drift_s": sync_audit["max_start_drift_s"],
         "max_end_overrun_s": sync_audit["max_end_overrun_s"],
-        "overlap_count": len(sync_audit["overlaps"]),
+        "overlap_count": len(sync_audit["overlaps"]) + len(rendered_overlaps),
         "clarity_pass_rate": clarity_pass / float(clarity_total),
         "clarity_pass": clarity_pass,
         "clarity_total": len(repaired_margins),
@@ -447,7 +450,8 @@ def run_qa_repair(
             for row in layer_rows
             if "start_drift" in (row.get("reasons") or []) or "end_overrun" in (row.get("reasons") or [])
         ),
-        "layer_overlap_fails": len(sync_audit.get("overlaps") or []),
+        "layer_overlap_fails": len(sync_audit.get("overlaps") or []) + len(rendered_overlaps),
+        "rendered_overlaps": rendered_overlaps,
     }
     qa_report = {
         "summary": summary,

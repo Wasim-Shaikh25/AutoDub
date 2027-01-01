@@ -10,6 +10,16 @@ and `NOTES.md`.
 of experimental, feature-by-feature work. This file starts a fresh, append-only ledger for
 every version released from here on, each with one clear explanation.
 
+### 1.18.2 — 2027-01-01
+
+**What this is**: ISSUE-107 closes the remaining session gaps that code can close.
+
+- Lines no longer start before their original onset.
+- F0 matching no longer pitch-shifts a take.
+- The mixer stops a foreground wav at the next line's timestamp.
+- QA records a rendered wav that runs into the next line.
+- An untagged subtitle track is kept as source text when source and target differ.
+
 ### 1.18.1 — 2027-01-01
 
 **What this is**: session-2 placement and mux fixes on the stacking timeline.

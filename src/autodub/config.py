@@ -74,7 +74,7 @@ class Settings(BaseSettings):
     dialogue_variants: bool = True
     max_variant_synths: int = 2
     max_borrow_ms: int = 1200
-    max_borrow_before_ms: int = 250
+    max_borrow_before_ms: int = 0
     max_borrow_after_ms: int = 350
     # Ported from layer_pipeline's late_line_fix.py (ISSUES.md items 43/48/50/51/69) via
     # sync/engine.py's SyncConfig.late_tolerance_ms: a placed line's own end may never run more

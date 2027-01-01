@@ -31,7 +31,17 @@ def test_detect_english_korean_and_spanish_from_cue_text():
     assert detect_text_language("사랑합니다") == ""
     assert detect_text_language("Hola, ¿cómo estás? Gracias.") == ""
     assert cue_matches_language("Wait for me", "en")
-    assert cue_matches_language("사랑합니다", "en")  # unknown abstains-accepts
+    assert cue_matches_language("사랑합니다", "en")  # unknown abstains-accepts for cue filtering
+
+
+def test_untagged_track_is_source_when_detection_abstains(tmp_path: Path):
+    video = tmp_path / "episode.mp4"
+    video.write_bytes(b"fake")
+    _write(tmp_path / "episode.srt", "1\n00:00:00,400 --> 00:00:01,400\n사랑합니다\n")
+    found = find_sidecar(video, source_lang="ko", target_lang="en")
+    assert found is not None
+    assert found.mode == "external_source"
+    assert found.language_check["accepted_as"] == "source"
 
 
 def test_mistagged_track_is_kept_as_source_when_detection_abstains(tmp_path: Path):
