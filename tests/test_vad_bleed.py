@@ -44,7 +44,7 @@ def test_align_expands_dialogue_window_with_padding(tmp_path: Path):
     segments = [
         DialogueSegment("seg_0000", 0.85, 1.20, "늦은 자막", speaker="SPEAKER_00"),
     ]
-    aligned, regions, unsubtitled = align_segments_to_vocals(segments, wav, pad_s=0.35, search_s=0.70)
+    aligned, regions, unsubtitled, _contested = align_segments_to_vocals(segments, wav, pad_s=0.35, search_s=0.70)
     line = aligned[0]
     # True speech is ~0.50–1.40. Placement stays on those acoustic bounds.
     assert 0.45 <= line.start <= 0.58

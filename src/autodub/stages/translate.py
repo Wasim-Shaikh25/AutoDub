@@ -7,13 +7,14 @@ import logging
 from pathlib import Path
 
 from autodub.asr.hallucination import looks_like_source_language
+from autodub.languages import whisper_translate_supports
 from autodub.config import Settings
 from autodub.models import DialogueSegment
 from autodub.emotion import infer_emotion_offline
 from autodub.retry import retry_call, retry_settings
 from autodub.stages.transcribe import _write_srt, load_segments
 from autodub.subtitles.meta import load_subtitle_meta
-from autodub.sync.length import line_words_per_second, speaker_median_rates
+from autodub.sync.length import line_words_per_second, speaker_median_rates, word_tokens
 from autodub.translate.base import Translator, condense_to_window
 from autodub.translate.context import load_glossary, polish_with_context
 from autodub.translate.whisper_draft import whisper_translate_segments
@@ -38,6 +39,11 @@ def run_translate(
     segments = load_segments(work_dir)
     meta = load_subtitle_meta(work_dir)
     target_subs = str(meta.get("subtitle_mode") or "none") in {"external_target", "embedded_target"}
+    from autodub.languages import normalize_lang
+
+    subtitle_lang = normalize_lang(str(meta.get("language") or ""))
+    target_lang = normalize_lang(settings.target_lang or "")
+    translate_from = subtitle_lang if subtitle_lang and subtitle_lang != target_lang else settings.source_lang
     _resolve_stage4_llm_verify(settings, target_subs=target_subs, requested_verify=requested_verify)
     needs_translator = any(
         seg.is_dubbed
@@ -93,7 +99,7 @@ def run_translate(
                 checked = verify_translation_line(
                     cached.text,
                     source_text=seg.text,
-                    source_lang=settings.source_lang,
+                    source_lang=translate_from,
                     target_lang=settings.target_lang,
                     duration_s=seg.duration,
                 )
@@ -126,7 +132,7 @@ def run_translate(
                 batch_results = retry_call(
                     lambda: translator.translate_batch(
                         batch_items,
-                        source_lang=settings.source_lang,
+                        source_lang=translate_from,
                         target_lang=settings.target_lang,
                     ),
                     attempts=attempts,
@@ -147,7 +153,7 @@ def run_translate(
                         result = retry_call(
                             lambda s=seg: translator.translate_line(
                                 s.text,
-                                source_lang=settings.source_lang,
+                                source_lang=translate_from,
                                 target_lang=settings.target_lang,
                                 duration_s=s.duration,
                                 speaker=s.speaker,
@@ -180,7 +186,7 @@ def run_translate(
                 existing = (seg.translated or "").strip()
                 updated = DialogueSegment.from_dict(seg.to_dict())
                 updated.translated = existing
-                tag = infer_emotion_offline(updated.translated)
+                tag = infer_emotion_offline(updated.translated, lang=settings.target_lang)
                 updated.emotion = tag.emotion
                 updated.emotion_intensity = tag.intensity
                 translated.append(updated)
@@ -191,7 +197,7 @@ def run_translate(
             candidate = (result.text or "").strip()
             if looks_like_source_language(candidate, settings.source_lang, settings.target_lang):
                 candidate = ""
-            if candidate and (settings.target_lang or "en").lower().startswith("en"):
+            if candidate:
                 condensed = condense_to_window(
                     candidate,
                     seg.duration,
@@ -239,12 +245,14 @@ def run_translate(
         stage_dir=stage_dir,
         faults=faults,
         one_shot=one_shot_requested,
+        translate_from=translate_from,
     )
     translated = _verify_suspicious_translations(
         translated,
         settings,
         llm_verifier=llm_verifier,
         faults=faults,
+        translate_from=translate_from,
     )
 
     payload = [s.to_dict() for s in translated]
@@ -289,6 +297,7 @@ def _context_pass(
     stage_dir: Path,
     faults: list[dict],
     one_shot: bool,
+    translate_from: str,
 ) -> Translator | None:
     """Whole-episode LLM edit of machine lines. Returns the LLM so the verify pass can reuse it."""
     # Gate on the context-translate flag and LLM availability. Do not require
@@ -308,14 +317,23 @@ def _context_pass(
         logger.info("Context translation skipped; no LLM available")
         return llm_verifier
     alts: dict[str, str] = {}
-    if settings.whisper_draft:
+    # whisper_draft runs Whisper's translate task, which only ever outputs English -- for
+    # a non-English target the whole large-v3 pass was wasted AND its output got fed to the
+    # context LLM mislabeled as "{target_lang} second opinion" (see translate/context.py).
+    if settings.whisper_draft and not whisper_translate_supports(settings.target_lang):
+        logger.info(
+            "--whisper-draft ignored: Whisper's translate task only produces English, "
+            "but target_lang=%r",
+            settings.target_lang,
+        )
+    if settings.whisper_draft and whisper_translate_supports(settings.target_lang):
         from autodub.device import compute_type_for, resolve_device
 
         device = resolve_device(settings.device)
         alts = whisper_translate_segments(
             Path(work_dir) / "stage1" / "vocals.wav",
             segments,
-            source_lang=settings.source_lang,
+            source_lang=translate_from,
             model_name=settings.whisper_model,
             device=device,
             compute_type=compute_type_for(device),
@@ -330,7 +348,7 @@ def _context_pass(
             llm,
             alts=alts,
             locked_ids=locked_ids,
-            source_lang=settings.source_lang,
+            source_lang=translate_from,
             target_lang=settings.target_lang,
             glossary=load_glossary(settings.glossary_path),
             base_wps=settings.words_per_second,
@@ -362,6 +380,7 @@ def _verify_suspicious_translations(
     *,
     llm_verifier: Translator | None,
     faults: list[dict],
+    translate_from: str,
 ) -> list[DialogueSegment]:
     """Optional Stage 4 LLM pass: NLLB/subtitles write, the LLM only repairs bad lines."""
     if settings.llm_verify is not True:
@@ -385,7 +404,7 @@ def _verify_suspicious_translations(
             suspicious, reason = is_suspicious_translation(
                 current,
                 source_text=seg.text,
-                source_lang=settings.source_lang,
+                source_lang=translate_from,
                 target_lang=settings.target_lang,
                 duration_s=seg.duration,
             )
@@ -396,7 +415,7 @@ def _verify_suspicious_translations(
                 candidate = verifier.repair_translation(
                     seg.text,
                     current,
-                    source_lang=settings.source_lang,
+                    source_lang=translate_from,
                     target_lang=settings.target_lang,
                     duration_s=seg.duration,
                 )
@@ -407,7 +426,7 @@ def _verify_suspicious_translations(
             checked = verify_translation_line(
                 candidate,
                 source_text=seg.text,
-                source_lang=settings.source_lang,
+                source_lang=translate_from,
                 target_lang=settings.target_lang,
                 duration_s=seg.duration,
             )
@@ -422,7 +441,7 @@ def _verify_suspicious_translations(
             original_ok = verify_translation_line(
                 current,
                 source_text=seg.text,
-                source_lang=settings.source_lang,
+                source_lang=translate_from,
                 target_lang=settings.target_lang,
                 duration_s=seg.duration,
             )
@@ -503,8 +522,8 @@ def _resolve_stage4_llm_verify(
 
 
 def _repair_is_worse(original: str, repaired: str, seg: DialogueSegment) -> bool:
-    orig_words = [w for w in (original or "").split() if w]
-    new_words = [w for w in (repaired or "").split() if w]
+    orig_words = word_tokens(original)
+    new_words = word_tokens(repaired)
     if not new_words:
         return True
     if len(orig_words) >= 3 and len(new_words) <= 1:

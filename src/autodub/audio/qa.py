@@ -14,6 +14,7 @@ from autodub.audio.intelligibility import check_intelligibility
 from autodub.audio.intensity import active_speech_db, rms_to_db, slice_db
 from autodub.audio.io import duration_seconds, load_wav, save_wav, to_mono, to_stereo
 from autodub.audio.vad import frame_rms_envelope
+from autodub.sync.length import spoken_characters, word_tokens
 from autodub.translate.verify import verify_translation_line
 
 DURATION_TOLERANCE_S = 0.10
@@ -62,6 +63,33 @@ def match_audio_duration(
     info["dubbed_duration"] = duration_seconds(repaired, sr)
     info["delta_s"] = info["dubbed_duration"] - target
     return repaired, info
+
+
+def audit_rendered_overlaps(fitted: list[dict], *, gap_s: float = 0.0) -> list[dict]:
+    """Flag a fitted wav that runs into the next line's start."""
+    from autodub.audio.io import duration_seconds, load_wav
+
+    rows = []
+    ordered = sorted(fitted, key=lambda item: float(item.get("start") or 0.0))
+    for index, item in enumerate(ordered[:-1]):
+        path = Path(str(item.get("path") or ""))
+        if not path.exists():
+            continue
+        audio, sr = load_wav(path)
+        rendered_end = float(item.get("start") or 0.0) + duration_seconds(audio, sr)
+        next_start = float(ordered[index + 1].get("start") or 0.0)
+        overlap = rendered_end - (next_start - float(gap_s))
+        if overlap > 0.02:
+            rows.append(
+                {
+                    "segment_id": item.get("segment_id"),
+                    "next_segment_id": ordered[index + 1].get("segment_id"),
+                    "rendered_end": rendered_end,
+                    "next_start": next_start,
+                    "overlap_s": overlap,
+                }
+            )
+    return rows
 
 
 def audit_segment_sync(segments: list[dict], *, media_duration: float) -> dict:
@@ -229,7 +257,7 @@ def compare_vocal_layers(
     transcribe_fn=None,
     dubbed_wav: Path | None = None,
     cached_intelligibility: dict | None = None,
-    target_lang: str = "en",
+    target_lang: str,
 ) -> dict:
     """Compare separated original vocals against the dubbed vocal layer."""
     orig = to_mono(np.asarray(original_clip, dtype=np.float32))
@@ -398,13 +426,15 @@ def translation_sanity(
         reasons.append("empty")
     if looks_like_source_language(stripped, source_lang, target_lang):
         reasons.append("source_language")
-    words = [w.lower() for w in stripped.split() if w]
-    if len(words) >= 4 and len(set(words)) == 1:
+    tokens = word_tokens(stripped)
+    if len(tokens) <= 1:
+        tokens = [ch.lower() for ch in spoken_characters(stripped)]
+    if len(tokens) >= 4 and len(set(tokens)) == 1:
         reasons.append("repeated_word_garbage")
     expected_words = max(1.0, float(duration_s) * 2.4)
-    if duration_s >= 0.8 and len(words) > max(14, expected_words * 3.2):
+    if duration_s >= 0.8 and len(tokens) > max(14, expected_words * 3.2):
         reasons.append("word_count_mismatch")
-    if duration_s >= 2.0 and len(words) <= 1:
+    if duration_s >= 2.0 and len(tokens) <= 1:
         reasons.append("word_count_mismatch")
     unique = []
     for reason in reasons:

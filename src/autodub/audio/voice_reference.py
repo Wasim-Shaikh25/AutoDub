@@ -2,7 +2,7 @@
 
 Merges ``stages/speakers.py``'s existing reference-selection pieces (``_best_reference`` /
 ``_expressiveness``, which score candidate clips by loudness + spectral dynamics only) with two
-concrete quality fixes ported from ``pipeline/layer_pipeline``'s ``_shared/voice_reference_fallback.py``
+concrete quality fixes ported from the deleted ``layer_pipeline`` tree's ``_shared/voice_reference_fallback.py``
 and ``v3.x/v3.5.3/voice_reference_resolver.py`` that ``speakers.py`` has no equivalent for:
 
 * :func:`find_misassigned` / :func:`strong_match` -- catch a low-F0 outlier segment inside an

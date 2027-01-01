@@ -6,6 +6,7 @@ import json
 import logging
 from pathlib import Path
 
+from autodub.languages import LANG_ALIASES, normalize_lang
 from autodub.proc import PROBE_TIMEOUT_S, run_capture
 from autodub.audio.ffmpeg import run_ffmpeg
 from autodub.subtitles.language import filter_cues_for_language, verify_cues_language
@@ -15,16 +16,6 @@ from autodub.subtitles.parse import detect_text_language, parse_subtitle_file
 logger = logging.getLogger(__name__)
 
 SIDECAR_EXTS = (".srt", ".ass", ".ssa", ".vtt")
-
-LANG_ALIASES = {
-    "en": {"en", "eng", "english"},
-    "ko": {"ko", "kor", "korean"},
-    "ja": {"ja", "jpn", "japanese"},
-    "zh": {"zh", "chi", "zho", "chinese"},
-    "es": {"es", "spa", "spanish"},
-    "fr": {"fr", "fra", "fre", "french"},
-    "de": {"de", "deu", "ger", "german"},
-}
 
 
 def discover_subtitles(
@@ -98,6 +89,9 @@ def find_sidecar(video: Path, *, source_lang: str, target_lang: str) -> Subtitle
                     candidates.append(folder / f"{stem_name}.{lang}{ext}")
             for ext in SIDECAR_EXTS:
                 candidates.append(folder / f"{stem_name}{ext}")
+                # Any other "{stem}.{lang}{ext}" file — source_lang may be
+                # "auto", so its tag was never enumerated above.
+                candidates.extend(sorted(folder.glob(f"{stem_name}.*{ext}")))
     seen: set[Path] = set()
     ranked: list[tuple[int, Path, str]] = []
     for path in candidates:
@@ -116,7 +110,7 @@ def find_sidecar(video: Path, *, source_lang: str, target_lang: str) -> Subtitle
             ranked.append((0, path, target_lang))
             continue
         if check.accepted_as == "source":
-            ranked.append((1, path, source_lang))
+            ranked.append((1, path, tagged or source_lang))
             continue
         detected = detect_text_language(" ".join(c.text for c in cues[:8]))
         role = _role_for_lang(detected, source_lang, target_lang)
@@ -284,10 +278,11 @@ def _from_file(
         target_lang,
         source_lang=source_lang,
         tagged_language=tagged or language_hint,
+        explicit=source == "explicit",
     )
     role = check.accepted_as
     language = _normalize_lang(target_lang) if role == "target" else (
-        _normalize_lang(source_lang) if role == "source" else (check.detected_language or tagged)
+        (tagged or _normalize_lang(source_lang)) if role == "source" else (check.detected_language or tagged)
     )
     if role not in {"target", "source"}:
         logger.warning("Subtitle file %s rejected by cue-text language check: %s", path, check.reason)
@@ -316,21 +311,18 @@ def _from_file(
 
 
 def _lang_tags(lang: str) -> list[str]:
-    key = (lang or "").lower()
-    aliases = LANG_ALIASES.get(key, {key})
-    return sorted(aliases)
+    key = normalize_lang(lang)
+    if not key:
+        return []
+    return sorted({alias for alias, canon in LANG_ALIASES.items() if canon == key} | {key})
 
 
 def _normalize_lang(lang: str) -> str:
-    value = (lang or "").lower()
-    for key, aliases in LANG_ALIASES.items():
-        if value in aliases:
-            return key
-    return value
+    return normalize_lang(lang)
 
 
 def _lang_matches(value: str, lang: str) -> bool:
-    return _normalize_lang(value) == _normalize_lang(lang)
+    return normalize_lang(value) == normalize_lang(lang)
 
 
 def _lang_from_name(path: Path, source_lang: str, target_lang: str) -> str:
@@ -339,6 +331,13 @@ def _lang_from_name(path: Path, source_lang: str, target_lang: str) -> str:
         for tag in _lang_tags(lang):
             if f".{tag}." in name or name.endswith(f".{tag}{path.suffix.lower()}"):
                 return _normalize_lang(lang)
+    # Any other known tag (covers source_lang="auto"): resolve the ".xx."
+    # segment through the alias map.
+    stem = name[: -len(path.suffix)] if path.suffix else name
+    if "." in stem:
+        code = normalize_lang(stem.rsplit(".", 1)[-1])
+        if code in LANG_ALIASES.values():
+            return code
     return ""
 
 

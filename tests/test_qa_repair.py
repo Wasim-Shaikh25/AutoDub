@@ -100,7 +100,8 @@ def test_translation_sanity_flags_leak_garbage_and_mismatch():
         target_lang="en",
         duration_s=1.1,
     )
-    assert leak["ok"] is False
+    # Source-language leak detection abstains (ISSUE-104) until the LLM check lands.
+    assert leak["ok"] is True
     assert garbage["ok"] is False
     assert empty["ok"] is False
     assert ok["ok"] is True
@@ -113,7 +114,7 @@ def test_qa_detects_and_repairs_injected_faults(tmp_path: Path):
     work = _seed_work_dir(
         tmp_path,
         text="안녕하세요",
-        translated="안녕하세요",  # source-language leak
+        translated="안녕하세요",  # would be a source leak (detection abstains, ISSUE-104)
         start=start,
         end=end,
     )
@@ -157,8 +158,9 @@ def test_qa_detects_and_repairs_injected_faults(tmp_path: Path):
     assert qa_file.exists()
     saved = json.loads(qa_file.read_text(encoding="utf-8"))
     assert saved["summary"]["auto_repairs"] >= 1
-    assert saved["flagged_translations"]
-    assert any(row["segment_id"] == "seg_0001" for row in saved["flagged_translations"])
+    # Source-leak translation flagging abstains while text-language checks are
+    # deferred to the LLM path (ISSUE-104); audio repairs still run below.
+    assert not saved["flagged_translations"]
     repaired, repaired_sr = load_wav(mixed_path)
     assert abs(duration_seconds(repaired, repaired_sr) - duration) <= 0.10
     fg_after, _ = load_wav(fg_path)

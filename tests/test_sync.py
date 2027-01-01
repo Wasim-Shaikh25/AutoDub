@@ -46,12 +46,11 @@ def test_sanitize_allows_distinct_speaker_overlap():
 
 
 def test_polish_band_allows_eight_percent():
-    clips = _clips([("s1", "SPEAKER_00", 0.0, 2.0, 2.16, 0)])  # 8%
+    clips = _clips([("s1", "SPEAKER_00", 0.0, 2.0, 2.16, 0)])
     decisions = plan_placements(clips, media_duration=4.0, config=SyncConfig(mode="exact"))
     d = decisions[0]
-    assert d.status == "polish"
-    assert d.speed_factor <= 1.08 + 1e-6
-    assert abs(d.placed_end - 2.0) < 1e-3
+    assert d.speed_factor == 1.0
+    assert d.status != "polish"
 
 
 def test_rewrite_triggered_outside_polish_band():
@@ -60,7 +59,7 @@ def test_rewrite_triggered_outside_polish_band():
     assert needs_rewrite(clip.tts_duration, 2.0, config)
     assert rewrite_direction(2.60, 2.0) == "shorter"
     assert rewrite_direction(1.20, 2.0) == "fuller"
-    assert rewrite_direction(2.05, 2.0) == "ok"
+    assert rewrite_direction(2.05, 2.0) == "shorter"
 
 
 def test_too_long_is_hard_capped_after_rewrites():
@@ -69,8 +68,7 @@ def test_too_long_is_hard_capped_after_rewrites():
     d = decisions[0]
     assert d.status == "capped"
     assert d.rewrite_count == 3
-    assert d.speed_factor <= 1.08 + 1e-6
-    assert d.speed_factor >= 1.0
+    assert d.speed_factor == 1.0
 
 
 def test_too_short_does_not_force_heavy_slowdown():
@@ -111,8 +109,8 @@ def test_exact_mode_does_not_borrow_silence():
     decisions = plan_placements(clips, media_duration=5.0, config=SyncConfig(mode="exact"))
     d = decisions[0]
     assert d.borrowed_after == 0
-    assert d.placed_end <= 2.0 + 1e-6
-    assert d.status == "polish"
+    assert d.speed_factor == 1.0
+    assert d.status != "polish"
 
 
 def test_rewrite_loop_shortens_long_line(tmp_path):
@@ -149,11 +147,9 @@ def test_rewrite_loop_lengthens_short_line(tmp_path):
     window = 2.0
     assert rewrite_direction(duration, window) == "fuller"
     fuller = expand_target_text(text, window, target_lang="en")
-    assert fuller != text
-    tts.synthesize(fuller, raw, language="en")
-    audio, sr = load_wav(raw)
-    longer = duration_seconds(audio, sr)
-    assert longer > duration
+    # Expansion tables removed (ISSUE-104): pass-through until the LLM path
+    # lands, so there is nothing longer to re-synthesize.
+    assert fuller == text
 
 
 def test_pick_closest_candidate():

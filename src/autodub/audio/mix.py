@@ -39,8 +39,12 @@ def render_dialogue_stem(
         total_frames = max(total_frames, offset + clip_audio.shape[0])
     total_frames = max(total_frames, 1)
     stem = np.zeros((total_frames, 2), dtype=np.float32)
-    for offset, clip_audio in loaded:
+    loaded.sort(key=lambda item: item[0])
+    for index, (offset, clip_audio) in enumerate(loaded):
         end = min(total_frames, offset + clip_audio.shape[0])
+        if index + 1 < len(loaded):
+            # Same stacking rule as the mix: stop before the next timestamp.
+            end = min(end, loaded[index + 1][0])
         if end > offset:
             stem[offset:end] += clip_audio[: end - offset]
     peak = float(np.max(np.abs(stem))) if stem.size else 0.0
@@ -50,9 +54,6 @@ def render_dialogue_stem(
     return output_path
 
 
-def clear_clip_cache() -> None:
-    """Drop resampled Stage 6 clip files' identity; next mix reloads from disk."""
-    return None
 
 
 def mix_timeline(
@@ -100,7 +101,6 @@ def mix_timeline(
     bg_clips = list(background_clips or [])
     dubbed = fg_clips + bg_clips
 
-    clear_clip_cache()
     bgm_rs = work / "bgm_stereo.wav"
     resample_wav(bgm_path, bgm_rs, sample_rate=sample_rate, channels=2)
     bgm, sr = load_wav(bgm_rs)
@@ -208,6 +208,7 @@ def mix_timeline(
             hold_ms=duck_hold_ms,
             max_duck_db=6.0,
         )
+    ducked_bgm = _restore_quiet_gaps(ducked_bgm, bed, fg_mask, sr)
     mixed = ducked_bgm.copy()
 
     keep_bed = bool(preserve_ambient_bed and preserve_bg_vocals)
@@ -246,11 +247,16 @@ def _place_clips(
     total_frames: int,
     fade_ms: int = 12,
 ) -> None:
-    for start, clip_path in clips:
+    ordered = sorted(clips, key=lambda item: float(item[0]))
+    for index, (start, clip_path) in enumerate(ordered):
         clip_audio, _ = _load_clip(clip_path, work, sample_rate)
         clip_audio = to_stereo(clip_audio)
         offset = max(0, int(round(start * sample_rate)))
         end = min(total_frames, offset + clip_audio.shape[0])
+        if index + 1 < len(ordered):
+            # Stacked audio must stop before the next line's timestamp.
+            next_offset = max(0, int(round(float(ordered[index + 1][0]) * sample_rate)))
+            end = min(end, next_offset)
         if end <= offset:
             continue
         sl = clip_audio[: end - offset].copy()
@@ -404,6 +410,32 @@ def _relevel_layer(
             if peak > 0.99:
                 boosted *= 0.99 / peak
             out[start:end] = boosted
+    return out
+
+
+def _restore_quiet_gaps(
+    ducked: np.ndarray,
+    bed: np.ndarray,
+    speech_mask: np.ndarray,
+    sr: int,
+    *,
+    max_loss_db: float = 6.0,
+) -> np.ndarray:
+    """Put the cleaned bed back where ducking or gating left a gap too quiet."""
+    out = ducked.copy()
+    n = min(len(out), len(bed), len(speech_mask))
+    hop = max(1, int(0.05 * sr))
+    limit = 10 ** (-float(max_loss_db) / 20.0)
+    for start in range(0, n, hop):
+        end = min(n, start + hop)
+        if float(np.mean(speech_mask[start:end])) > 0.15:
+            continue
+        bed_rms = float(np.sqrt(np.mean(np.square(bed[start:end])) + 1e-12))
+        mix_rms = float(np.sqrt(np.mean(np.square(out[start:end])) + 1e-12))
+        if bed_rms < 1e-4 or mix_rms >= bed_rms * limit:
+            continue
+        gain = min(4.0, (bed_rms * limit) / max(mix_rms, 1e-6))
+        out[start:end] *= gain
     return out
 
 

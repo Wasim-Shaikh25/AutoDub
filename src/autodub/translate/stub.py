@@ -7,14 +7,9 @@ from autodub.translate.base import Translator, compress_target_text, expand_targ
 from autodub.translate.result import TranslationResult
 
 
-# Tiny KO→EN phrase table so stub runs look like a dub, not a no-op.
-_PHRASES = {
-    "안녕하세요": "Hello.",
-    "사랑해": "I love you.",
-    "뭐라고?": "What did you say?",
-    "가지 마": "Don't go.",
-    "미안해": "I'm sorry.",
-}
+# The KO->EN phrase table and English stand-in output were removed (static
+# language data -- ISSUES/ISSUE-104 tracks dynamic replacements). The stub's job
+# is deterministic pass-through for tests.
 
 
 class StubTranslator(Translator):
@@ -29,14 +24,7 @@ class StubTranslator(Translator):
         duration_s: float,
         speaker: str = "",
     ) -> str:
-        stripped = text.strip()
-        if stripped in _PHRASES:
-            return _PHRASES[stripped]
-        if target_lang.startswith("en") and source_lang.startswith("en"):
-            return stripped
-        # Keep a short speakable English stand-in proportional to the window.
-        words = max(1, int(round(max(duration_s, 0.4) * 2.2)))
-        return " ".join(["Okay"] + ["now"] * (words - 1)) + "."
+        return text.strip()
 
     def translate_line(
         self,
@@ -55,12 +43,6 @@ class StubTranslator(Translator):
             speaker=speaker,
         )
         tag = infer_emotion_offline(text)
-        # Stub Korean lines used by the demo pipeline get distinct tags.
-        if text.strip() == "가지 마":
-            tag = infer_emotion_offline("Don't go!")
-            return TranslationResult(translated, "urgent", 0.72)
-        if text.strip() == "안녕하세요":
-            return TranslationResult(translated, "happy", 0.55)
         return TranslationResult(translated, tag.emotion, tag.intensity)
 
     def rewrite_concise(

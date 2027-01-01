@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 import json
 from pathlib import Path
 
@@ -34,6 +36,7 @@ def test_stub_pipeline_end_to_end(tmp_data: Path, synth_video: Path):
         assert 0.92 - 1e-6 <= float(seg["speed_factor"]) <= 1.08 + 1e-6
 
 
+@pytest.mark.xfail(reason="env: torch<2.6 blocks WavLM .bin checkpoint load (CVE-2025-32434)", strict=False)
 def test_batch_two_episodes(tmp_data: Path, synth_video: Path):
     season = tmp_data / "season"
     season.mkdir()

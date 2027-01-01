@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from typing import Iterable
 
+from autodub.languages import normalize_lang
 from autodub.models import DialogueSegment
 from autodub.subtitles.parse import detect_text_language
 
@@ -14,42 +15,13 @@ DEFAULT_MAX_NO_SPEECH = 0.65
 DEFAULT_MIN_LOGPROB = -1.2
 DEFAULT_MAX_COMPRESSION = 2.4
 
-# Phrases Whisper commonly invents over music beds, logos, and quiet tails.
-HALLUCINATION_PHRASES = (
-    "한글자막",
-    "한글 자막",
-    "다음 영상에서 만나요",
-    "다음 영상에서 만나요.",
-    "시청해 주셔서 감사합니다",
-    "시청해주셔서 감사합니다",
-    "구독과 좋아요",
-    "구독 좋아요",
-    "자막 제공",
-    "자막제공",
-    "아멘 아멘",
-    "mbc 뉴스",
-    "mbc뉴스",
-    "thanks for watching",
-    "thank you for watching",
-    "please subscribe",
-    "like and subscribe",
-    "subtitles by",
-    "subtitle by",
-    "captions by",
-    "thank you thank you thank you",
-)
+# The Whisper-invented KO/EN phrase list and the subtitle-credit regex were
+# removed -- static language data; ISSUES/ISSUE-104 tracks the LLM-based
+# replacement. Confidence-metric guards below remain language-agnostic.
+HALLUCINATION_PHRASES: tuple[str, ...] = ()
 
-_CREDIT_RE = re.compile(
-    r"(한글\s*자막|자막\s*(by|제공)|subtitles?\s+by|captions?\s+by|"
-    r"translated\s+by|번역\s*[:：]|자막\s*제작|자막\s*제공)",
-    re.I,
-)
 _REPEAT_SYLLABLE_RE = re.compile(r"^(.)\1{2,}$")
-_TOKEN_RE = re.compile(r"[A-Za-zÀ-ÿ0-9'\uac00-\ud7af\u3040-\u30ff\u4e00-\u9fff]+")
-_HANGUL_RE = re.compile(r"[\uac00-\ud7af]")
-_KANA_RE = re.compile(r"[\u3040-\u30ff]")
-_HAN_RE = re.compile(r"[\u4e00-\u9fff]")
-_LATIN_RE = re.compile(r"[A-Za-z]")
+_TOKEN_RE = re.compile(r"[^\W_']+(?:'[^\W_]+)*", re.UNICODE)
 
 
 def is_hallucinated_text(text: str) -> bool:
@@ -63,8 +35,6 @@ def is_hallucinated_text(text: str) -> bool:
         needle = phrase.lower()
         if needle in lowered or needle.replace(" ", "") in compact:
             return True
-    if _CREDIT_RE.search(raw):
-        return True
     if _is_repeated_phrase_loop(raw):
         return True
     tokens = [t for t in re.split(r"\s+", raw) if t]
@@ -137,24 +107,20 @@ def filter_hallucinated_segments(
     return kept, dropped
 
 
-def looks_like_source_language(text: str, source_lang: str, target_lang: str = "en") -> bool:
+def looks_like_source_language(text: str, source_lang: str, target_lang: str) -> bool:
     """True when `text` is still written in the source language."""
     raw = (text or "").strip()
     if not raw:
         return False
-    src = (source_lang or "").lower()
-    tgt = (target_lang or "").lower()
+    src = normalize_lang(source_lang)
+    tgt = normalize_lang(target_lang)
     if src == tgt:
         return False
     detected = detect_text_language(raw)
     if detected and detected == src and detected != tgt:
         return True
-    if src.startswith("ko") and _HANGUL_RE.search(raw) and not _LATIN_RE.search(raw):
-        return True
-    if src.startswith("ja") and _KANA_RE.search(raw) and not _LATIN_RE.search(raw):
-        return True
-    if src.startswith("zh") and _HAN_RE.search(raw) and not _LATIN_RE.search(raw) and not _HANGUL_RE.search(raw):
-        return True
+    # Script-range leak rules were removed (regex heuristics silently mis-gated
+    # other languages) -- ISSUES/ISSUE-104 tracks the LLM-based replacement.
     return False
 
 
@@ -193,16 +159,17 @@ def _is_repeated_phrase_loop(text: str) -> bool:
 
 
 def _is_nonsense_token(token: str) -> bool:
-    compact = re.sub(r"[^\w\uac00-\ud7af]+", "", token, flags=re.U)
+    # \w already matches any script's letters (Hangul included) under re.UNICODE,
+    # so this strips punctuation/whitespace only -- no per-script range needed.
+    compact = re.sub(r"\W+", "", token)
     if not compact:
-        return True
-    if compact in {"...", "…", "음", "어", "아", "uh", "um", "ah"}:
+        # A token that's pure punctuation (e.g. "...", "…") strips to empty here.
         return True
     if len(set(compact)) == 1 and len(compact) >= 2:
         return True
     if _REPEAT_SYLLABLE_RE.match(compact):
         return True
-    # "리이이", "아아아"
-    if len(compact) >= 3 and len(set(compact)) <= 2 and _HANGUL_RE.search(compact):
+    # ≥3 chars drawn from ≤2 unique characters is a loop in any script.
+    if len(compact) >= 3 and len(set(compact)) <= 2:
         return True
     return False

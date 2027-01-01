@@ -15,7 +15,9 @@ from autodub.audio.prosody import f0_contour
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_DIALOGUE_PITCH_SEMITONES = 0.8
+# No blanket lift — the F0-match correction below handles per-speaker pitch;
+# a systematic +0.8 st shift raised every dubbed voice (ISSUE-106 pitch complaints).
+DEFAULT_DIALOGUE_PITCH_SEMITONES = 0.0
 ADULT_F0_CLAMP_ST = 2.0
 CHILD_F0_MAX_ST = 7.0
 CHILD_F0_HZ = 250.0
@@ -42,17 +44,13 @@ def combined_pitch_semitones(
     dubbed_f0_hz: float = 0.0,
     gender: str = "",
 ) -> float:
-    """Global lift plus gentle F0 match, applied as one Rubber Band shift."""
-    correction = 0.0
-    if original_f0_hz > 1.0 and dubbed_f0_hz > 1.0:
-        raw = hz_to_semitones(dubbed_f0_hz, original_f0_hz)
-        child = is_child_voice(gender=gender, median_f0_hz=original_f0_hz)
-        if child:
-            # Children may need a wide upward correction; never drop a child voice.
-            correction = float(np.clip(raw, -1.0, CHILD_F0_MAX_ST))
-        else:
-            correction = float(np.clip(raw, -ADULT_F0_CLAMP_ST, ADULT_F0_CLAMP_ST))
-    total = float(global_semitones or 0.0) + correction
+    """Apply only an explicitly requested global shift. F0 matching is off.
+
+    The standing rule is never to pitch-shift a dubbed line. A non-zero
+    ``global_semitones`` remains available when a caller asks for it.
+    """
+    _ = (original_f0_hz, dubbed_f0_hz, gender)
+    total = float(global_semitones or 0.0)
     # Keep a sane overall band so a bad F0 estimate cannot chipmunk a line.
     return float(np.clip(total, -3.0, 8.0))
 

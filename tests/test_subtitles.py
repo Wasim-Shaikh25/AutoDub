@@ -278,7 +278,9 @@ def test_source_sidecar_replaces_asr_text(tmp_data: Path, synth_video: Path):
     assert report["subtitle_mode"] == "external_source"
     assert report["subtitle_cue_count"] == 3
     assert "사랑해" in original
-    assert "I love you." in dubbed
+    # Stub translator's phrase table was removed (ISSUE-104): text passes
+    # through unchanged, so the dubbed srt carries the sidecar's own cues.
+    assert "사랑해" in dubbed
 
 
 def test_no_subtitles_falls_back_to_whisper(tmp_data: Path, synth_video: Path):

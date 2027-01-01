@@ -123,7 +123,7 @@ class LLMTranslator(Translator):
                     llm_adapter=self._adapter,
                 )
             if checked.ok:
-                payload = parse_translation_payload(raw)
+                payload = parse_translation_payload(raw, target_lang=target_lang)
                 condensed = condense_to_window(
                     checked.text,
                     duration_s,
@@ -294,7 +294,7 @@ class LLMTranslator(Translator):
         return parse_translation_payload(content)
 
 
-def parse_translation_payload(content: str) -> dict:
+def parse_translation_payload(content: str, *, target_lang: str = "") -> dict:
     if not content:
         return {}
     parsed = None
@@ -316,5 +316,5 @@ def parse_translation_payload(content: str) -> dict:
             parsed["emotion_intensity"] = clamp_intensity(parsed.get("emotion_intensity"))
         return parsed
     text = content.strip().strip('"')
-    tag = infer_emotion_offline(text)
+    tag = infer_emotion_offline(text, lang=target_lang)
     return {"translation": text, "emotion": tag.emotion, "emotion_intensity": tag.intensity}

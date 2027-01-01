@@ -1,6 +1,6 @@
 """Post-TTS voice-identity retry loop.
 
-Ported from ``pipeline/layer_pipeline``'s ``v3.x/_shared/voice_fingerprint_gate.py``
+Ported from the deleted ``layer_pipeline`` tree's ``v3.x/_shared/voice_fingerprint_gate.py``
 (``tts_identity_gate``, ISSUES.md items 5/41/42): the missing piece Phase A's
 ``audio/voice_identity.py`` deliberately left out -- re-embed a rendered TTS clip, cosine-compare
 it against its own character's fingerprint and every other registered character's fingerprint,

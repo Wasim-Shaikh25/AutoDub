@@ -82,7 +82,7 @@ def test_worker_setting_parser():
     assert resolve_worker_count("2", 6) == 2
     settings = get_settings(tts_workers="auto")
     assert settings.tts_workers == "auto"
-    assert settings.max_rewrite_attempts == 1
+    assert settings.max_rewrite_attempts == 3
 
 
 def test_natural_timing_accepts_line_that_fits_borrowed_window():

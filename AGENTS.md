@@ -16,8 +16,7 @@ patches. Nothing under `ISSUES/` is wired into the real pipeline or imported by 
    status, plus whatever else the work needs (scripts, notes, test scaffolding, draft
    patches).
 3. Validate the fix *inside the folder* — run it, test it, prove it does what it
-   claims — before touching real pipeline code under `src/` or
-   `pipeline/layer_pipeline/`.
+   claims — before touching real pipeline code under `src/`.
 4. Only once proven: port the actual code change into its real location, wire it in
    following the pipeline's existing conventions (not the folder's draft structure),
    re-run the full existing test suite against it, and only then open a PR to merge.
@@ -55,6 +54,26 @@ to eventually promote `feature/clean-versioning` to `main`).
 No version-baked or cryptic naming (`_v34`, `_v353`, `layer_dub_v35.py`-style
 prefixes) in new or restructured code. Use plain, descriptive `snake_case`/`PascalCase`
 names. Version history belongs in `VERSIONS.md` and git tags, not filenames.
+
+## RunPod / GPU usage — binding rules (owner directive, 2026-12-31)
+
+- **Budget cap: $1 maximum per autonomous GPU spend.** Never start a pod or
+  serverless job that could exceed ~$1 without stopping. Prefer spot/serverless,
+  strict timeouts, and always tear the pod down after the run.
+- **Batch GPU work:** whenever a pod is up, run as many pending validations as
+  fit in that one session (emotion POCs, GPU-unverified items from `ISSUES.md`,
+  ISSUE-102 wiring checks, listen-checks) — never one pod per experiment.
+- **Video artifact required:** every GPU run must produce a downloadable video
+  (muxed dubbed clip or visualization) — text metrics alone are not acceptable
+  proof; the owner validates by watching and hearing.
+- GPU-queued items stay open in `ISSUES.md` until a batched pod run clears them.
+- **Parallelize on the single GPU:** on one pod, independent validations SHOULD
+  run as parallel *staggered* processes on the single GPU when VRAM headroom
+  allows (~2 GB/job currently observed; abort a launch that would push total
+  use past ~80% VRAM). Launch each next process only after the previous one
+  reports ready (model resident), keep the model cache shared via one
+  `HF_HOME`, and enable NVIDIA MPS when available. The coordinator pattern for
+  this lives in `ISSUES/ISSUE-36/multi_instance_runner.py`.
 
 ## Documentation index — every `.md` file in this repo, what it's for, when to read it
 

@@ -1,24 +1,18 @@
-"""Merge continuation subtitle cues into spoken sentences / speaker turns.
+"""Keep each dubbed cue on its own timestamp.
 
-Stage 5 synthesizes one clip per turn so a single thought is not split across
-2–4 word fragments or mid-sentence voice switches. Original cue IDs stay
-available for subtitle export and QA timestamps.
+Stage 5 synthesizes one clip per cue and stacks that clip at the cue start.
+Original cue IDs stay available for subtitle export and QA timestamps.
 """
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass, field
 
 from autodub.models import DialogueSegment
 
-TERMINAL_PUNCT_RE = re.compile(r"""[.!?…]["')\]]*$""")
 MAX_TURN_GAP_S = 1.00
-SAME_SPEAKER_TURN_GAP_S = 1.00
-DRAMATIC_SILENCE_S = 1.20
 MAX_TURN_DURATION_S = 14.0
 MAX_TURN_WORDS = 42
-SHORT_FRAGMENT_WORDS = 4
 
 
 @dataclass
@@ -82,60 +76,14 @@ def word_count(text: str) -> int:
     return len([tok for tok in (text or "").split() if tok])
 
 
-def has_terminal_punctuation(text: str) -> bool:
-    return bool(TERMINAL_PUNCT_RE.search((text or "").strip()))
-
-
-def starts_as_continuation(text: str) -> bool:
-    stripped = (text or "").lstrip(" \"'`-–—")
-    if not stripped:
-        return False
-    first = stripped[0]
-    return first.islower() or first in {",", ";", ":"}
-
-
 def is_continuation_cue(
     previous: DialogueSegment,
     current: DialogueSegment,
     *,
     max_gap_s: float = MAX_TURN_GAP_S,
 ) -> bool:
-    """True when `current` continues the previous spoken sentence/turn."""
-    if not previous.is_dubbed or not current.is_dubbed:
-        return False
-    if (previous.layer or "") != (current.layer or ""):
-        return False
-    gap = float(current.start) - float(previous.end)
-    if gap < -0.12:
-        return False
-    prev_text = spoken_text(previous)
-    curr_text = spoken_text(current)
-    if not prev_text or not curr_text:
-        return False
-    same_speaker = (previous.speaker or "") == (current.speaker or "")
-    # Different speaker IDs never share a turn, even when diarization shattered
-    # a sentence. Cross-speaker merges (v8 seg_0009) mixed two voices into one TTS job.
-    if not same_speaker:
-        return False
-    # Long dramatic silences stay split even for the same speaker.
-    if gap > DRAMATIC_SILENCE_S:
-        return False
-    if gap <= SAME_SPEAKER_TURN_GAP_S:
-        # Consecutive same-speaker cues with a natural pause up to ~1.0 s form
-        # one river-like turn when the delivery is semantically continuous.
-        return True
-    if gap > float(max_gap_s):
-        return False
-    if not has_terminal_punctuation(prev_text):
-        return True
-    # Short leftover fragments of a finished sentence still belong with the
-    # same speaker when the pause is tiny ("in this country.").
-    if (
-        gap <= 0.35
-        and word_count(curr_text) <= SHORT_FRAGMENT_WORDS
-        and starts_as_continuation(curr_text)
-    ):
-        return True
+    """Each cue keeps its own timestamp. Continuation is not inferred from punctuation."""
+    _ = (previous, current, max_gap_s)
     return False
 
 
@@ -251,15 +199,7 @@ def _join_group(group: list[DialogueSegment]) -> SpeakerTurn:
 
 def _join_spoken(parts: list[str]) -> str:
     cleaned = [part.strip() for part in parts if part and part.strip()]
-    if not cleaned:
-        return ""
-    out = cleaned[0]
-    for part in cleaned[1:]:
-        if out.endswith(("-", "—", "–")) or part.startswith((",", ".", "!", "?", ";", ":")):
-            out = f"{out}{part}" if part[:1] in ",.!?;:" else f"{out} {part}"
-        else:
-            out = f"{out} {part}"
-    return re.sub(r"\s+", " ", out).strip()
+    return " ".join(cleaned)
 
 
 def _majority_speaker(group: list[DialogueSegment]) -> str:

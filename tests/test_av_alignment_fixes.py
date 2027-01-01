@@ -110,17 +110,58 @@ def test_mux_keeps_output_when_video_start_is_nonzero(tmp_path: Path):
     assert out.stat().st_size > 1000
 
 
-def test_borrowed_before_is_capped_at_quarter_second():
+def test_mux_does_not_delay_an_already_aligned_mix(tmp_path: Path):
+    video = _write_offset_video(tmp_path / "offset.mp4", duration=2.2)
+    wav = write_tone(tmp_path / "dub.wav", duration=2.2, freq=220)
+    delayed = tmp_path / "delayed.wav"
+    from autodub.audio.ffmpeg import delay_wav_for_video_start
+
+    delay_wav_for_video_start(wav, video, delayed)
+    src, sr = load_wav(wav)
+    out_audio, out_sr = load_wav(delayed)
+    assert out_sr == sr
+    assert duration_seconds(out_audio, out_sr) == duration_seconds(src, sr)
+
+    muxed = tmp_path / "aligned.mp4"
+    mux_video(video, wav, muxed)
+    extracted = tmp_path / "aligned.wav"
+    run_ffmpeg(["-i", str(muxed), "-vn", "-ac", "1", "-ar", str(sr), str(extracted)])
+    mixed, _ = load_wav(extracted)
+    # A second pad by video_start (~1.9s) would push the tone far off the mix.
+    hop = max(1, int(0.01 * sr))
+    def _env(audio):
+        mono = audio.mean(axis=1) if getattr(audio, "ndim", 1) > 1 else audio
+        return np.array([
+            float(np.sqrt(np.mean(np.square(mono[i:i + hop]))))
+            for i in range(0, max(0, len(mono) - hop), hop)
+        ])
+    src_env = _env(src)
+    mux_env = _env(mixed)
+    best = None
+    for lag in range(0, 40):
+        a = src_env[: max(0, len(src_env) - lag)]
+        b = mux_env[lag: lag + len(a)]
+        n = min(len(a), len(b))
+        if n < 8:
+            continue
+        if float(np.std(a[:n])) < 1e-6 or float(np.std(b[:n])) < 1e-6:
+            continue
+        corr = float(np.corrcoef(a[:n], b[:n])[0, 1])
+        if best is None or corr > best[0]:
+            best = (corr, lag * 0.01)
+    assert best is not None
+    assert best[1] <= 0.08
+
+
+def test_lines_do_not_start_before_their_original_onset():
     clips = [
         TimedClip("s1", "SPEAKER_00", 2.0, 3.0, 3.4, 0),
         TimedClip("s2", "SPEAKER_01", 4.2, 5.2, 1.0, 0),
     ]
     config = SyncConfig(mode="natural", min_gap_ms=150)
-    slacks = compute_slacks(clips, media_duration=6.0, config=config)
-    assert slacks[0][0] <= 0.25 + 1e-9
     decisions = plan_placements(clips, media_duration=6.0, config=config)
-    assert decisions[0].borrowed_before <= 0.25 + 1e-9
-    assert decisions[0].placed_start >= clips[0].start - 0.25 - 1e-9
+    assert decisions[0].borrowed_before == 0.0
+    assert decisions[0].placed_start >= clips[0].start - 1e-9
 
 
 def test_angry_shout_is_detected_with_high_intensity():
@@ -259,7 +300,7 @@ def test_tiny_en_loads_once_under_concurrent_threads(tmp_path: Path, monkeypatch
     def _worker():
         try:
             started.wait(timeout=5)
-            result = check_intelligibility(wav, "Don't go please.")
+            result = check_intelligibility(wav, "Don't go please.", target_lang="en")
             assert result.method == "whisper"
         except BaseException as exc:  # noqa: BLE001
             errors.append(exc)
@@ -290,6 +331,7 @@ def test_layer_qa_flags_intensity_and_prosody_mismatch():
         start_drift_s=0.28,
         end_overrun_s=0.40,
         transcribe_fn=lambda path: "Get out of here now",
+        target_lang="en",
     )
     assert "start_drift" in result["reasons"]
     assert "end_overrun" in result["reasons"]

@@ -56,7 +56,6 @@ MIN_VOICED_FRAMES = 4
 GENDER_LOCK_MIN_S = 0.90
 FRAGMENT_SPEAKER_MAX_S = 2.4
 FRAGMENT_SPEAKER_MAX_LINES = 2
-TARGET_SPEAKER_MIN = 6
 TARGET_SPEAKER_MAX = 10
 CONSOLIDATE_FEATURE_DIST = 0.42
 CONSOLIDATE_F0_GAP_HZ = 38.0
@@ -368,6 +367,7 @@ def assign_speakers(
     evidence_out: dict | None = None,
     estimate_age: bool = True,
     llm_adapter=None,
+    source_lang: str = "",
 ) -> list[DialogueSegment]:
     """Annotate gender/F0 and keep male, female, and child on distinct speakers.
 
@@ -409,7 +409,7 @@ def assign_speakers(
     _reattach_short_fragments(dubbed)
     consolidate_fragmented_speakers(dubbed, acoustics)
     lock_speaker_genders(dubbed, acoustics, mono, sr)
-    _fuse_genders(dubbed, mono, sr, evidence_out, estimate_age=estimate_age, llm_adapter=llm_adapter)
+    _fuse_genders(dubbed, mono, sr, evidence_out, estimate_age=estimate_age, llm_adapter=llm_adapter, source_lang=source_lang)
     _relabel_stable(dubbed)
     return segments
 
@@ -422,6 +422,7 @@ def _fuse_genders(
     *,
     estimate_age: bool = True,
     llm_adapter=None,
+    source_lang: str = "",
 ) -> None:
     """Cross-check the pitch-only gender with formant and text evidence per speaker."""
     from autodub.audio.speaker_evidence import fuse_all_speakers
@@ -432,7 +433,7 @@ def _fuse_genders(
         known = [_norm_gender(s.gender) for s in segs if _norm_gender(s.gender) != GENDER_UNKNOWN]
         f0s = [float(s.median_f0_hz) for s in segs if float(s.median_f0_hz or 0.0) > 0.0]
         f0_by_speaker[speaker] = (_majority(known) if known else GENDER_UNKNOWN, float(np.median(f0s)) if f0s else 0.0)
-    decisions = fuse_all_speakers(groups, mono, sr, f0_by_speaker=f0_by_speaker)
+    decisions = fuse_all_speakers(groups, mono, sr, f0_by_speaker=f0_by_speaker, source_lang=source_lang)
     if evidence_out is not None:
         evidence_out.update({speaker: d.to_dict() for speaker, d in decisions.items()})
     if not estimate_age:
@@ -1005,13 +1006,6 @@ def _distinct_pitch_bands(dubbed: list[DialogueSegment]) -> bool:
     return (max(f0s) - min(f0s)) >= 50.0 and min(f0s) <= MALE_MAX_HZ and max(f0s) >= FEMALE_MIN_HZ
 
 
-def _feature_spread(dubbed: list[DialogueSegment], acoustics: dict[str, SegmentAcoustics]) -> float:
-    feats = [acoustics[s.id].feature for s in dubbed if s.id in acoustics]
-    if len(feats) < 2:
-        return 0.0
-    stacked = np.stack(feats, axis=0)
-    centroid = np.mean(stacked, axis=0)
-    return float(np.mean(np.linalg.norm(stacked - centroid, axis=1)))
 
 
 def _split_bucket(seg: DialogueSegment) -> str:

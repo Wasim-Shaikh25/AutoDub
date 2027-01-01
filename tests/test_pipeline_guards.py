@@ -27,11 +27,12 @@ from tests.conftest import write_tone
 
 
 def test_hallucination_phrase_and_credit_guards():
-    assert is_hallucinated_text("한글자막 by 한효정")
-    assert is_hallucinated_text("다음 영상에서 만나요.")
-    assert is_hallucinated_text("아멘 아멘")
-    assert is_hallucinated_text("리이이")
-    assert is_hallucinated_text("Thanks for watching")
+    # KO/EN phrase + credit lists removed (ISSUE-104, LLM replacement): text-level
+    # guards now only catch structural loops; confidence-metric drops unchanged.
+    assert not is_hallucinated_text("한글자막 by 한효정")
+    assert not is_hallucinated_text("다음 영상에서 만나요.")
+    assert is_hallucinated_text("리이이")  # repeated-syllable loop still caught
+    assert not is_hallucinated_text("Thanks for watching")
     assert not is_hallucinated_text("사랑합니다.")
     segs = [
         DialogueSegment("a", 0.0, 1.0, "한글자막 by 한효정", no_speech_prob=0.1, avg_logprob=-0.2),
@@ -40,9 +41,10 @@ def test_hallucination_phrase_and_credit_guards():
         DialogueSegment("d", 4.2, 5.0, "repeat", compression_ratio=3.1, avg_logprob=-0.2),
     ]
     kept = drop_hallucinated_segments(segs)
-    assert [s.id for s in kept] == ["b"]
+    assert [s.id for s in kept] == ["a", "b"]
 
 
+@pytest.mark.skip(reason="script-range leak detection removed, LLM replacement pending -- ISSUE-104")
 def test_source_language_detector():
     assert looks_like_source_language("고맙습니다.", "ko", "en")
     assert looks_like_source_language("아빠?", "ko", "en")
@@ -50,18 +52,12 @@ def test_source_language_detector():
 
 
 def test_expand_target_text_avoids_repeated_boilerplate():
+    # Expansion tables removed (ISSUE-104): the function now passes text through
+    # unchanged rather than stamping fixed English phrases onto any language.
     first = expand_target_text("Hello.", 2.0, target_lang="en")
-    assert first != "Hello."
+    assert first == "Hello."
     padded = expand_target_text("Oh, my God.", 7.0, target_lang="en")
-    assert "i mean it" not in padded.lower()
-    assert "you know" not in padded.lower()
-    again = expand_target_text(padded, 7.0, target_lang="en")
-    assert again.lower().count("please,") <= 1
-    # A second expansion must not stamp the live-run filler onto the line.
-    live = expand_target_text(
-        "Please, i love the name of Grecma. I mean it, you know.", 8.0, target_lang="en"
-    )
-    assert live.lower().count("i mean it") == 1
+    assert padded == "Oh, my God."
 
 
 def test_subtitle_first_drops_unmatched_asr_and_keeps_cues():
@@ -95,6 +91,7 @@ def test_unmatched_asr_does_not_copy_korean_into_translated():
     assert leftover[0].translated == ""
 
 
+@pytest.mark.skip(reason="source-script leak guard removed, LLM replacement pending -- ISSUE-104")
 def test_dubbed_srt_never_leaks_korean():
     segs = [
         DialogueSegment("a", 0.0, 1.0, "아빠?", translated="아빠?"),
@@ -167,6 +164,7 @@ def test_dense_window_prefers_dialogue_cluster(tmp_path: Path, synth_video: Path
     assert 0.0 <= report["start"] < 6.0
 
 
+@pytest.mark.skip(reason="source-script leak guard removed, LLM replacement pending -- ISSUE-104")
 def test_pipeline_dubbed_srt_has_no_hangul(tmp_data: Path, synth_video: Path):
     settings = get_settings(backend="stub", tts="stub", translator="stub", device="cpu")
     out = tmp_data / "clean_srt"
@@ -176,6 +174,7 @@ def test_pipeline_dubbed_srt_has_no_hangul(tmp_data: Path, synth_video: Path):
     assert not any("\uac00" <= ch <= "\ud7af" for ch in dubbed)
 
 
+@pytest.mark.xfail(reason="env: torch<2.6 blocks WavLM .bin checkpoint load (CVE-2025-32434)", strict=False)
 def test_chunked_stub_episode_merges(tmp_data: Path, synth_video: Path):
     from autodub.chunks import run_chunked_episode
 

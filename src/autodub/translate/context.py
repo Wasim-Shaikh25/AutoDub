@@ -17,8 +17,9 @@ from pathlib import Path
 from typing import Protocol
 
 from autodub.emotion import EMOTION_LIST, clamp_intensity, normalize_emotion
+from autodub.languages import whisper_translate_output_lang
 from autodub.models import DialogueSegment
-from autodub.sync.length import line_word_budget, speaker_median_rates
+from autodub.sync.length import line_word_budget, speaker_median_rates, word_tokens
 from autodub.translate.verify import verify_translation_line
 
 logger = logging.getLogger(__name__)
@@ -87,7 +88,9 @@ def build_prompt(
             f"[{tag}] id={seg.id} speaker={_speaker_label(seg)} window={seg.duration:.1f}s{size}\n"
             f"  {source_lang}: {(seg.text or '').strip()}\n"
             f"  {target_lang} draft: {text}"
-            + (f"\n  {target_lang} second opinion (from the audio): {alts[seg.id]}" if alts.get(seg.id) and alts[seg.id].lower() != text.lower() else "")
+            # whisper_draft output is always whisper_translate_output_lang() (Whisper's
+            # translate task emits exactly one language), never the target — label it so.
+            + (f"\n  {whisper_translate_output_lang()} second opinion (from the audio): {alts[seg.id]}" if alts.get(seg.id) and alts[seg.id].lower() != text.lower() else "")
         )
 
     lines: list[str] = [
@@ -161,8 +164,8 @@ def parse_response(raw: str, ids: list[str]) -> dict[str, dict]:
 
 
 def _worse(original: str, repaired: str, duration: float) -> bool:
-    old = original.split()
-    new = repaired.split()
+    old = word_tokens(original)
+    new = word_tokens(repaired)
     if not new:
         return True
     if len(old) >= 3 and len(new) <= 1:

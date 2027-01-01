@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -197,14 +198,17 @@ class LocalLLMAdapter(LLMAdapter):
             except Exception:
                 model_device = self.device
         inputs = {k: v.to(model_device) for k, v in inputs.items()}
+        gen_kwargs: dict[str, Any] = {
+            "max_new_tokens": self.max_new_tokens,
+            "pad_token_id": getattr(tokenizer, "eos_token_id", None),
+        }
+        if temperature and temperature > 0:
+            gen_kwargs["do_sample"] = True
+            gen_kwargs["temperature"] = float(temperature)
+        else:
+            gen_kwargs["do_sample"] = False
         with torch.no_grad():
-            output = self._hf_model.generate(
-                **inputs,
-                max_new_tokens=self.max_new_tokens,
-                do_sample=True,
-                temperature=float(temperature),
-                pad_token_id=getattr(tokenizer, "eos_token_id", None),
-            )
+            output = self._hf_model.generate(**inputs, **gen_kwargs)
         prompt_len = int(inputs["input_ids"].shape[-1])
         generated = output[0][prompt_len:]
         return tokenizer.decode(generated, skip_special_tokens=True).strip()
@@ -252,6 +256,7 @@ def build_llm_adapter(settings) -> LLMAdapter | None:
             settings.llm_model,
             device=resolve_device(settings.device),
             cache_dir=str(settings.models_dir / "hf"),
+            load_in_4bit=bool(getattr(settings, "llm_4bit", True)),
         )
     except Exception as exc:  # noqa: BLE001 — optional feature, never fatal
         logger.info("Local LLM adaptor unavailable (%s)", exc)

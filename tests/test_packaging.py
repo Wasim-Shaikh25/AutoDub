@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import re
+import sys
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -249,6 +252,7 @@ def test_image_size_guardrail_script_is_executable_policy():
     assert "zstd" not in workflow.lower() or "do not" in workflow.lower()
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="start.sh is the Linux container entrypoint; exercised in CI on ubuntu")
 def test_start_sh_exports_runpod_env_and_installs_public_key(tmp_path):
     bindir = tmp_path / "bin"
     bindir.mkdir()

@@ -1,6 +1,6 @@
 """Non-verbal vocalization classification -- interface only, pending ISSUES.md item 56.
 
-``pipeline/layer_pipeline`` has TWO independently-maintained implementations of exactly this
+the deleted ``layer_pipeline`` tree had TWO independently-maintained implementations of exactly this
 question ("is this line real dialogue or a zero-word burst like a sigh/scream/laugh that should
 keep its original audio instead of being translated and re-synthesized"):
 
@@ -15,7 +15,7 @@ each classifier's current behavior)". That investigation is not re-litigated her
 ``ISSUES/ISSUE-56/README.md`` (this repo) for the side-by-side comparison of both copies, ported
 verbatim for reference, plus the reasoning for why neither was picked as the port target.
 
-Per ``UNIFICATION_PLAN.md`` section 1.1's own risk note: "Porting either one into src/autodub
+Per ``docs/UNIFICATION_PLAN.md`` section 1.1's own risk note: "Porting either one into src/autodub
 risks silently picking a winner layer_pipeline's own team declined to pick -- flag for human
 review, don't resolve it silently during the port." This module is that flag: a stable interface
 other code (``discovery/background_speech.py``, ``stages/translate.py``) can already call, but

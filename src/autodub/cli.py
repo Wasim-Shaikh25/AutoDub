@@ -11,6 +11,7 @@ from rich.console import Console
 from rich.progress import BarColumn, Progress, SpinnerColumn, TextColumn, TimeElapsedColumn
 
 from autodub.batch import run_batch
+from autodub.languages import DEFAULT_SOURCE_LANG, DEFAULT_TARGET_LANG
 from autodub.chunks import merge_chunks, prepare_shared_voice_bank, run_chunked_episode
 from autodub.config import get_settings
 from autodub.cost import format_batch_cost_report
@@ -35,8 +36,8 @@ def _settings_from_flags(**kwargs):
 @app.command()
 def dub(
     video: Path = typer.Argument(..., exists=True, readable=True, help="Episode video file"),
-    source_lang: str = typer.Option("ko", "--source-lang"),
-    target_lang: str = typer.Option("en", "--target-lang"),
+    source_lang: str = typer.Option(DEFAULT_SOURCE_LANG, "--source-lang"),
+    target_lang: str = typer.Option(DEFAULT_TARGET_LANG, "--target-lang"),
     sync_mode: str = typer.Option("natural", "--sync-mode", help="natural | exact"),
     tts: str = typer.Option("chatterbox", "--tts", help="chatterbox-turbo | chatterbox | indextts2 | edge | stub"),
     translator: str = typer.Option("nllb", "--translator", help="nllb | llm | stub"),
@@ -55,9 +56,9 @@ def dub(
     emotion_ref: bool = typer.Option(True, "--emotion-ref/--no-emotion-ref", help="Use each line's original vocal as emotion reference"),
     hybrid_expressive: bool = typer.Option(True, "--hybrid-expressive/--no-hybrid-expressive", help="With --tts chatterbox-turbo, route angry/excited/urgent lines and QA repairs to IndexTTS-2.5 or standard Chatterbox"),
     turbo_paralinguistics: bool = typer.Option(False, "--turbo-paralinguistics/--no-turbo-paralinguistics", help="Opt in to Chatterbox-Turbo audible tags such as [laugh] or [sigh]"),
-    max_stretch_pct: float = typer.Option(8.0, "--max-stretch-pct", help="Tight polish band after rewriting (percent)"),
-    max_rewrite_attempts: int = typer.Option(1, "--max-rewrite-attempts"),
-    dialogue_pitch_semitones: float = typer.Option(0.8, "--dialogue-pitch-semitones", help="Formant-preserving dialogue pitch lift in semitones. 0 disables."),
+    max_stretch_pct: float = typer.Option(0.0, "--max-stretch-pct", help="Polish stretch after rewriting (percent). 0 keeps the take unstretched."),
+    max_rewrite_attempts: int = typer.Option(3, "--max-rewrite-attempts"),
+    dialogue_pitch_semitones: float = typer.Option(0.0, "--dialogue-pitch-semitones", help="Formant-preserving dialogue pitch lift in semitones. 0 disables."),
     dialogue_variants: bool = typer.Option(True, "--dialogue-variants/--no-dialogue-variants", help="Fit mismatched lines by rewriting tight/standard/expanded variants"),
     max_variant_synths: int = typer.Option(2, "--max-variant-synths", help="Maximum TTS variants synthesized per mismatched line"),
     words_per_second: float = typer.Option(2.5, "--words-per-second"),
@@ -81,7 +82,7 @@ def dub(
     subtitle: Optional[Path] = typer.Option(None, "--subtitle", exists=True, readable=True, help="Optional .srt/.ass/.vtt sidecar"),
     subtitles: bool = typer.Option(True, "--subtitles/--no-subtitles", help="Auto-detect sidecar or embedded soft subtitles"),
     subtitle_first: bool = typer.Option(True, "--subtitle-first/--no-subtitle-first", help="Anchor dialogue to embedded/sidecar target subtitles"),
-    cinema_blend: bool = typer.Option(True, "--cinema-blend/--no-cinema-blend", help="Match dubbed voices to the original scene acoustics"),
+    cinema_blend: bool = typer.Option(False, "--cinema-blend/--no-cinema-blend", help="Match dubbed voices to the original scene acoustics"),
     pick_dense_window: Optional[float] = typer.Option(None, "--pick-dense-window", help="Dub only the densest N-second dialogue window"),
     chunks: bool = typer.Option(False, "--chunks/--no-chunks", help="Split the episode into silence-snapped chunks"),
     chunk_seconds: float = typer.Option(300.0, "--chunk-seconds"),
@@ -102,7 +103,7 @@ def dub(
         tts=tts,
         translator="llm" if one_shot_llm else translator,
         audio_only=audio_only,
-        one_shot_llm=one_shot_llm or translator == "llm",
+        one_shot_llm=one_shot_llm,
         llm_verify=llm_verify,
         verify_tts_intelligibility=verify_tts,
         device=device,
@@ -202,8 +203,8 @@ def dub(
 def batch(
     input_dir: Path = typer.Argument(..., exists=True, file_okay=False, help="Folder of episodes"),
     out: Path = typer.Option(..., "--out", help="Output directory for the season"),
-    source_lang: str = typer.Option("ko", "--source-lang"),
-    target_lang: str = typer.Option("en", "--target-lang"),
+    source_lang: str = typer.Option(DEFAULT_SOURCE_LANG, "--source-lang"),
+    target_lang: str = typer.Option(DEFAULT_TARGET_LANG, "--target-lang"),
     sync_mode: str = typer.Option("natural", "--sync-mode"),
     tts: str = typer.Option("chatterbox", "--tts", help="chatterbox-turbo | chatterbox | indextts2 | edge | stub"),
     translator: str = typer.Option("nllb", "--translator"),
@@ -220,9 +221,9 @@ def batch(
     emotion_ref: bool = typer.Option(True, "--emotion-ref/--no-emotion-ref"),
     hybrid_expressive: bool = typer.Option(True, "--hybrid-expressive/--no-hybrid-expressive", help="With --tts chatterbox-turbo, route high-emotion lines to IndexTTS-2.5 or standard Chatterbox"),
     turbo_paralinguistics: bool = typer.Option(False, "--turbo-paralinguistics/--no-turbo-paralinguistics", help="Opt in to Chatterbox-Turbo audible tags such as [laugh] or [sigh]"),
-    max_stretch_pct: float = typer.Option(8.0, "--max-stretch-pct"),
-    max_rewrite_attempts: int = typer.Option(1, "--max-rewrite-attempts"),
-    dialogue_pitch_semitones: float = typer.Option(0.8, "--dialogue-pitch-semitones", help="Formant-preserving dialogue pitch lift in semitones. 0 disables."),
+    max_stretch_pct: float = typer.Option(0.0, "--max-stretch-pct"),
+    max_rewrite_attempts: int = typer.Option(3, "--max-rewrite-attempts"),
+    dialogue_pitch_semitones: float = typer.Option(0.0, "--dialogue-pitch-semitones", help="Formant-preserving dialogue pitch lift in semitones. 0 disables."),
     dialogue_variants: bool = typer.Option(True, "--dialogue-variants/--no-dialogue-variants", help="Fit mismatched lines by rewriting tight/standard/expanded variants"),
     max_variant_synths: int = typer.Option(2, "--max-variant-synths", help="Maximum TTS variants synthesized per mismatched line"),
     words_per_second: float = typer.Option(2.5, "--words-per-second"),
@@ -248,7 +249,7 @@ def batch(
     gpu_hourly_usd: float = typer.Option(0.39, "--gpu-hourly-usd"),
     subtitles: bool = typer.Option(True, "--subtitles/--no-subtitles", help="Auto-match sidecar/embedded subtitles per episode"),
     subtitle_first: bool = typer.Option(True, "--subtitle-first/--no-subtitle-first", help="Anchor dialogue to embedded/sidecar target subtitles"),
-    cinema_blend: bool = typer.Option(True, "--cinema-blend/--no-cinema-blend", help="Match dubbed voices to the original scene acoustics"),
+    cinema_blend: bool = typer.Option(False, "--cinema-blend/--no-cinema-blend", help="Match dubbed voices to the original scene acoustics"),
     verbose: bool = typer.Option(False, "--verbose", "-v"),
 ) -> None:
     """Dub every episode in a folder (season batch)."""
@@ -260,7 +261,7 @@ def batch(
         tts=tts,
         translator="llm" if one_shot_llm else translator,
         audio_only=audio_only,
-        one_shot_llm=one_shot_llm or translator == "llm",
+        one_shot_llm=one_shot_llm,
         llm_verify=llm_verify,
         verify_tts_intelligibility=verify_tts,
         device=device,
@@ -311,8 +312,8 @@ def batch(
 def find_dense_window_cmd(
     video: Path = typer.Argument(..., exists=True, readable=True),
     seconds: float = typer.Option(600.0, "--seconds", help="Window length in seconds"),
-    source_lang: str = typer.Option("ko", "--source-lang"),
-    target_lang: str = typer.Option("en", "--target-lang"),
+    source_lang: str = typer.Option(DEFAULT_SOURCE_LANG, "--source-lang"),
+    target_lang: str = typer.Option(DEFAULT_TARGET_LANG, "--target-lang"),
     subtitle: Optional[Path] = typer.Option(None, "--subtitle", exists=True, readable=True),
     output: Optional[Path] = typer.Option(None, "--output", "-o"),
 ) -> None:
@@ -333,8 +334,8 @@ def find_dense_window_cmd(
 def prepare_voice_bank_cmd(
     video: Path = typer.Argument(..., exists=True, readable=True),
     output: Path = typer.Option(Path("./outputs/prepare"), "--output", "-o"),
-    source_lang: str = typer.Option("ko", "--source-lang"),
-    target_lang: str = typer.Option("en", "--target-lang"),
+    source_lang: str = typer.Option(DEFAULT_SOURCE_LANG, "--source-lang"),
+    target_lang: str = typer.Option(DEFAULT_TARGET_LANG, "--target-lang"),
     backend: str = typer.Option("auto", "--backend"),
     device: str = typer.Option("auto", "--device"),
     verbose: bool = typer.Option(False, "--verbose", "-v"),
@@ -356,6 +357,58 @@ def merge_chunks_cmd(
     """Stitch chunk videos, audio, and subtitles into one episode."""
     outputs = merge_chunks(input_dir, stem, duration=duration, audio_only=audio_only)
     console.print(outputs)
+
+
+@app.command("multi-dub", context_settings={"allow_extra_args": True, "ignore_unknown_options": True})
+def multi_dub_cmd(
+    ctx: typer.Context,
+    video: Path = typer.Argument(..., exists=True, readable=True),
+    output: Path = typer.Option(Path("./outputs/multi_instance"), "--output", "-o"),
+    instances: str = typer.Option("3", "--instances", help="count, or 'auto' (free-VRAM sized once)"),
+    stagger_s: float = typer.Option(60.0, "--stagger-s"),
+    ready_timeout_s: float = typer.Option(600.0, "--ready-timeout-s"),
+    per_instance_vram_mb: float = typer.Option(2048.0, "--per-instance-vram-mb"),
+    max_instances: int = typer.Option(8, "--max-instances"),
+    mps: bool = typer.Option(True, "--mps/--no-mps"),
+    resume: bool = typer.Option(True, "--resume/--no-resume"),
+    audio_only: bool = typer.Option(False, "--audio-only/--no-audio-only"),
+    source_lang: str = typer.Option(DEFAULT_SOURCE_LANG, "--source-lang"),
+    target_lang: str = typer.Option(DEFAULT_TARGET_LANG, "--target-lang"),
+    tts: Optional[str] = typer.Option(None, "--tts"),
+    translator: Optional[str] = typer.Option(None, "--translator"),
+    device: Optional[str] = typer.Option(None, "--device"),
+    verbose: bool = typer.Option(False, "--verbose", "-v"),
+) -> None:
+    """Run K independent `dub` subprocesses on one GPU over contiguous sections."""
+    from autodub import multi_instance
+
+    dub_flags = {
+        "source_lang": source_lang,
+        "target_lang": target_lang,
+        "tts": tts,
+        "translator": translator,
+        "device": device,
+        "audio_only": audio_only,
+        "verbose": verbose,
+    }
+    dub_flags = {k: v for k, v in dub_flags.items() if v not in (None, "")}
+    _setup_logging(verbose)
+    state = multi_instance.run(
+        video,
+        output,
+        instances=instances,
+        stagger_s=stagger_s,
+        ready_timeout_s=ready_timeout_s,
+        per_instance_vram_mb=per_instance_vram_mb,
+        max_instances=max_instances,
+        use_mps=mps,
+        resume=resume,
+        dub_flags=dub_flags,
+        extra_args=list(ctx.args),
+    )
+    console.print(state.get("status"), state.get("errors") or "")
+    if state.get("status") != "ok":
+        raise typer.Exit(code=1)
 
 
 @app.command()

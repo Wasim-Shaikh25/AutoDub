@@ -1,4 +1,4 @@
-"""Tests for autodub.audio.overlap_audio, ported from pipeline/layer_pipeline's
+"""Tests for autodub.audio.overlap_audio, ported from the deleted layer_pipeline tree's
 v3.x/v3.6/overlap_speaker_split.py and its own test_overlap_speaker_split.py (ISSUES.md item
 31), adapted to this module's reuse of audio.char_stems's shared SepFormer loader/cache instead
 of a second, independent one.

@@ -52,6 +52,12 @@ def run_assemble(
             for seg in load_segments(work_dir)
             if seg.is_dubbed
         ]
+    # Widen each window slightly so onset and tail bleed stay inside the gate.
+    speech_windows = [
+        (max(0.0, float(start) - 0.08), float(end) + 0.08)
+        for start, end in speech_windows
+    ]
+    other_stem = work_dir / "stage1" / "other.wav"
     if settings.bleed_suppress and bgm.exists() and vocals.exists() and speech_windows:
         raw_bgm = work_dir / "stage1" / "bgm_raw.wav"
         if not raw_bgm.exists():
@@ -59,6 +65,16 @@ def run_assemble(
         clean_bgm = stage_dir / "bgm_clean.wav"
         suppress_vocal_bleed(raw_bgm, vocals, speech_windows, clean_bgm)
         bgm = clean_bgm
+        # mix_timeline builds the bed from the split stems, not bgm.wav — unless
+        # the "other" stem is cleaned too, the htdemucs vocal ghost plays at full
+        # volume under every dubbed line (ISSUE-106: echo + source bleed).
+        if other_stem.exists():
+            raw_other = work_dir / "stage1" / "other_raw.wav"
+            if not raw_other.exists():
+                shutil.copy2(other_stem, raw_other)
+            clean_other = stage_dir / "other_clean.wav"
+            suppress_vocal_bleed(raw_other, vocals, speech_windows, clean_other)
+            other_stem = clean_other
 
     if settings.cinema_blend:
         cinema_dir = stage_dir / "cinema"
@@ -158,7 +174,7 @@ def run_assemble(
         dialogue_anchor_max_lift_db=settings.dialogue_anchor_max_lift_db,
         drums_path=work_dir / "stage1" / "drums.wav",
         bass_path=work_dir / "stage1" / "bass.wav",
-        other_path=work_dir / "stage1" / "other.wav",
+        other_path=other_stem,
     )
 
     fg_stem = stage_dir / "dubbed_fg_vocals.wav"

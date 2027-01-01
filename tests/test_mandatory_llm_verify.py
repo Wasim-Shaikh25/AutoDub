@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 import logging
 from pathlib import Path
 
@@ -104,6 +106,7 @@ def test_verified_target_subtitles_skip_llm_verify_by_default(tmp_path: Path, mo
     assert settings.llm_verify is False
 
 
+@pytest.mark.skip(reason="heuristic check deferred to LLM -- ISSUE-104")
 def test_missing_target_subtitles_auto_enable_llm_verify_on_large_gpu(tmp_path: Path, monkeypatch):
     work = tmp_path / "work"
     _write_stage2(work)

@@ -13,6 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ValidationError
 
 from autodub.config import get_settings
+from autodub.languages import DEFAULT_SOURCE_LANG, DEFAULT_TARGET_LANG
 from autodub.device import describe_device, resolve_device
 from autodub.gpu import describe_profile
 from autodub.server.jobs import get_store, public_job_dict, resolve_job_llm_credentials, settings_from_job_config
@@ -166,8 +167,8 @@ async def create_job(
     video: UploadFile | None = File(default=None),
     subtitle: UploadFile | None = File(default=None),
     media_path: str | None = Form(default=None),
-    source_lang: str = Form(default="ko"),
-    target_lang: str = Form(default="en"),
+    source_lang: str = Form(default=DEFAULT_SOURCE_LANG),
+    target_lang: str = Form(default=DEFAULT_TARGET_LANG),
     sync_mode: str = Form(default="natural"),
     tts: str = Form(default="chatterbox"),
     translator: str = Form(default="nllb"),
@@ -180,10 +181,10 @@ async def create_job(
     llm_api_key: str = Form(default=""),
     llm_model: str = Form(default=""),
     min_gap_ms: int = Form(default=150),
-    max_rewrite_attempts: int = Form(default=1),
+    max_rewrite_attempts: int = Form(default=3),
     tts_workers: str = Form(default="auto"),
-    max_stretch_pct: float = Form(default=8.0),
-    dialogue_pitch_semitones: float = Form(default=0.8),
+    max_stretch_pct: float = Form(default=0.0),
+    dialogue_pitch_semitones: float = Form(default=0.0),
     dialogue_variants: bool = Form(default=True),
     max_variant_synths: int = Form(default=2),
     resume: bool = Form(default=True),
@@ -197,7 +198,7 @@ async def create_job(
     words_per_second: float = Form(default=2.5),
     use_subtitles: bool = Form(default=True),
     subtitle_first: bool = Form(default=True),
-    cinema_blend: bool = Form(default=True),
+    cinema_blend: bool = Form(default=False),
     pick_dense_window: float = Form(default=0.0),
     context_translate: bool = Form(default=True),
     frame_snap: bool = Form(default=True),

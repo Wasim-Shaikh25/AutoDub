@@ -25,11 +25,13 @@ def sample_room_tone(
     channels = stereo.shape[1] if stereo.ndim == 2 else 1
     if n_samples <= 0:
         return np.zeros((0, channels), dtype=np.float32)
-    grain = _quietest_grain(stereo, sr, exclude_windows=exclude_windows)
-    if grain.size == 0:
+    grains = _quietest_grains(stereo, sr, exclude_windows=exclude_windows)
+    if not grains:
         noise = _synthetic_room_tone(n_samples, channels)
         return noise
-    tiled = _loop_grain(grain, n_samples)
+    # Rotate several distinct quiet grains: tiling a single 0.35 s grain makes a
+    # periodic "gggr" buzz audible under dialogue (ISSUE-106).
+    tiled = _loop_grains(grains, n_samples)
     peak = float(np.max(np.abs(tiled))) if tiled.size else 0.0
     if peak < ROOM_TONE_FLOOR:
         tiled = tiled + _synthetic_room_tone(n_samples, tiled.shape[1]) * 0.35
@@ -98,19 +100,21 @@ def has_digital_zero_hole(audio: np.ndarray, sr: int, *, min_hole_s: float = 0.0
     return False
 
 
-def _quietest_grain(
+def _quietest_grains(
     stereo: np.ndarray,
     sr: int,
     *,
     exclude_windows: list[tuple[float, float]] | None = None,
     grain_s: float = 0.35,
-) -> np.ndarray:
+    count: int = 6,
+) -> list[np.ndarray]:
+    """The ``count`` lowest-energy non-overlapping grains, quietest first."""
     mono = to_mono(stereo)
     if mono.size < 16 or sr <= 0:
-        return np.zeros((0, stereo.shape[1] if stereo.ndim == 2 else 1), dtype=np.float32)
+        return []
     env, hop_s = frame_rms_envelope(mono, sr, frame_ms=20.0)
     if env.size == 0:
-        return np.zeros((0, stereo.shape[1]), dtype=np.float32)
+        return []
     mask = np.ones(env.size, dtype=bool)
     for start, end in exclude_windows or []:
         a = max(0, int(round(float(start) / max(hop_s, 1e-4))))
@@ -118,24 +122,42 @@ def _quietest_grain(
         if b > a:
             mask[a:b] = False
     grain_frames = max(2, int(round(grain_s / max(hop_s, 1e-4))))
-    best_i = 0
-    best_score = 1e9
     limit = max(1, env.size - grain_frames)
     step = max(1, grain_frames // 2)
+    scored = []
     for i in range(0, limit, step):
         if not np.all(mask[i : i + grain_frames]):
             continue
-        score = float(np.median(env[i : i + grain_frames]))
-        if score < best_score:
-            best_score = score
-            best_i = i
-    a = int(round(best_i * hop_s * sr))
-    b = min(stereo.shape[0], a + max(8, int(round(grain_s * sr))))
-    grain = stereo[a:b].copy()
-    peak = float(np.max(np.abs(grain))) if grain.size else 0.0
-    if peak > ROOM_TONE_CEILING:
-        grain *= ROOM_TONE_CEILING / peak
-    return grain.astype(np.float32)
+        scored.append((float(np.median(env[i : i + grain_frames])), i))
+    scored.sort()
+    grains: list[np.ndarray] = []
+    used: list[int] = []
+    for _score, i in scored:
+        if len(grains) >= max(1, int(count)):
+            break
+        if any(abs(i - j) < grain_frames for j in used):
+            continue  # skip windows overlapping an already-picked grain
+        used.append(i)
+        a = int(round(i * hop_s * sr))
+        b = min(stereo.shape[0], a + max(8, int(round(grain_s * sr))))
+        grain = stereo[a:b].copy()
+        peak = float(np.max(np.abs(grain))) if grain.size else 0.0
+        if peak > ROOM_TONE_CEILING:
+            grain *= ROOM_TONE_CEILING / peak
+        grains.append(grain.astype(np.float32))
+    return grains
+
+
+def _quietest_grain(
+    stereo: np.ndarray,
+    sr: int,
+    *,
+    exclude_windows: list[tuple[float, float]] | None = None,
+    grain_s: float = 0.35,
+) -> np.ndarray:
+    grains = _quietest_grains(stereo, sr, exclude_windows=exclude_windows, grain_s=grain_s, count=1)
+    channels = stereo.shape[1] if stereo.ndim == 2 else 1
+    return grains[0] if grains else np.zeros((0, channels), dtype=np.float32)
 
 
 def _loop_grain(grain: np.ndarray, n_samples: int) -> np.ndarray:
@@ -144,6 +166,35 @@ def _loop_grain(grain: np.ndarray, n_samples: int) -> np.ndarray:
     reps = int(np.ceil(n_samples / max(1, grain.shape[0])))
     tiled = np.concatenate([grain] * reps, axis=0)[:n_samples]
     return tiled.astype(np.float32)
+
+
+def _loop_grains(
+    grains: list[np.ndarray],
+    n_samples: int,
+    *,
+    fade_samples: int = 160,
+) -> np.ndarray:
+    """Rotate distinct grains with equal-power crossfades between them.
+
+    Plain tiling of one grain repeats at a fixed period and reads as a buzz;
+    rotation decorrelates it while the crossfade keeps joins click-free.
+    """
+    if not grains:
+        return np.zeros((0, 2), dtype=np.float32)
+    if len(grains) == 1:
+        return _loop_grain(grains[0], n_samples)
+    out = grains[0].copy()
+    idx = 0
+    while out.shape[0] < n_samples:
+        idx = (idx + 1) % len(grains)
+        nxt = grains[idx]
+        fade = min(fade_samples, out.shape[0], nxt.shape[0])
+        ramp = np.linspace(0.0, 1.0, fade, dtype=np.float32)
+        if out.ndim == 2:
+            ramp = ramp[:, None]
+        out[-fade:] = out[-fade:] * (1.0 - ramp) + nxt[:fade] * ramp
+        out = np.concatenate([out, nxt[fade:]], axis=0)
+    return out[:n_samples].astype(np.float32)
 
 
 def _match_length(room: np.ndarray, n: int, channels: int) -> np.ndarray:

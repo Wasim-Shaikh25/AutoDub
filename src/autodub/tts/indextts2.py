@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from autodub.audio.ffmpeg import convert_to_wav
+from autodub.languages import indextts_label
 from autodub.emotion import clamp_intensity, indextts_emotion_vector
 from autodub.tts.base import TTSBackend
 from autodub.vram import unload
@@ -150,7 +151,7 @@ def build_indextts_infer_kwargs(
             kwargs["duration_factor"] = duration_factor_for(text, target_duration)
 
     if _accepts(params, "lang"):
-        kwargs["lang"] = _indextts_lang(language)
+        kwargs["lang"] = indextts_label(language)
     return kwargs
 
 
@@ -182,5 +183,5 @@ def _accepts(params: set[str] | None, name: str) -> bool:
 
 
 def _indextts_lang(language: str) -> str:
-    mapping = {"en": "EN", "zh": "ZH", "ja": "JA", "es": "ES", "ko": "EN"}
-    return mapping.get((language or "en").lower(), "EN")
+    # Back-compat alias; the map now lives in autodub.languages.indextts_label.
+    return indextts_label(language)

@@ -4,7 +4,7 @@
 ``VoiceBank`` (the class this module replaces) wrote a hand-built MFCC+F0 fingerprint once per
 speaker at Stage 3, cosine-matched at a hard-coded ``threshold=0.94``, and never re-checked a
 match per line. This module ports the real WavLM-SV embedding + 3-branch voice-decision policy
-from ``pipeline/layer_pipeline``'s ``_shared/voice_fingerprint_gate.py``, and keeps
+from the deleted ``layer_pipeline`` tree's ``_shared/voice_fingerprint_gate.py``, and keeps
 ``VoiceBank.match()``'s cross-episode-reuse *behavior* (same-gender filter, best-cosine-above-
 threshold match, re-use the matched speaker's existing reference clip) re-targeted at that new
 embedding space.
@@ -92,9 +92,19 @@ def embed_speaker(clip: np.ndarray, sr: int) -> np.ndarray:
         ) from exc
     mono = np.asarray(clip, dtype=np.float32).reshape(-1)
     if sr != 16000:
-        import librosa
+        try:
+            import librosa
 
-        mono = librosa.resample(mono, orig_sr=sr, target_sr=16000)
+            mono = librosa.resample(mono, orig_sr=sr, target_sr=16000)
+        except ImportError:
+            # librosa is optional and undeclared; fall back to the same linear-interp
+            # resample several other modules here use (bleed/buses/diarize).
+            n_out = int(round(len(mono) * 16000 / sr))
+            mono = np.interp(
+                np.linspace(0.0, len(mono) - 1, n_out),
+                np.arange(len(mono)),
+                mono,
+            ).astype(np.float32)
     inputs = extractor(mono, sampling_rate=16000, return_tensors="pt")
     with torch.no_grad():
         out = model(**inputs)

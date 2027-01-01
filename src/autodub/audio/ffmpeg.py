@@ -211,35 +211,19 @@ def delay_wav_for_video_start(
     *,
     tolerance_s: float = AV_SYNC_TOLERANCE_S,
 ) -> Path:
-    """Pad dubbed audio so stream-copied video with a non-zero start_time stays locked."""
-    from autodub.audio.io import load_wav, save_wav, to_stereo
+    """Keep dubbed audio on the picture timeline used by the aligned mix.
 
-    timing = probe_av_timing(video_path)
-    video_start = float(timing["video_start"])
+    ``extract_audio`` already shifts the WAV so t=0 is the first video frame.
+    The mix is built on that timeline. Padding again by ``video_start`` delays
+    every line against the picture. Stream-copy mux with ``make_zero`` keeps an
+    unpadded aligned WAV locked, so this step copies the WAV through.
+    ``video_path`` and ``tolerance_s`` stay in the signature for callers.
+    """
     dest = Path(dest)
     dest.parent.mkdir(parents=True, exist_ok=True)
-    if abs(video_start) <= float(tolerance_s):
-        if Path(wav_path).resolve() != dest.resolve():
-            dest.write_bytes(Path(wav_path).read_bytes())
-        return dest
-    audio, sr = load_wav(wav_path)
-    stereo = to_stereo(audio)
-    if video_start > 0:
-        pad_n = max(0, int(round(video_start * sr)))
-        pad = np.zeros((pad_n, stereo.shape[1]), dtype=stereo.dtype)
-        stereo = np.concatenate([pad, stereo], axis=0)
-        logger.info(
-            "Mux delay: padded dubbed audio by %.3fs to match video start_time",
-            video_start,
-        )
-    else:
-        trim_n = min(stereo.shape[0] - 1, max(0, int(round(abs(video_start) * sr))))
-        stereo = stereo[trim_n:]
-        logger.info(
-            "Mux delay: trimmed dubbed audio by %.3fs to match negative video start_time",
-            abs(video_start),
-        )
-    save_wav(dest, stereo, sr)
+    _ = (video_path, tolerance_s)
+    if Path(wav_path).resolve() != dest.resolve():
+        dest.write_bytes(Path(wav_path).read_bytes())
     return dest
 
 
@@ -472,7 +456,9 @@ def mux_video(video: Path, audio: Path, output: Path, subtitle: Path | None = No
     """Mux dubbed audio with the original video stream (copy, no re-encode)."""
     output.parent.mkdir(parents=True, exist_ok=True)
     suffix = output.suffix.lower()
-    audio_codec = "aac" if suffix in {".mp4", ".m4v", ".mov"} else "aac"
+    # WebM accepts only VP8/VP9/AV1 + Opus/Vorbis -- an AAC or copied H.264 stream makes
+    # ffmpeg fail at header write.
+    audio_codec = "libopus" if suffix == ".webm" else "aac"
     mux_audio = Path(audio)
     delayed = None
     try:
@@ -511,16 +497,28 @@ def mux_video(video: Path, audio: Path, output: Path, subtitle: Path | None = No
         "0",
         "-muxdelay",
         "0",
-        "-shortest",
     ]
+    try:
+        video_dur = probe_duration(video)
+        if video_dur > 0:
+            args.extend(["-t", f"{video_dur:.3f}"])
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Could not probe video duration for mux (%s)", exc)
     if subtitle and Path(subtitle).exists():
         args.extend(["-i", str(subtitle), "-map", "2:0", "-c:s", subtitle_codec_for_container(output)])
     args.append(str(output))
     try:
-        run_ffmpeg(args)
-    except FFmpegError:
-        logger.warning("Stream-copy mux failed; re-encoding video")
-        _mux_video_reencode(video, mux_audio, output, subtitle=subtitle, audio_codec=audio_codec)
+        if suffix == ".webm":
+            # No valid stream-copy target exists for typical H.264 input -- go straight
+            # to the re-encode path with WebM-legal codecs.
+            logger.info("WebM output requires VP9 + Opus; re-encoding video")
+            _mux_video_reencode(video, mux_audio, output, subtitle=subtitle, audio_codec=audio_codec, video_codec="libvpx-vp9")
+        else:
+            try:
+                run_ffmpeg(args)
+            except FFmpegError:
+                logger.warning("Stream-copy mux failed; re-encoding video")
+                _mux_video_reencode(video, mux_audio, output, subtitle=subtitle, audio_codec=audio_codec)
     finally:
         if delayed is not None:
             delayed.unlink(missing_ok=True)
@@ -534,10 +532,11 @@ def _mux_video_reencode(
     *,
     subtitle: Path | None,
     audio_codec: str,
+    video_codec: str | None = None,
 ) -> None:
     from autodub.audio.hwcodec import video_encoder
 
-    encoder = video_encoder()
+    encoder = video_codec or video_encoder()
     args = [
         "-i",
         str(video),
@@ -557,8 +556,13 @@ def _mux_video_reencode(
         "192k",
         "-avoid_negative_ts",
         "make_zero",
-        "-shortest",
     ]
+    try:
+        video_dur = probe_duration(video)
+        if video_dur > 0:
+            args.extend(["-t", f"{video_dur:.3f}"])
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Could not probe video duration for re-encode mux (%s)", exc)
     if encoder == "h264_nvenc":
         args.extend(["-preset", "p4", "-cq", "19"])
     else:

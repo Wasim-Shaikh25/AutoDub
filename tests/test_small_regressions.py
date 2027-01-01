@@ -23,7 +23,7 @@ def test_checkpoint_dir_changes_with_translation_inputs(tmp_path: Path):
     assert _checkpoint_dirname(video, _settings()) == base
     assert _checkpoint_dirname(video, _settings(source_lang="ja")) != base
     assert _checkpoint_dirname(video, _settings(llm_verify=True)) != base
-    assert _checkpoint_dirname(video, _settings(dialogue_pitch_semitones=0.0)) != base
+    assert _checkpoint_dirname(video, _settings(dialogue_pitch_semitones=0.8)) != base
     sub = tmp_path / "a.srt"
     sub.write_text("1\n00:00:01,000 --> 00:00:02,000\nHi\n", encoding="utf-8")
     with_sub = _checkpoint_dirname(video, _settings(subtitle_path=sub))

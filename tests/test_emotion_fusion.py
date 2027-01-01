@@ -1,6 +1,6 @@
-"""Tests for autodub.emotion_fusion, ported from pipeline/layer_pipeline's
+"""Tests for autodub.emotion_fusion, ported from the deleted layer_pipeline tree's
 v3.x/v3.5.3/emotion_fusion.py (ISSUES.md items 65/76). No equivalent test file existed upstream
-(confirmed: no test_emotion_fusion.py anywhere under pipeline/layer_pipeline) -- these are new
+(confirmed: no test_emotion_fusion.py anywhere under the deleted layer_pipeline tree) -- these are new
 tests written against the ported fuse_emotion()'s own documented behavior and the item 65/76 fix
 it carries (DIMS_OVERRIDE_MIN_VAL_Z gating the dims-vs-category override separately from
 dims_polarity()'s own sign margin).

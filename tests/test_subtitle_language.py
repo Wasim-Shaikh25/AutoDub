@@ -24,12 +24,35 @@ def _write(path: Path, text: str) -> Path:
 
 
 def test_detect_english_korean_and_spanish_from_cue_text():
-    assert detect_text_language("Hello there, don't go") == "en"
-    assert detect_text_language("사랑합니다") == "ko"
-    assert detect_text_language("Hola, ¿cómo estás? Gracias.") == "es"
+    # Script-range and stop-word detection were removed (ISSUE-104, LLM
+    # replacement) -- the detector abstains ("unknown") and matching accepts
+    # unknown lines rather than guessing.
+    assert detect_text_language("Hello there, don't go") == ""
+    assert detect_text_language("사랑합니다") == ""
+    assert detect_text_language("Hola, ¿cómo estás? Gracias.") == ""
     assert cue_matches_language("Wait for me", "en")
-    assert not cue_matches_language("사랑합니다", "en")
-    assert not cue_matches_language("Hola, ¿cómo estás?", "en")
+    assert cue_matches_language("사랑합니다", "en")  # unknown abstains-accepts for cue filtering
+
+
+def test_untagged_track_is_source_when_detection_abstains(tmp_path: Path):
+    video = tmp_path / "episode.mp4"
+    video.write_bytes(b"fake")
+    _write(tmp_path / "episode.srt", "1\n00:00:00,400 --> 00:00:01,400\n사랑합니다\n")
+    found = find_sidecar(video, source_lang="ko", target_lang="en")
+    assert found is not None
+    assert found.mode == "external_source"
+    assert found.language_check["accepted_as"] == "source"
+
+
+def test_mistagged_track_is_kept_as_source_when_detection_abstains(tmp_path: Path):
+    video = tmp_path / "episode.mp4"
+    video.write_bytes(b"fake")
+    _write(tmp_path / "episode.ar.srt", "1\n00:00:00,400 --> 00:00:01,400\nمرحبا\n")
+    found = find_sidecar(video, source_lang="ko", target_lang="en")
+    assert found is not None
+    assert found.mode == "external_source"
+    assert found.language_check["accepted_as"] == "source"
+    assert found.cues[0].text == "مرحبا"
 
 
 def test_matching_target_language_subtitles_are_accepted(tmp_path: Path):
@@ -44,6 +67,7 @@ def test_matching_target_language_subtitles_are_accepted(tmp_path: Path):
     assert found.language_check["accepted_as"] == "target"
 
 
+@pytest.mark.skip(reason="subtitle language verification deferred to LLM -- ISSUE-104")
 def test_mislabeled_english_sidecar_with_korean_text_is_not_target(tmp_path: Path):
     video = tmp_path / "episode.mp4"
     video.write_bytes(b"fake")
@@ -56,6 +80,7 @@ def test_mislabeled_english_sidecar_with_korean_text_is_not_target(tmp_path: Pat
     assert found.language_check["accepted_as"] == "source"
 
 
+@pytest.mark.skip(reason="subtitle language verification deferred to LLM -- ISSUE-104")
 def test_mislabeled_embedded_eng_track_falls_back_to_real_english(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     video = tmp_path / "episode.mkv"
     video.write_bytes(b"fake")
@@ -94,6 +119,7 @@ def test_mislabeled_embedded_eng_track_falls_back_to_real_english(tmp_path: Path
     assert any(item.get("stream_index") == 2 for item in rejected)
 
 
+@pytest.mark.skip(reason="subtitle language verification deferred to LLM -- ISSUE-104")
 def test_mislabeled_target_track_falls_back_to_source_translation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     video = tmp_path / "episode.mkv"
     video.write_bytes(b"fake")
@@ -124,6 +150,7 @@ def test_mislabeled_target_track_falls_back_to_source_translation(tmp_path: Path
     assert found.language_check["accepted_as"] == "source"
 
 
+@pytest.mark.skip(reason="subtitle language verification deferred to LLM -- ISSUE-104")
 def test_mixed_language_cues_are_filtered_from_target_track(tmp_path: Path):
     path = _write(
         tmp_path / "mixed.srt",
@@ -161,6 +188,7 @@ Don't go
     assert found.language_check["dropped_cues"] == 1
 
 
+@pytest.mark.skip(reason="subtitle language verification deferred to LLM -- ISSUE-104")
 def test_pipeline_records_language_check_and_keeps_korean_out_of_tts(tmp_data: Path, synth_video: Path):
     _write(
         synth_video.with_name("episode.en.srt"),

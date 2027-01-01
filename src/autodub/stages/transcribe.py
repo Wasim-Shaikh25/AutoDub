@@ -23,7 +23,7 @@ from autodub.audio.io import load_wav, to_mono
 from autodub.config import Settings
 from autodub.device import compute_type_for, resolve_device
 from autodub.gpu import auto_whisper_batch_size
-from autodub.languages import whisper_code
+from autodub.languages import normalize_lang, whisper_code
 from autodub.retry import retry_call, retry_settings
 from autodub.models import LAYER_AMBIENT_BED, DialogueSegment
 from autodub.subtitles.align import snap_cues_to_vocals
@@ -171,7 +171,8 @@ def run_transcribe(
                 (discovery.language_check or {}).get("reason") or "n/a",
             )
 
-    segments, speech_regions, unsubtitled = align_segments_to_vocals(
+    segments = drop_repeated_short_lines(segments)
+    segments, speech_regions, unsubtitled, contested = align_segments_to_vocals(
         segments,
         vocals,
         pad_s=settings.vad_pad_s,
@@ -222,6 +223,7 @@ def run_transcribe(
         regions=speech_regions,
         unsubtitled=unsubtitled,
         windows=bleed_windows,
+        contested=contested,
     )
     discovery_meta["vad_pad_s"] = settings.vad_pad_s
     discovery_meta["unsubtitled_vocal_regions"] = len(unsubtitled)
@@ -246,7 +248,8 @@ def run_transcribe(
 
             segments = assign_speakers(segments, vocals, collapsed_hint=collapsed, evidence_out=evidence,
                                        estimate_age=bool(settings.age_estimation),
-                                       llm_adapter=build_llm_adapter(settings) if settings.age_estimation else None)
+                                       llm_adapter=build_llm_adapter(settings) if settings.age_estimation else None,
+                                       source_lang=settings.source_lang)
     finally:
         for voter in voters:
             close = getattr(voter, "close", None)
@@ -308,6 +311,7 @@ def _discover_background_speech(
         transcribe_fn,
         dialogues=segments,
         existing_ids=existing_ids,
+        max_compression=settings.asr_max_compression,
     )
     meta = {
         "enabled": True,
@@ -464,9 +468,24 @@ def _stub_transcribe(vocals: Path) -> list[DialogueSegment]:
     return segments
 
 
+def _apply_detected_source_lang(settings: Settings, detected: str | None) -> None:
+    """When ``source_lang="auto"``, record the ASR-detected language onto ``settings``
+    so later stages (translation, subtitle-tag matching) get a real code instead of
+    the literal string "auto" -- NLLB and other backends have no entry for "auto"."""
+    if settings.source_lang != "auto" or not detected:
+        return
+    code = normalize_lang(detected)
+    if code and code != "auto":
+        settings.source_lang = code
+
+
 def _whisper_transcribe(vocals: Path, settings: Settings, source_lang: str) -> list[DialogueSegment]:
     device = resolve_device(settings.device)
     language = whisper_code(source_lang)
+    if language == "auto":
+        # whisper_code("auto") returns the literal "auto", which neither WhisperX nor
+        # faster-whisper accepts -- they want None for auto-detect.
+        language = None
     prepare_asr_cuda_runtime()
     try:
         return _whisperx_transcribe(vocals, settings, device, language)
@@ -496,7 +515,7 @@ def _whisper_transcribe(vocals: Path, settings: Settings, source_lang: str) -> l
 
 
 def _whisperx_transcribe(
-    vocals: Path, settings: Settings, device: str, language: str
+    vocals: Path, settings: Settings, device: str, language: str | None
 ) -> list[DialogueSegment]:
     prepare_asr_cuda_runtime()
     import whisperx
@@ -508,7 +527,11 @@ def _whisperx_transcribe(
     result = model.transcribe(audio, batch_size=auto_whisper_batch_size(device), language=language)
     unload(model)
 
-    align_model, metadata = whisperx.load_align_model(language_code=language, device=device)
+    # With source_lang="auto" (language=None) whisperx reports the detected language on the
+    # result -- the align model needs that real code, not None.
+    align_language = language or result.get("language")
+    _apply_detected_source_lang(settings, result.get("language"))
+    align_model, metadata = whisperx.load_align_model(language_code=align_language, device=device)
     result = whisperx.align(result["segments"], align_model, metadata, audio, device, return_char_alignments=False)
     unload(align_model)
 
@@ -527,7 +550,7 @@ def _whisperx_transcribe(
 
 
 def _faster_whisper_transcribe(
-    vocals: Path, settings: Settings, device: str, language: str
+    vocals: Path, settings: Settings, device: str, language: str | None
 ) -> list[DialogueSegment]:
     prepare_asr_cuda_runtime()
     from faster_whisper import WhisperModel
@@ -571,6 +594,7 @@ def _faster_whisper_transcribe(
             )
         )
     unload(model)
+    _apply_detected_source_lang(settings, getattr(_info, "language", None))
     return segments
 
 
@@ -592,6 +616,36 @@ def _segments_from_whisper(raw: list[dict]) -> list[DialogueSegment]:
             )
         )
     return segments
+
+
+def drop_repeated_short_lines(segments: list[DialogueSegment]) -> list[DialogueSegment]:
+    """Skip a tiny cue that repeats the previous line's text.
+
+    A sliced subtitle track can emit the same sentence again inside a window
+    too short to speak it. Dubbing that fragment repeats the line and then
+    crushes the take.
+    """
+    kept: list[DialogueSegment] = []
+    previous_text = ""
+    previous_duration = 0.0
+    for seg in segments:
+        text = " ".join((seg.text or "").split())
+        duration = max(0.0, float(seg.end) - float(seg.start))
+        if (
+            seg.is_dubbed
+            and text
+            and text == previous_text
+            and duration <= 0.45
+            and previous_duration >= duration
+        ):
+            seg.layer = LAYER_AMBIENT_BED
+            seg.role = LAYER_AMBIENT_BED
+            logger.info("Skipped repeated short cue %s (%.2fs)", seg.id, duration)
+        elif seg.is_dubbed and text:
+            previous_text = text
+            previous_duration = duration
+        kept.append(seg)
+    return kept
 
 
 def _write_srt(segments: list[DialogueSegment], path: Path, field: str = "text") -> None:

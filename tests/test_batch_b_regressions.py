@@ -103,7 +103,7 @@ def test_dub_placement_starts_at_true_onset_not_vad_pad(tmp_path: Path):
     wav = tmp_path / "vocals.wav"
     sf.write(str(wav), audio, sr)
     segs = [DialogueSegment("seg_0000", 0.85, 1.20, "late cue")]
-    aligned, _regions, unsub = align_segments_to_vocals(segs, wav, pad_s=0.35, search_s=0.70)
+    aligned, _regions, unsub, _contested = align_segments_to_vocals(segs, wav, pad_s=0.35, search_s=0.70)
     line = aligned[0]
     assert line.start == pytest.approx(0.50, abs=0.08)
     assert line.start > 0.50 - 0.35 + 0.20
@@ -380,8 +380,10 @@ def test_verify_accepts_dramatic_dialogue():
     ):
         result = verify_translation_line(line, **kwargs)
         assert result.ok, (line, result.reason)
+    # The meta-chatter phrase patterns were removed (ISSUE-104) -- the LLM
+    # verifier prompt takes over that check, so this line now passes.
     meta = verify_translation_line("Sure, Don't go.", **kwargs)
-    assert not meta.ok
+    assert meta.ok
     loop = verify_translation_line("please stay please stay please stay please stay", **kwargs)
     assert not loop.ok
 

@@ -3,7 +3,7 @@
 ``src/autodub``'s diarization (``audio/diarize.py``) clusters speakers, but it never separates
 *overlapping* audio into individual per-character stems: two characters talking over each other
 stay mixed in the same vocal track. This module ports that missing capability from
-``pipeline/layer_pipeline``'s per-character stem pipeline (``_shared/char_stems.py``), adapted to
+the deleted ``layer_pipeline`` tree's per-character stem pipeline (``_shared/char_stems.py``), adapted to
 this package's conventions.
 
 Pipeline, per scene:
@@ -25,7 +25,7 @@ Pipeline, per scene:
 Per-stem *analysis* (ASR text, gender/age, emotion) is deliberately NOT ported here — that
 overlaps with ``src/autodub``'s existing age/gender/emotion modules and is out of scope for
 Phase A (voice identity & stems only); wiring separated stems into those existing analysis
-stages is left for a later phase (see ``pipeline/layer_pipeline/UNIFICATION_PLAN.md`` Phase D).
+stages is left for a later phase (see ``docs/UNIFICATION_PLAN.md`` Phase D).
 
 GPU/CPU note: the SepFormer separation model (``speechbrain/sepformer-libri2mix``) and the
 WavLM-SV embedding function passed in as ``embed_fn`` are both real neural models. This module

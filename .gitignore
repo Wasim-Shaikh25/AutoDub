@@ -38,3 +38,10 @@ htmlcov/
 .DS_Store
 .idea/
 .vscode/
+
+# Local-only leftovers (old checkout artifacts, not part of this repo)
+/experiments/
+NUL
+
+# Issue-work regenerable evidence/scratch output
+ISSUES/ISSUE-45/out/

@@ -89,6 +89,7 @@ def test_runaway_detection_matches_k2_failures():
     assert is_runaway_clip(3.32, "Ji-yeon.", 0.70)
     assert not is_runaway_clip(1.20, "Thank you so much for today.", 1.38)
     assert not is_runaway_clip(0.85, "Ji-yeon.", 0.70)
+    assert is_runaway_clip(0.056, "No ma'am.", 0.14)
     expected = expected_spoken_duration("Thank you so much for today.")
     assert 1.8 <= expected <= 2.8
 

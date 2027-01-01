@@ -10,6 +10,87 @@ and `NOTES.md`.
 of experimental, feature-by-feature work. This file starts a fresh, append-only ledger for
 every version released from here on, each with one clear explanation.
 
+### 1.18.4 — 2027-01-01
+
+**What this is**: remove script and punctuation helpers from timing, and keep the scoreboard out of the repo.
+
+- Each dubbed cue keeps its own timestamp. Turn merge no longer reads terminal punctuation or letter case.
+- Line pace uses spoken characters and the original acoustic window. Script syllable tables are gone.
+- The session-2 scoreboard is kept at `ISSUES/ISSUE-107/SCOREBOARD_SESSION2.txt` as a reference.
+
+### 1.18.3 — 2027-01-01
+
+**What this is**: keep the v3.2 timing rules where the session held two answers, and write the session-2 scoreboard.
+
+- Stretch and dialogue pitch default to 0 on settings, CLI, and the web UI. Rewrite attempts default to 3.
+- The foreground stem stops at the next line timestamp.
+- Gender is checked again after rewrites. A remaining conflict is flagged for QA repair.
+- The session-2 original-vs-dub scoreboard is kept as a reference in `ISSUES/ISSUE-107/SCOREBOARD_SESSION2.txt`.
+
+### 1.18.2 — 2027-01-01
+
+**What this is**: ISSUE-107 closes the remaining session gaps that code can close.
+
+- Lines no longer start before their original onset.
+- F0 matching no longer pitch-shifts a take.
+- The mixer stops a foreground wav at the next line's timestamp.
+- QA records a rendered wav that runs into the next line.
+- An untagged subtitle track is kept as source text when source and target differ.
+
+### 1.18.1 — 2027-01-01
+
+**What this is**: session-2 placement and mux fixes on the stacking timeline.
+
+- Finished same-speaker lines stay separate and are stacked at their own timestamps. Only an unfinished sentence merges into the next cue.
+- Mux no longer pads an already aligned mix by `video_start`, and no longer uses `-shortest`. Output length follows the video duration.
+- In-window vocal-bleed floor lowered from about -12 dB to about -18 dB, with a small window widen.
+- A Stage 5 take whose measured gender conflicts with the line is rerendered. QA gender repair drops a reference that conflicts with the original line.
+- A subtitle track whose container tag matches neither language is kept as source text and translated, including a mistagged embedded track. Translation uses that track language.
+- A tiny cue that repeats the previous line is not dubbed again. A take far shorter than its words is retried. Placement keeps a line's own acoustic window instead of crushing it into the leftover gap. Rewrite attempts default to 3, and dialogue pitch default is 0.
+- Whisper tagging is relative to the speaker's own level. `AUTODUB_LLM_MODEL` and `AUTODUB_LLM_4BIT` are read.
+
+### 1.18.0 — 2026-12-31
+
+**Status: current stable**
+
+**What this is**: post-audit cleanup that takes the language-agnostic work to its
+conclusion — one registry file, zero heuristics. `src/autodub/languages.py` is now
+the ONLY module containing ISO codes, language names, or language-keyed data, and
+it holds mechanical identifier mappings only (backend code tables, voice/label
+ids, capability sets, alias normalization). Every static language approximation
+was deleted rather than ported: script-range regexes, Latin stop-word detection,
+KO/EN emotion cue lists, kinship terms, meta-chatter patterns, English
+contraction/expansion/discourse tables, hallucination phrase lists, interjection
+allowlists, literal-gloss checks, carrier-phrase retries, and the stub's KO->EN
+phrase map. Consumers abstain honestly (detection returns "unknown", voters
+return 0 votes, fitting helpers pass text through); the LLM-based dynamic
+replacements are tracked per-feature in `ISSUES/ISSUE-104/`. Product defaults
+(`--source-lang`/`--target-lang`, Settings fields, web form) resolve through
+`DEFAULT_SOURCE_LANG`/`DEFAULT_TARGET_LANG` constants in the registry.
+
+Also in this pass: per-line verification now applies to `translate_batch`
+results (F-060), `.webm` outputs mux VP9+Opus instead of failing on h264+AAC
+(F-029), unguarded `import librosa` in voice_identity is guarded (F-072),
+whisper `auto` language normalizes before model/align calls (F-038), Edge voice
+table is live again via empty `edge_voice` default (F-063), dead code removed
+(`_feature_spread`, `clear_clip_cache`, `_show_cfg`, CHOICES constants,
+`_token_key`/`_restore_terminal_punct`), terminal-punctuation detection covers
+CJK fullwidth stops (F-077), version-baked test filenames renamed, and
+`pyproject.toml` version re-synced to this ledger (F-001).
+
+**Review follow-ups fixed in this same version** (code review of this PR, applied before
+merge): `source_lang="auto"` (this pass's new default) is now resolved to the real
+ASR-detected language before Stage 4 translation runs — NLLB and the other backends have
+no "auto" entry, so every line was silently translating to empty text on the tool's own
+default configuration; `word_tokens()` (`sync/length.py`) now merges whitespace tokens with
+any spaceless-script run inside them instead of discarding one list outright, so a mixed
+line like "iPhone 15 Pro 发布了" keeps its Latin content; `translate/verify.py`'s
+`_is_interjection` no-adapter fallback and its guard in `verify_translation_line` were dead
+code made unreachable by this same pass's `detect_text_language` abstention (and its
+docstring wrongly described a `languages.INTERJECTION_WORDS` table that was never added) —
+removed; `VERSION`/`pyproject.toml` are bumped to this entry (they were left at 1.17.1 when
+this entry was first written, which failed the `validate` CI check).
+
 ### 1.17.0 — 2026-12-31
 
 **What this is**: generalize the pipeline off its Korean-source/English-target assumptions
@@ -789,8 +870,6 @@ break the `v3.2` reproducibility baseline (`HANDOFF.md` item 18).
 <!-- Newest first. Add new entries directly below this line, above 1.0.0. -->
 
 ### 1.17.1 — 2026-12-31
-
-**Status: current stable**
 
 **What this is**: merge of two parallel lines that both branched from 1.16.0 — 1.17.0
 (the language-generalization pass below) and 1.16.1 (the documentation-index fix below).
