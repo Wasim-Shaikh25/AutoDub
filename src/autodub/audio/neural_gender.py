@@ -16,7 +16,7 @@ from autodub.audio.speaker_evidence import Vote, _speaker_audio
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_MODEL = "alefiury/wav2vec2-large-xlsr-53-gender-recognition-audio"
+DEFAULT_MODEL = "alefiury/wav2vec2-large-xlsr-53-gender-recognition-librispeech"
 TARGET_SR = 16000
 
 # classify(audio_16k_mono) -> {"male": p, "female": p}

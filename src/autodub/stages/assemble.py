@@ -52,9 +52,9 @@ def run_assemble(
             for seg in load_segments(work_dir)
             if seg.is_dubbed
         ]
-    # Widen each window slightly so onset and tail bleed stay inside the gate.
+    # Widen each window so onset and tail bleed stay inside the gate.
     speech_windows = [
-        (max(0.0, float(start) - 0.08), float(end) + 0.08)
+        (max(0.0, float(start) - 0.15), float(end) + 0.15)
         for start, end in speech_windows
     ]
     other_stem = work_dir / "stage1" / "other.wav"
@@ -73,7 +73,22 @@ def run_assemble(
             if not raw_other.exists():
                 shutil.copy2(other_stem, raw_other)
             clean_other = stage_dir / "other_clean.wav"
-            suppress_vocal_bleed(raw_other, vocals, speech_windows, clean_other)
+            # The demucs "other" stem carries most of the original voice's
+            # harmonics: inside dubbed windows it is the source-language leak.
+            # Gate it much harder than the music bed (floor ~-26 dB, looser
+            # dominance test, stronger subtraction) — v3.2 achieved zero leak
+            # by mixing on a no_vocals stem; this is the closest equivalent
+            # while keeping the 4-stem bed.
+            suppress_vocal_bleed(
+                raw_other,
+                vocals,
+                speech_windows,
+                clean_other,
+                subtract_gain=0.75,
+                band_duck=0.05,
+                dominate_ratio=0.6,
+                blend_weight=0.72,
+            )
             other_stem = clean_other
 
     if settings.cinema_blend:
@@ -126,13 +141,15 @@ def run_assemble(
             with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="stage6-cinema") as pool:
                 fitted = list(pool.map(_blend, fitted))
 
+    # Clips carry their own end bound: a line stops at its placed_end, never
+    # late and never into the next line's gap (v3.2 rule 2).
     fg_clips = [
-        (float(item["start"]), Path(item["path"]))
+        (float(item["start"]), Path(item["path"]), float(item.get("end") or 0.0) or None)
         for item in fitted
         if (item.get("layer") or LAYER_FOREGROUND) == LAYER_FOREGROUND
     ]
     bg_clips = [
-        (float(item["start"]), Path(item["path"]))
+        (float(item["start"]), Path(item["path"]), float(item.get("end") or 0.0) or None)
         for item in fitted
         if item.get("layer") == LAYER_BACKGROUND_SPEECH
     ]

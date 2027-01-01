@@ -17,8 +17,17 @@ from autodub.gpu import cpu_prep_workers
 from autodub.models import LAYER_BACKGROUND_SPEECH, LAYER_FOREGROUND
 
 
+def _clip_bounds(item) -> tuple[float, Path, float | None]:
+    """Accept (start, path) or (start, path, end). End = the line's own bound."""
+    if len(item) == 3:
+        start, path, end = item
+        return float(start), Path(path), (float(end) if end is not None else None)
+    start, path = item
+    return float(start), Path(path), None
+
+
 def render_dialogue_stem(
-    clips: list[tuple[float, Path]],
+    clips: list[tuple[float, Path] | tuple[float, Path, float | None]],
     output_path: Path,
     *,
     sample_rate: int = 44100,
@@ -29,21 +38,25 @@ def render_dialogue_stem(
     work = output_path.parent / "_stem_tmp"
     work.mkdir(parents=True, exist_ok=True)
     total_frames = int(round((media_duration or 0.0) * sample_rate))
-    loaded: list[tuple[int, np.ndarray]] = []
-    _preload_clips([clip_path for _start, clip_path in clips], work, sample_rate)
-    for start, clip_path in clips:
+    loaded: list[tuple[int, np.ndarray, int | None]] = []
+    _preload_clips([item[1] for item in clips], work, sample_rate)
+    for item in clips:
+        start, clip_path, end_s = _clip_bounds(item)
         clip_audio, _ = _load_clip(clip_path, work, sample_rate)
         clip_audio = to_stereo(clip_audio)
         offset = max(0, int(round(start * sample_rate)))
-        loaded.append((offset, clip_audio))
+        end_frame = None if end_s is None else max(0, int(round(end_s * sample_rate)))
+        loaded.append((offset, clip_audio, end_frame))
         total_frames = max(total_frames, offset + clip_audio.shape[0])
     total_frames = max(total_frames, 1)
     stem = np.zeros((total_frames, 2), dtype=np.float32)
     loaded.sort(key=lambda item: item[0])
-    for index, (offset, clip_audio) in enumerate(loaded):
+    for index, (offset, clip_audio, end_frame) in enumerate(loaded):
         end = min(total_frames, offset + clip_audio.shape[0])
+        if end_frame is not None:
+            # Rule 2: the line ends at its own timestamp. Never late.
+            end = min(end, end_frame)
         if index + 1 < len(loaded):
-            # Same stacking rule as the mix: stop before the next timestamp.
             end = min(end, loaded[index + 1][0])
         if end > offset:
             stem[offset:end] += clip_audio[: end - offset]
@@ -109,8 +122,9 @@ def mix_timeline(
     total_frames = bgm.shape[0]
     if media_duration:
         total_frames = max(total_frames, int(round(media_duration * sr)))
-    _preload_clips([clip_path for _start, clip_path in dubbed], work, sample_rate)
-    for start, clip_path in dubbed:
+    _preload_clips([item[1] for item in dubbed], work, sample_rate)
+    for item in dubbed:
+        start, clip_path, _end_s = _clip_bounds(item)
         clip_audio, _ = _load_clip(clip_path, work, sample_rate)
         end_frame = int(round(start * sr)) + clip_audio.shape[0]
         total_frames = max(total_frames, end_frame)
@@ -239,7 +253,7 @@ def mix_timeline(
 
 
 def _place_clips(
-    clips: list[tuple[float, Path]],
+    clips: list[tuple[float, Path] | tuple[float, Path, float | None]],
     dest: np.ndarray,
     mask: np.ndarray,
     work: Path,
@@ -247,14 +261,17 @@ def _place_clips(
     total_frames: int,
     fade_ms: int = 12,
 ) -> None:
-    ordered = sorted(clips, key=lambda item: float(item[0]))
-    for index, (start, clip_path) in enumerate(ordered):
+    ordered = sorted((_clip_bounds(item) for item in clips), key=lambda item: item[0])
+    for index, (start, clip_path, end_s) in enumerate(ordered):
         clip_audio, _ = _load_clip(clip_path, work, sample_rate)
         clip_audio = to_stereo(clip_audio)
         offset = max(0, int(round(start * sample_rate)))
         end = min(total_frames, offset + clip_audio.shape[0])
+        if end_s is not None:
+            # Rule 2: stop at the line's own timestamp — never end late.
+            end = min(end, max(0, int(round(end_s * sample_rate))))
         if index + 1 < len(ordered):
-            # Stacked audio must stop before the next line's timestamp.
+            # Backstop: also stop before the next line's timestamp.
             next_offset = max(0, int(round(float(ordered[index + 1][0]) * sample_rate)))
             end = min(end, next_offset)
         if end <= offset:

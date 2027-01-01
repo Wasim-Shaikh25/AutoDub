@@ -10,6 +10,15 @@ and `NOTES.md`.
 of experimental, feature-by-feature work. This file starts a fresh, append-only ledger for
 every version released from here on, each with one clear explanation.
 
+### 1.18.5 — 2027-01-01
+
+**What this is**: enforce the per-line end bound at render, deepen in-window ghost suppression on the `other` stem, and repair the neural gender voter's model id.
+
+- A line never plays past its decided `placed_end`: fitted clips now carry `end` through stage 6, and the mixer bounds every clip at `min(own placed_end, next clip start)` — the "never end late or overlap" rule is now guaranteed at render, not only at scheduling. Rewrite-to-fit stays the primary mechanism; the bound is the last-resort marker equivalent.
+- The demucs `other` stem (where source-voice harmonics concentrate) gets a much deeper in-window spectral gate (~-26 dB floor, looser dominance test, stronger subtraction/blend) — closest equivalent of the `no_vocals`-bed approach while keeping the 4-stem bed. `bgm` keeps the gentle music-preserving settings.
+- `audit_rendered_overlaps` now flags a render running past its own `placed_end`, not only past the next cue.
+- `neural_gender_model` default corrected to `alefiury/wav2vec2-large-xlsr-53-gender-recognition-librispeech` — the previous id returns 401 (gated/removed), silently disabling the voter; labels are `female`/`male`, handled by the existing parser.
+
 ### 1.18.4 — 2027-01-01
 
 **What this is**: remove script and punctuation helpers from timing, and keep the scoreboard out of the repo.

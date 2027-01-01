@@ -23,12 +23,16 @@ def suppress_vocal_bleed(
     *,
     subtract_gain: float = 0.55,
     band_duck: float = GATE_FLOOR,
+    dominate_ratio: float = 0.85,
+    blend_weight: float = 0.62,
     fade_ms: float = 48.0,
 ) -> Path:
     """Gently gate residual vocal bleed inside speech windows only.
 
     Acts only on frequency bins where the vocal stem dominates the BGM, with a
     floor near -18 dB and smooth transitions so music stays rich at dialogue edges.
+    ``dominate_ratio``/``blend_weight`` loosen up for stems that carry most of
+    the ghost (e.g. the demucs ``other`` stem inside dubbed windows).
     """
     bgm_path = Path(bgm_path)
     vocals_path = Path(vocals_path)
@@ -63,6 +67,8 @@ def suppress_vocal_bleed(
             sr,
             subtract_gain=subtract_gain,
             band_duck=band_duck,
+            dominate_ratio=dominate_ratio,
+            blend_weight=blend_weight,
         )
     peak = float(np.max(np.abs(cleaned))) if cleaned.size else 0.0
     if peak > 0.99:
@@ -91,8 +97,12 @@ def _suppress_channel(
     *,
     subtract_gain: float,
     band_duck: float,
+    dominate_ratio: float,
+    blend_weight: float,
 ) -> np.ndarray:
-    gated = _vocal_aware_spectral_gate(bgm, vocals, sr, floor=max(GATE_FLOOR, float(band_duck) * 0.85))
+    gated = _vocal_aware_spectral_gate(
+        bgm, vocals, sr, floor=float(band_duck), dominate_ratio=dominate_ratio
+    )
     # Light time-domain help only where the vocal reference is present.
     voc_band = _bandpass(vocals, sr, *VOCAL_BAND_HZ)
     bgm_band = _bandpass(bgm, sr, *VOCAL_BAND_HZ)
@@ -101,7 +111,8 @@ def _suppress_channel(
     limit = np.maximum(np.abs(bgm_band) * 0.72, 1e-4)
     subtracted = np.clip(subtracted, -limit, limit)
     treated = residual + subtracted
-    blended = 0.62 * gated + 0.38 * treated
+    w = float(np.clip(blend_weight, 0.0, 1.0))
+    blended = w * gated + (1.0 - w) * treated
     return bgm * (1.0 - mask) + blended * mask
 
 
@@ -111,6 +122,7 @@ def _vocal_aware_spectral_gate(
     sr: int,
     *,
     floor: float = GATE_FLOOR,
+    dominate_ratio: float = 0.85,
     n_fft: int = 1024,
 ) -> np.ndarray:
     hop = n_fft // 4
@@ -120,7 +132,8 @@ def _vocal_aware_spectral_gate(
     norm = np.zeros(n + n_fft, dtype=np.float32)
     freqs = np.fft.rfftfreq(n_fft, d=1.0 / sr)
     band = (freqs >= VOCAL_BAND_HZ[0]) & (freqs <= VOCAL_BAND_HZ[1])
-    floor = float(np.clip(floor, 0.08, 0.55))
+    floor = float(np.clip(floor, 0.04, 0.55))
+    dominate_ratio = float(np.clip(dominate_ratio, 0.4, 1.0))
     for start in range(0, max(1, n - 1), hop):
         bgm_frame = np.zeros(n_fft, dtype=np.float32)
         voc_frame = np.zeros(n_fft, dtype=np.float32)
@@ -134,7 +147,7 @@ def _vocal_aware_spectral_gate(
         mag = np.abs(bgm_spec)
         voc_mag = np.abs(voc_spec)
         cleaned_mag = mag.copy()
-        dominate = voc_mag > (mag * 0.85 + 1e-6)
+        dominate = voc_mag > (mag * dominate_ratio + 1e-6)
         gain = np.ones_like(mag)
         # Only bins where the vocal stem dominates are pulled toward the floor.
         ratio = np.clip(voc_mag / (mag + voc_mag + 1e-8), 0.0, 1.0)

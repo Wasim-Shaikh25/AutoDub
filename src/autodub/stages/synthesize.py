@@ -795,6 +795,7 @@ def run_synthesize(
                 "segment_id": decision.segment_id,
                 "path": str(fit_path),
                 "start": decision.placed_start,
+                "end": decision.placed_end,
                 "text": texts[decision.segment_id],
                 "emotion": emotion,
                 "emotion_intensity": intensity,

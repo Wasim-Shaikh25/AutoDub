@@ -74,21 +74,31 @@ def audit_rendered_overlaps(fitted: list[dict], *, gap_s: float = 0.0) -> list[d
 
     rows = []
     ordered = sorted(fitted, key=lambda item: float(item.get("start") or 0.0))
-    for index, item in enumerate(ordered[:-1]):
+    for index, item in enumerate(ordered):
         path = Path(str(item.get("path") or ""))
         if not path.exists():
             continue
         audio, sr = load_wav(path)
         rendered_end = float(item.get("start") or 0.0) + duration_seconds(audio, sr)
-        next_start = float(ordered[index + 1].get("start") or 0.0)
-        overlap = rendered_end - (next_start - float(gap_s))
+        # Rule 2: a line may end early but never late — flag the render that
+        # runs past its own placed end, or into the next line's start when no
+        # end bound exists yet (older fitted entries).
+        bound = float(item.get("end") or 0.0)
+        bound_kind = "placed_end"
+        if bound <= 0.0:
+            if index + 1 >= len(ordered):
+                continue
+            bound = float(ordered[index + 1].get("start") or 0.0)
+            bound_kind = "next_start"
+        overlap = rendered_end - (bound - float(gap_s))
         if overlap > OVERLAP_TOLERANCE_S:
             rows.append(
                 {
                     "segment_id": item.get("segment_id"),
-                    "next_segment_id": ordered[index + 1].get("segment_id"),
+                    "next_segment_id": (ordered[index + 1] or {}).get("segment_id") if index + 1 < len(ordered) else None,
                     "rendered_end": rendered_end,
-                    "next_start": next_start,
+                    "bound": bound,
+                    "bound_kind": bound_kind,
                     "overlap_s": overlap,
                 }
             )
