@@ -23,6 +23,14 @@
 | `feature_audit_voice_emotion.md` | FEATURES.md §Speakers + Emotion + TTS (43 rows) | 21 wired, 5 unfed, 3 changed-tool, 9 lost, 5 abstains. Top: item-43 death-override lost; exag/cfg caps weakened (1.25/0.18 vs 0.75/0.30); voice-order branch-2 dead; no `--char-stems` flag exists at all; half of `voice_reference.py` dead. |
 | `feature_audit_mix_ops.md` | FEATURES.md §Mix/QA + Chunking/perf + Deploy/ops + Docs + LOST (~54 rows) | 37 wired, 2 unfed, 3 changed-tool, 7 lost, 5 abstains; LOST section: 6 staged, 7 still-lost. Top: `bleed_suppress` dead path, `cinema_blend` slapback, `AUTODUB_LLM_4BIT` second dead env var, QA-resynth model-rebuild churn, `huggingface-cli` removed binary in install script, 3 FEATURES.md factual errors. |
 
+## Speed-lever draft modules (staged, stub-tested — `tests_106_speed.py`, 12/12 green)
+
+| Module | Lever | Port target |
+|---|---|---|
+| `resident_llm.py` | `ResidentTranslator` — defers `unload()` inside a `residency()` window so a phase pays **one** model load, not one per rebuild; `vram_ok_for_residency` gates it on the real probe | `stages/translate.py` + `stages/synthesize.py`'s rewrite loop (which currently does `translator=None` → `build_translator` → full reload per attempt round) |
+| `batch_llm_translate.py` | N lines per `complete_json` (strict-JSON contract, `None` per line = caller retries single-line) | stage-4 one-shot loop |
+| `speed_profile.py` | Composes `gpu.py`'s probes into a concrete flag set — 16GB → `3B + resident + --tts-workers N`, 24GB → `7B`; subtracts the ~7GiB pipeline-resident footprint before deciding (launch-time free VRAM is a lie — session-1's exact mistake) | `gpu_batch.sh` launch step |
+
 ## Next
 
 Fix modules get built *here* first (staged), validated against the preserved session data in `.qa-temp/gpu_session1/` (video + stages.tgz + qa_report.json), then ported per the ISSUES/ workflow. Priority by impact:
