@@ -39,6 +39,11 @@ def run_translate(
     segments = load_segments(work_dir)
     meta = load_subtitle_meta(work_dir)
     target_subs = str(meta.get("subtitle_mode") or "none") in {"external_target", "embedded_target"}
+    from autodub.languages import normalize_lang
+
+    subtitle_lang = normalize_lang(str(meta.get("language") or ""))
+    target_lang = normalize_lang(settings.target_lang or "")
+    translate_from = subtitle_lang if subtitle_lang and subtitle_lang != target_lang else settings.source_lang
     _resolve_stage4_llm_verify(settings, target_subs=target_subs, requested_verify=requested_verify)
     needs_translator = any(
         seg.is_dubbed
@@ -94,7 +99,7 @@ def run_translate(
                 checked = verify_translation_line(
                     cached.text,
                     source_text=seg.text,
-                    source_lang=settings.source_lang,
+                    source_lang=translate_from,
                     target_lang=settings.target_lang,
                     duration_s=seg.duration,
                 )
@@ -127,7 +132,7 @@ def run_translate(
                 batch_results = retry_call(
                     lambda: translator.translate_batch(
                         batch_items,
-                        source_lang=settings.source_lang,
+                        source_lang=translate_from,
                         target_lang=settings.target_lang,
                     ),
                     attempts=attempts,
@@ -148,7 +153,7 @@ def run_translate(
                         result = retry_call(
                             lambda s=seg: translator.translate_line(
                                 s.text,
-                                source_lang=settings.source_lang,
+                                source_lang=translate_from,
                                 target_lang=settings.target_lang,
                                 duration_s=s.duration,
                                 speaker=s.speaker,
@@ -240,12 +245,14 @@ def run_translate(
         stage_dir=stage_dir,
         faults=faults,
         one_shot=one_shot_requested,
+        translate_from=translate_from,
     )
     translated = _verify_suspicious_translations(
         translated,
         settings,
         llm_verifier=llm_verifier,
         faults=faults,
+        translate_from=translate_from,
     )
 
     payload = [s.to_dict() for s in translated]
@@ -290,6 +297,7 @@ def _context_pass(
     stage_dir: Path,
     faults: list[dict],
     one_shot: bool,
+    translate_from: str,
 ) -> Translator | None:
     """Whole-episode LLM edit of machine lines. Returns the LLM so the verify pass can reuse it."""
     # Gate on the context-translate flag and LLM availability. Do not require
@@ -325,7 +333,7 @@ def _context_pass(
         alts = whisper_translate_segments(
             Path(work_dir) / "stage1" / "vocals.wav",
             segments,
-            source_lang=settings.source_lang,
+            source_lang=translate_from,
             model_name=settings.whisper_model,
             device=device,
             compute_type=compute_type_for(device),
@@ -340,7 +348,7 @@ def _context_pass(
             llm,
             alts=alts,
             locked_ids=locked_ids,
-            source_lang=settings.source_lang,
+            source_lang=translate_from,
             target_lang=settings.target_lang,
             glossary=load_glossary(settings.glossary_path),
             base_wps=settings.words_per_second,
@@ -372,6 +380,7 @@ def _verify_suspicious_translations(
     *,
     llm_verifier: Translator | None,
     faults: list[dict],
+    translate_from: str,
 ) -> list[DialogueSegment]:
     """Optional Stage 4 LLM pass: NLLB/subtitles write, the LLM only repairs bad lines."""
     if settings.llm_verify is not True:
@@ -395,7 +404,7 @@ def _verify_suspicious_translations(
             suspicious, reason = is_suspicious_translation(
                 current,
                 source_text=seg.text,
-                source_lang=settings.source_lang,
+                source_lang=translate_from,
                 target_lang=settings.target_lang,
                 duration_s=seg.duration,
             )
@@ -406,7 +415,7 @@ def _verify_suspicious_translations(
                 candidate = verifier.repair_translation(
                     seg.text,
                     current,
-                    source_lang=settings.source_lang,
+                    source_lang=translate_from,
                     target_lang=settings.target_lang,
                     duration_s=seg.duration,
                 )
@@ -417,7 +426,7 @@ def _verify_suspicious_translations(
             checked = verify_translation_line(
                 candidate,
                 source_text=seg.text,
-                source_lang=settings.source_lang,
+                source_lang=translate_from,
                 target_lang=settings.target_lang,
                 duration_s=seg.duration,
             )
@@ -432,7 +441,7 @@ def _verify_suspicious_translations(
             original_ok = verify_translation_line(
                 current,
                 source_text=seg.text,
-                source_lang=settings.source_lang,
+                source_lang=translate_from,
                 target_lang=settings.target_lang,
                 duration_s=seg.duration,
             )

@@ -49,6 +49,7 @@ class Settings(BaseSettings):
     llm_base_url: str = ""
     llm_api_key: str = ""
     llm_model: str = "Qwen/Qwen2.5-7B-Instruct"
+    llm_4bit: bool = True
     llm_timeout_s: float = 60.0
     context_translate: bool = True
     glossary_path: Path | None = None
@@ -66,14 +67,14 @@ class Settings(BaseSettings):
 
     min_gap_ms: int = 150
     same_speaker_gap_ms: int = 40
-    max_stretch_pct: float = 8.0
+    max_stretch_pct: float = 0.0
     allow_hard_stretch: bool = False
-    max_rewrite_attempts: int = 1
-    dialogue_pitch_semitones: float = 0.8
+    max_rewrite_attempts: int = 3
+    dialogue_pitch_semitones: float = 0.0
     dialogue_variants: bool = True
     max_variant_synths: int = 2
     max_borrow_ms: int = 1200
-    max_borrow_before_ms: int = 250
+    max_borrow_before_ms: int = 0
     max_borrow_after_ms: int = 350
     # Ported from layer_pipeline's late_line_fix.py (ISSUES.md items 43/48/50/51/69) via
     # sync/engine.py's SyncConfig.late_tolerance_ms: a placed line's own end may never run more
@@ -233,8 +234,16 @@ class Settings(BaseSettings):
                 self.llm_api_key = env_key
             elif env_key:
                 _warn_env_key_not_used(self.llm_base_url)
-        if not (self.llm_model or "").strip():
-            self.llm_model = os.environ.get("AUTODUB_LLM_MODEL", "") or "Qwen/Qwen2.5-7B-Instruct"
+        env_model = (os.environ.get("AUTODUB_LLM_MODEL") or "").strip()
+        if env_model:
+            self.llm_model = env_model
+        elif not (self.llm_model or "").strip():
+            self.llm_model = "Qwen/Qwen2.5-7B-Instruct"
+        env_4bit = (os.environ.get("AUTODUB_LLM_4BIT") or "").strip().lower()
+        if env_4bit in {"0", "false", "no", "off"}:
+            self.llm_4bit = False
+        elif env_4bit in {"1", "true", "yes", "on"}:
+            self.llm_4bit = True
         if self.one_shot_llm and self.translator == "nllb":
             self.translator = "llm"
         return self

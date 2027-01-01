@@ -129,9 +129,10 @@ def test_same_speaker_merge_and_no_cross_speaker():
         DialogueSegment("c", 3.0, 3.6, "Now.", translated="Now.", speaker="SPEAKER_01"),
     ]
     turns, _ = merge_speaker_turns(segs)
-    assert len(turns) == 2
-    assert turns[0].cue_ids == ["a", "b"]
-    assert turns[1].speaker == "SPEAKER_01"
+    assert len(turns) == 3
+    assert turns[0].cue_ids == ["a"]
+    assert turns[1].cue_ids == ["b"]
+    assert turns[2].speaker == "SPEAKER_01"
 
 
 def test_daw_mix_never_leaks_raw_korean_and_keeps_sfx(tmp_path: Path):
@@ -205,9 +206,9 @@ def test_gentle_bleed_gate_does_not_carve_a_30db_hole(tmp_path: Path):
     suppress_vocal_bleed(bgm_path, voc_path, [(0.35, 1.45)], out_path)
     cleaned, _ = load_wav(out_path)
     after = speech_band_energy(cleaned, sr, 0.50, 1.30)
-    assert after < before * 0.85
-    # Floor is about -12 dB, not a -30 dB hole.
-    assert after > before * 0.08
+    assert after < before * 0.75
+    # Stronger in-window gate, still not a -30 dB hole.
+    assert after > before * 0.04
     outside = to_mono(cleaned)[int(1.60 * sr) : int(1.95 * sr)]
     assert float(np.sqrt(np.mean(np.square(outside)))) > 0.02
 
@@ -286,22 +287,21 @@ def test_pitch_lift_and_child_f0_correction(tmp_path: Path):
         dubbed_f0_hz=114.0,
         gender="male",
     )
-    # Adult correction clamps at ±2 plus the +0.8 global lift.
-    assert 0.8 <= adult <= 2.8 + 1e-6
+    # Only an explicit global shift is applied. F0 matching does not pitch-shift.
+    assert abs(adult - 0.8) < 1e-6
     child = combined_pitch_semitones(
-        global_semitones=0.8,
+        global_semitones=0.0,
         original_f0_hz=266.6,
         dubbed_f0_hz=178.8,
         gender="child",
     )
-    assert child >= 6.0
+    assert abs(child) < 1e-6
     src = tmp_path / "line.wav"
     dst = tmp_path / "pitched.wav"
     write_tone(src, duration=0.6, freq=180, amp=0.25)
-    info = apply_dialogue_pitch(src, dst, global_semitones=0.8, original_f0_hz=266.6, gender="child")
+    info = apply_dialogue_pitch(src, dst, global_semitones=0.0, original_f0_hz=266.6, gender="child")
     assert dst.exists()
-    assert info["child"] is True
-    assert info["semitones"] >= 6.0
+    assert abs(info["semitones"]) < 1e-6
     audio, sr = load_wav(dst)
     assert audio.size > 0
     # 0.0 disables the global lift when F0 already matches.

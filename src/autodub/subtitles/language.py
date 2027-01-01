@@ -71,6 +71,7 @@ def verify_cues_language(
     tagged_language: str = "",
     sample_limit: int = 24,
     min_share: float = 0.55,
+    explicit: bool = False,
 ) -> LanguageCheck:
     texts = [_cue_text(item) for item in cues]
     texts = [t for t in texts if t.strip()]
@@ -93,24 +94,39 @@ def verify_cues_language(
     # signal left, so it must govern — accepting a ".ko." file as target on a
     # vacuous cue-text match would leak source text into the dub.
     tagged = normalize_lang(tagged_language)
+    if check.detected_language == "und" and not tagged:
+        if explicit and expected:
+            check.matched = True
+            check.accepted_as = "target"
+            check.reason = "explicit subtitle file has no language tag; cue-text detection abstains"
+        elif source and expected and source != expected:
+            check.accepted_as = "source"
+            check.reason = (
+                f"cue-text detection abstains and the track has no language tag; "
+                f"accepted as source {source} so it is translated into {expected}"
+            )
+        elif expected and source == expected:
+            check.matched = True
+            check.accepted_as = "target"
+            check.reason = "cue-text detection abstains and source equals target"
+        else:
+            check.accepted_as = ""
+            check.reason = "cue-text detection abstains and no language tag is available"
+        return check
     if check.detected_language == "und" and tagged:
         if tagged == expected:
             check.matched = True
             check.accepted_as = "target"
             check.reason = f"container tag {tagged_language!r} matches target {expected} (cue-text detection abstains)"
-        elif tagged == source or source in {"", "auto"}:
-            # Source unknown or matching: a file explicitly tagged with a
-            # non-target language is a source-language track by elimination.
+        else:
+            # Cue-text detection abstains, so a tag that is not the target
+            # language cannot be spoken as the dub. Keep the track as source
+            # text and translate it. Rejecting a mistagged track drops the
+            # timestamps and forces the dub onto raw ASR.
             check.accepted_as = "source"
             check.reason = (
                 f"container tag {tagged_language!r} is not target {expected}; "
                 f"accepted as source track (cue-text detection abstains)"
-            )
-        else:
-            check.accepted_as = ""
-            check.reason = (
-                f"container tag {tagged_language!r} matches neither target {expected} "
-                f"nor source {source or 'n/a'} (cue-text detection abstains)"
             )
         return check
 

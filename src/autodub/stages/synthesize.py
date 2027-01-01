@@ -162,7 +162,7 @@ def sync_config_from_settings(settings: Settings) -> SyncConfig:
         cautious_stretch_max=1.0 + settings.max_stretch_pct / 100.0,
         max_rewrite_attempts=settings.max_rewrite_attempts,
         max_borrow_ms=settings.max_borrow_ms,
-        max_borrow_before_ms=getattr(settings, "max_borrow_before_ms", 250),
+        max_borrow_before_ms=getattr(settings, "max_borrow_before_ms", 0),
         max_borrow_after_ms=getattr(settings, "max_borrow_after_ms", 350),
         late_tolerance_ms=getattr(settings, "late_tolerance_ms", 150),
         late_line_policy=getattr(settings, "late_line_policy", "strict"),
@@ -343,6 +343,14 @@ def run_synthesize(
             tts_owned,
             workers=workers,
             faults=faults,
+        )
+        tts_owned = _guard_take_gender(
+            prepared,
+            settings,
+            cached_ids,
+            tts_owned,
+            faults=faults,
+            work_dir=work_dir,
         )
         _cache_finished_raw_lines(stage_dir, prepared, cached_ids)
 
@@ -595,6 +603,20 @@ def run_synthesize(
                 workers=1,
                 faults=faults,
             )
+        tts_owned = _guard_take_gender(
+            prepared,
+            settings,
+            cached_ids,
+            tts_owned,
+            faults=faults,
+            work_dir=work_dir,
+        )
+        for item in prepared:
+            if item["raw_path"].exists():
+                try:
+                    item["final_duration"] = wav_duration(item["raw_path"])
+                except Exception:
+                    pass
         for item in pending_finalize:
             seg = item["seg"]
             tts_dur = float(item.get("final_duration") or 0.25)
@@ -780,7 +802,9 @@ def run_synthesize(
                 "original_db": seg.original_db,
                 "target_db": matched_db,
                 "speaker": seg.speaker,
+                "gender": str(seg.gender or ""),
                 "duration": float(decision.target_duration),
+                "tts_gender_gate": (prepared_by_id.get(decision.segment_id) or {}).get("tts_gender_gate"),
                 "tts_intelligibility": (prepared_by_id.get(decision.segment_id) or {}).get("tts_intelligibility"),
             }
         )
@@ -2043,6 +2067,97 @@ def _guard_voice_identity_takes(
     return tts
 
 
+def take_gender_conflicts(path: Path, expected_gender: str) -> bool:
+    """True when a rendered take's measured gender conflicts with the line."""
+    measured, _f0 = estimate_wav_gender(path)
+    return genders_conflict(expected_gender, measured)
+
+
+def _guard_take_gender(
+    prepared: list[dict],
+    settings: Settings,
+    cached_ids: set[str],
+    tts: TTSBackend | None,
+    *,
+    faults: list[dict],
+    work_dir: Path | None = None,
+) -> TTSBackend | None:
+    """Reject a take whose measured gender conflicts with the line, then rerender.
+
+    Unknown gender abstains. A line is never dropped. If the plain rerenders
+    still conflict, one more take is rendered from a same-gender reference.
+    """
+    for item in prepared:
+        raw_path = Path(item["raw_path"])
+        if not raw_path.exists():
+            continue
+        seg = item["seg"]
+        expected = str(getattr(seg, "gender", "") or "")
+        if not take_gender_conflicts(raw_path, expected):
+            item["tts_gender_gate"] = "PASS"
+            continue
+        accepted = False
+        for attempt in range(1, 3):
+            retry_path = raw_path.with_name(f"{seg.id}_gender{attempt}.wav")
+            retry_text = clean_tts_punctuation(item.get("final_text") or item.get("text") or "")
+            job = _tts_job(item, retry_text, retry_path, settings, job_id=f"{seg.id}_gender{attempt}")
+            try:
+                retry_tts = tts or _cached_stage5_tts(settings)
+                tts = retry_tts
+                synthesize_jobs_parallel([job], settings, workers=1, tts=retry_tts)
+                _trim_wav_path(retry_path, item, settings)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Gender rerender %s for %s failed: %s", attempt, seg.id, exc)
+                faults.append(
+                    {
+                        "segment_id": seg.id,
+                        "stage": 5,
+                        "error": f"gender_rerender: {exc}",
+                        "fallback": "previous_take",
+                    }
+                )
+                break
+            if retry_path.exists() and not take_gender_conflicts(retry_path, expected):
+                shutil.copy2(retry_path, raw_path)
+                accepted = True
+                if seg.id in cached_ids:
+                    cached_ids.discard(seg.id)
+                    item.pop("cached", None)
+                break
+        if not accepted and work_dir is not None:
+            safe_ref = _gender_safe_line_ref(Path(work_dir), expected)
+            if safe_ref is not None:
+                retry_path = raw_path.with_name(f"{seg.id}_gender_ref.wav")
+                job = _tts_job(item, clean_tts_punctuation(item.get("final_text") or item.get("text") or ""), retry_path, settings, job_id=f"{seg.id}_gender_ref")
+                job["speaker_ref"] = str(safe_ref)
+                try:
+                    retry_tts = tts or _cached_stage5_tts(settings)
+                    tts = retry_tts
+                    synthesize_jobs_parallel([job], settings, workers=1, tts=retry_tts)
+                    _trim_wav_path(retry_path, item, settings)
+                    if retry_path.exists() and not take_gender_conflicts(retry_path, expected):
+                        shutil.copy2(retry_path, raw_path)
+                        item["speaker_ref"] = safe_ref
+                        accepted = True
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("Gender-safe reference retry for %s failed: %s", seg.id, exc)
+        item["tts_gender_gate"] = "PASS" if accepted else "FLAG"
+        if not accepted:
+            logger.warning("Gender gate FLAG for %s: take still conflicts with %s", seg.id, expected)
+    return tts
+
+
+def _gender_safe_line_ref(work_dir: Path, expected_gender: str) -> Path | None:
+    lines_dir = Path(work_dir) / "stage3" / "lines"
+    if not lines_dir.exists() or not expected_gender or expected_gender == "unknown":
+        return None
+    for path in sorted(lines_dir.glob("*.wav")):
+        measured, _f0 = estimate_wav_gender(path)
+        if not genders_conflict(expected_gender, measured) and measured != "unknown":
+            return path
+    return None
+
+
 def _translator_uses_local_llm(translator: Translator | None, settings: Settings) -> bool:
     if translator is None:
         return bool(local_llm_requested(settings) and (settings.one_shot_llm or settings.translator == "llm"))
@@ -2244,7 +2359,7 @@ def _guard_single_take(item: dict, settings: Settings, window_by_id: dict, fault
 
 
 def _cap_stretch_target(raw_path: Path, target_duration: float, *, max_stretch_pct: float) -> float:
-    """Never speed up or slow down speech past the natural ±8% (or configured) bound."""
+    """Keep speech at its natural length unless a stretch band is configured."""
     try:
         current = wav_duration(raw_path)
     except Exception:

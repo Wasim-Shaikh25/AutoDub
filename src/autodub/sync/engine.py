@@ -1,8 +1,8 @@
 """Rewrite-first dialogue synchronization.
 
-Rewriting is the primary timing control in both directions. Time-stretch is a
-final polish inside a tight band (default ±8%). Speed is hard-capped so the
-pipeline never creates chipmunk or sluggish audio unless explicitly overridden.
+Rewriting is the timing control in both directions. The default stretch band is
+zero, matching the v3.2 reference: fit the line by rewriting, then place it at
+its original start. A caller can still open a polish band with max_stretch_pct.
 """
 
 from __future__ import annotations
@@ -22,13 +22,13 @@ class SyncConfig:
     mode: str = "natural"
     min_gap_ms: int = 150
     same_speaker_gap_ms: int = 40
-    max_stretch_pct: float = 8.0
+    max_stretch_pct: float = 0.0
     allow_hard_stretch: bool = False
-    smooth_stretch_max: float = 1.08
-    cautious_stretch_max: float = 1.08
-    max_rewrite_attempts: int = 1
+    smooth_stretch_max: float = 1.0
+    cautious_stretch_max: float = 1.0
+    max_rewrite_attempts: int = 3
     max_borrow_ms: int = 1200
-    max_borrow_before_ms: int = 250
+    max_borrow_before_ms: int = 0
     max_borrow_after_ms: int = 350
     allow_overlap: bool = True
     # Ported from the deleted layer_pipeline tree's v3.x/v3.6/late_line_fix.py (ISSUES.md items
@@ -238,7 +238,7 @@ def plan_placements(
     media_duration: float,
     config: SyncConfig | None = None,
 ) -> list[SyncDecision]:
-    """Place lines and apply only a tight polish stretch after rewriting."""
+    """Place lines at their original starts. Stretch stays off unless configured."""
     config = config or SyncConfig()
     ordered = sorted(clips, key=lambda c: (c.start, c.end, c.segment_id))
     slacks = compute_slacks(ordered, media_duration, config)
@@ -419,7 +419,12 @@ def _enforce_gaps_and_overlap(
             and decision.placed_end > max_end + 1e-6
         ):
             # Hard-cap the foreground end. Later lines stay on their own onsets.
-            decision.placed_end = max(decision.placed_start + 0.04, max_end)
+            # Keep the line's own acoustic window. Crushing it to the leftover
+            # gap is what made short replies inaudible and rushed.
+            own_end = decision.placed_start + max(0.04, clip.end - clip.start)
+            decision.placed_end = max(own_end, min(decision.placed_end, max_end))
+            if decision.placed_end > max_end + 1e-6:
+                decision.placed_end = max(own_end, max_end)
             decision.target_duration = decision.placed_end - decision.placed_start
             decision.status = "capped"
 
@@ -458,7 +463,8 @@ def _enforce_gaps_and_overlap(
                 else:
                     # Even the max permitted speed-up cannot fit it; hard-truncate like the
                     # gap-based ceiling above does in the same situation.
-                    decision.placed_end = max(decision.placed_start + 0.04, late_cap)
+                    own_end = decision.placed_start + max(0.04, clip.end - clip.start)
+                    decision.placed_end = max(own_end, late_cap)
                     decision.target_duration = decision.placed_end - decision.placed_start
                 decision.status = "capped"
                 decision.warnings.append(

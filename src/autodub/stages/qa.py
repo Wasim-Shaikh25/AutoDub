@@ -110,6 +110,9 @@ def run_qa_repair(
             for item in fitted
         ]
     sync_audit = audit_segment_sync(sync_segments, media_duration=float(media_duration or 0.0))
+    from autodub.audio.qa import audit_rendered_overlaps
+
+    rendered_overlaps = audit_rendered_overlaps(fitted)
 
     speech_levels: list[float] = []
     clarity_rows: list[dict] = []
@@ -251,6 +254,15 @@ def run_qa_repair(
             cached_intelligibility=cached_intel if isinstance(cached_intel, dict) else None,
             target_lang=settings.target_lang,
         )
+        if str(fitted_item.get("tts_gender_gate") or "") == "FLAG":
+            reasons = list(comparison.get("reasons") or [])
+            if "gender_mismatch" not in reasons:
+                reasons.append("gender_mismatch")
+            comparison["reasons"] = reasons
+            comparison["gender_mismatch"] = True
+            comparison["ok"] = False
+            comparison["needs_resynth"] = True
+            comparison["tts_gender_gate"] = "FLAG"
         return {"segment_id": seg_id, "speaker": item.get("speaker"), **comparison}
 
     layer_items = [
@@ -427,7 +439,7 @@ def run_qa_repair(
         "dubbed_duration": duration_after,
         "max_start_drift_s": sync_audit["max_start_drift_s"],
         "max_end_overrun_s": sync_audit["max_end_overrun_s"],
-        "overlap_count": len(sync_audit["overlaps"]),
+        "overlap_count": len(sync_audit["overlaps"]) + len(rendered_overlaps),
         "clarity_pass_rate": clarity_pass / float(clarity_total),
         "clarity_pass": clarity_pass,
         "clarity_total": len(repaired_margins),
@@ -447,7 +459,8 @@ def run_qa_repair(
             for row in layer_rows
             if "start_drift" in (row.get("reasons") or []) or "end_overrun" in (row.get("reasons") or [])
         ),
-        "layer_overlap_fails": len(sync_audit.get("overlaps") or []),
+        "layer_overlap_fails": len(sync_audit.get("overlaps") or []) + len(rendered_overlaps),
+        "rendered_overlaps": rendered_overlaps,
     }
     qa_report = {
         "summary": summary,
@@ -510,6 +523,19 @@ def _resynthesize_failed_qa_segments(
                 continue
             speaker = str(fitted_item.get("speaker") or (original.speaker if original else "") or "")
             speaker_ref = Path(refs[speaker]) if speaker in refs else None
+            expected_gender = str(row.get("original_gender") or (original.gender if original else "") or "")
+            if "gender_mismatch" in set(row.get("reasons") or []) and speaker_ref and speaker_ref.exists():
+                from autodub.audio.diarize import estimate_wav_gender, genders_conflict
+
+                ref_gender, _ref_f0 = estimate_wav_gender(speaker_ref)
+                if genders_conflict(expected_gender, ref_gender):
+                    logger.warning(
+                        "QA gender repair for %s dropped a %s reference for a %s line",
+                        seg_id,
+                        ref_gender,
+                        expected_gender,
+                    )
+                    speaker_ref = None
             from autodub.stages.speakers import line_emotion_ref
 
             line_ref = line_emotion_ref(work_dir, seg_id)

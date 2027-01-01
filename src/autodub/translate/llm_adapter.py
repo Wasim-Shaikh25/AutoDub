@@ -256,6 +256,7 @@ def build_llm_adapter(settings) -> LLMAdapter | None:
             settings.llm_model,
             device=resolve_device(settings.device),
             cache_dir=str(settings.models_dir / "hf"),
+            load_in_4bit=bool(getattr(settings, "llm_4bit", True)),
         )
     except Exception as exc:  # noqa: BLE001 — optional feature, never fatal
         logger.info("Local LLM adaptor unavailable (%s)", exc)

@@ -40,6 +40,7 @@ def build_translator(settings: Settings) -> Translator:
                 settings.llm_model,
                 device=resolve_device(settings.device),
                 cache_dir=str(settings.models_dir / "hf"),
+                load_in_4bit=bool(getattr(settings, "llm_4bit", True)),
             )
         except Exception as exc:
             logger.warning("Local 4-bit LLM unavailable (%s); falling back to NLLB", exc)
@@ -70,6 +71,7 @@ def build_llm_verifier(settings: Settings) -> Translator | None:
             settings.llm_model,
             device=resolve_device(settings.device),
             cache_dir=str(settings.models_dir / "hf"),
+            load_in_4bit=bool(getattr(settings, "llm_4bit", True)),
         )
     except Exception as exc:
         logger.warning("LLM verifier unavailable (%s); keeping NLLB/subtitle lines", exc)
@@ -96,6 +98,7 @@ def build_context_llm(settings: Settings) -> Translator | None:
             settings.llm_model,
             device=resolve_device(settings.device),
             cache_dir=str(settings.models_dir / "hf"),
+            load_in_4bit=bool(getattr(settings, "llm_4bit", True)),
         )
     except Exception as exc:  # noqa: BLE001
         logger.warning("Context LLM unavailable (%s); keeping per-line translations", exc)

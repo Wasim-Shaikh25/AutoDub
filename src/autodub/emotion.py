@@ -271,7 +271,12 @@ def classify_line_emotion(
     raw = text or ""
     shouted = intensity_class in {"loud", "shout"} or intensity_peak >= 0.22 or intensity_mean >= 0.12
     tense = f0_std >= 28.0 or abs(f0_slope) >= 12.0 or cadence >= 5.8
-    if intensity_class == "whisper":
+    relative_quiet = (
+        speaker_median_rms is not None
+        and speaker_median_rms > 0.0
+        and intensity_mean < 0.55 * float(speaker_median_rms)
+    )
+    if intensity_class == "whisper" and (speaker_median_rms is None or relative_quiet):
         emotion = "whisper"
         intensity = min(intensity, 0.38)
     elif shouted and (tense or raw.strip().endswith("!") or emotion in {"angry", "urgent", "neutral", "excited"}):

@@ -85,16 +85,16 @@ the end of their theme with the next free number.
 
 | # | Feature/capability | Problem it solved | How it was solved | Today |
 |---|---|---|---|---|
-| 32 | Rewrite-first sync, stretch hard-capped ±8% polish band | Speed-stretching destroyed acting | rewrite primary, bounded stretch | in src/autodub |
-| 33 | Natural/exact placement modes; per-line onset anchoring; borrow caps (0.25 s before / 0.35 s after); no cascade | One long line pushed every later line (+1.87 s cascade); lines started up to 1.59 s early | onset-anchor + hard end cap at next fg start | in src/autodub |
+| 32 | Rewrite-first sync, stretch hard-capped ±8% polish band | Speed-stretching destroyed acting | rewrite primary, bounded stretch | in src/autodub; the kept session rule is the v3.2 rule: stretch default 0, rewrite to fit. A caller can still open a polish band. CLI and web UI defaults now match that. |
+| 33 | Natural/exact placement modes; per-line onset anchoring; borrow caps (0.25 s before / 0.35 s after); no cascade | One long line pushed every later line (+1.87 s cascade); lines started up to 1.59 s early | onset-anchor + hard end cap at next fg start | in src/autodub; lines no longer start before their original onset. The end cap keeps the line's own acoustic window |
 | 34 | Placement-layer overlap allowance for genuinely overlapping speakers | Simultaneous speakers serialized wrongly | allow_overlap for distinct speakers | in src/autodub |
 | 35 | 150 ms late-tolerance ceiling (`compute_hard_max_end`, strict/legacy policy) | Overlapping lines ran +450 ms late (items 48/50/51); `max()`/`min()` inversion (item 69) | post-check inside gap/overlap enforcement (Phase C port) | in src/autodub (`late_tolerance_ms`/`late_line_policy`); needs GPU validation in src/autodub |
 | 36 | Frame snapping + scene-cut avoidance | Dubbed lines crossed picture cuts / sat between frames | snap to frames; pull back or shift ≤0.35 s (`--no-scene-cuts`) | in src/autodub |
-| 37 | Global A/V `start_time` realignment | `-c copy` cuts kept source PTS → 1.88 s mouth drift | probe both streams, trim/pad to first video frame | in src/autodub |
-| 38 | Same-speaker turn merge (~1.0 s gap; different speakers never share a turn) | One sentence synthesized as several cues/voices | merge then expand timings back | in src/autodub |
+| 37 | Global A/V `start_time` realignment | `-c copy` cuts kept source PTS → 1.88 s mouth drift | probe both streams, trim/pad to first video frame | in src/autodub; extract still aligns the wav to the first video frame. Mux no longer pads that aligned mix a second time |
+| 38 | Same-speaker turn merge (~1.0 s gap; different speakers never share a turn) | One sentence synthesized as several cues/voices | merge then expand timings back | in src/autodub; each dubbed cue now keeps its own timestamp. Continuation is not inferred from punctuation |
 | 39 | Dialogue variants (tight/standard/expanded; ≤2 synths; rule or LLM `--llm-verify`) | A take missing its window had only one rewrite shot | variant generation + pre-rank + pick best | in src/autodub; rule tables English-only → ISSUE-104 |
 | 40 | Beat/pause-aware line splitting + genuine-pause reinsertion (≤0.6 s, room-tone fill) | Digital-zero holes (14.6 s in one window); dramatic beats lost | pause detect + capped reinsert | in src/autodub |
-| 41 | Per-take fit loop: silence-trim, internal-gap compress, runaway retry ≤2, intelligibility back-check | Runaway/hallucinated clips placed raw | guarded retry + pick best | in src/autodub |
+| 41 | Per-take fit loop: silence-trim, internal-gap compress, runaway retry ≤2, intelligibility back-check | Runaway/hallucinated clips placed raw | guarded retry + pick best | in src/autodub; a take far shorter than its words is now retried as a failed render |
 | 42 | — merged into #67 (the red `UNFILLED` mark was the scorecard's report format) | — | — | — |
 | 43 | Pre-TTS per-speaker syllable calibration | 3.00 takes/line → slow TTS | calibrate wps per speaker (1.83 takes/line) | deleted; replaced by src/autodub's per-line syllable-rate budgets (#24) |
 | 44 | `natural_pause` placement simulation + `--snap-mode`/`--scoring-mode`/`--retry-on-late`/`--debias-valence`/`--hybrid-tts` flags | Placement/emotion tuning knobs | CLI toggles | deleted |
@@ -104,8 +104,8 @@ the end of their theme with the next free number.
 
 | # | Feature/capability | Problem it solved | How it was solved | Today |
 |---|---|---|---|---|
-| 46 | Subtitle discovery: explicit `--subtitle`, sidecar, embedded track ranking, slice offsets | Needed reliable cue source | discovery + ranking | in src/autodub |
-| 47 | Track language verification before subtitle-first | Korean/mixed subs treated as English (and vice versa) | script + stopword detect → then verify | in src/autodub but **now unverified-accept** (`detect_text_language` abstains) → **ISSUE-104 `line_lang_router.py` draft built** |
+| 46 | Subtitle discovery: explicit `--subtitle`, sidecar, embedded track ranking, slice offsets | Needed reliable cue source | discovery + ranking | in src/autodub; a track whose tag is not the target language is kept as source text and translated from that tag language |
+| 47 | Track language verification before subtitle-first | Korean/mixed subs treated as English (and vice versa) | script + stopword detect → then verify | in src/autodub; `detect_text_language` still abstains, and ISSUE-104 `line_lang_router.py` is still a draft. A mistagged or untagged sidecar is kept as source text and translated. An explicit `--subtitle` file with no tag stays the chosen track |
 | 48 | Cue→vocal snapping at local energy minima, monotonic 1:1 binding | Midpoint splits ignored cue times / acoustics; 20 cues uncovered | snap to energy minima near cue bounds | in src/autodub |
 | 49 | Dash-dialogue cue split (`- Hi / - Hello` per speaker) | Two speakers voiced as one turn | per-speaker cue split | in src/autodub |
 | 50 | Subtitle offset + meaning crosscheck (ASR offset estimate; optional LaBSE check) | Track shifted / for another cut | offset estimate + untrusted-cue flag | in src/autodub; LaBSE optional, fake-tested → needs GPU validation |
@@ -123,7 +123,7 @@ the end of their theme with the next free number.
 | 57 | Fragment merge to 6–10 speakers (duration/line-count gates; minority class ≥2 lines + ≥1.5 s) | 40 invented speakers per 10-min clip | consolidation gates | in src/autodub |
 | 58 | Gender evidence fusion (F0 + F3 formant + text kinship terms + optional neural + face votes; disagreement → `speaker_evidence.json` / `speakers_needing_review`; `--speaker-overrides` forces label/merge) | Pitch-only gender swaps (shouted male→female, low female→male) | multi-voter fusion, abstain + flag | in src/autodub; kinship text voter deleted 1.18.0 → **ISSUE-104 `speaker_gender_voter.py` draft built**; neural/face voters fake-tested → needs GPU validation |
 | 59 | Age groups (child/teen/young adult/adult/senior; child pitch rule + LLM text voter + optional face ≥5 frames / neural) | "Child voice given to adult"; no age signal | fused voters | in src/autodub; needs GPU validation (unmeasured on real footage) |
-| 60 | Child-voice ban + F0 pitch clamps (adult ±2 st; child +6/+7 st) + global dialogue lift `--dialogue-pitch-semitones` (+0.8) | Female→child pitch (v3.3 rejected); child voice −6.8 st too deep | ban + formant-preserving pitch | in src/autodub |
+| 60 | Child-voice ban + F0 pitch clamps (adult ±2 st; child +6/+7 st) + global dialogue lift `--dialogue-pitch-semitones` (+0.8) | Female→child pitch (v3.3 rejected); child voice −6.8 st too deep | ban + formant-preserving pitch | in src/autodub; default pitch shift is 0, and F0 matching no longer shifts a take |
 | 61 | Post-TTS voice-identity gate (re-embed take, cosine own-vs-other chars, ≤2 rerenders through timing guard) | Take rendered with wrong character's voice (items 41/42) | `tts_identity_gate` port (Phase B) | in src/autodub (`_guard_voice_identity_takes`, `verify_tts_voice_identity` on); no-ops <2 embeddable refs; needs GPU validation |
 | 62 | Per-character stems: extract→analyze→dub→stack (VAD→WavLM-SV cluster→SepFormer→stems; user-designed rule 12) | Mixed-speaker audio poisoned per-line analysis; item-24 VAD regression (dropped bg line, swapped voice) | additive-only stems after voice-lock, `.copy()`+RNG snapshot | ported to `audio/char_stems.py` — **ported but unwired, ISSUE-102 pending GPU A/B** |
 | 63 | — merged into #62 (same capability, kept number for reference stability) | — | — | — |
@@ -139,7 +139,7 @@ the end of their theme with the next free number.
 
 | # | Feature/capability | Problem it solved | How it was solved | Today |
 |---|---|---|---|---|
-| 71 | 15-label emotion taxonomy + per-line `emotion`/`emotion_intensity` → TTS controls (Chatterbox exaggeration/cfg, IndexTTS vector) | Flat announcer reads | lexical cues + acoustic arousal + classifier | in src/autodub; KO/EN lexical cue lists deleted 1.18.0 → punctuation-only; **ISSUE-104 `emotion_tagger.py` draft built** |
+| 71 | 15-label emotion taxonomy + per-line `emotion`/`emotion_intensity` → TTS controls (Chatterbox exaggeration/cfg, IndexTTS vector) | Flat announcer reads | lexical cues + acoustic arousal + classifier | in src/autodub; KO/EN lexical cue lists deleted 1.18.0 → punctuation-only; **ISSUE-104 `emotion_tagger.py` draft built**. Whisper is applied only when the line is quiet relative to that speaker |
 | 72 | Speaker-relative acoustic intensity scoring (median-RMS, pitch std/slope, rate, `!`/interjections) | 0/119 lines tagged angry; shouts came out calm | acoustic + textual scoring (v8) | in src/autodub |
 | 73 | Multi-model emotion fusion (SenseVoice category → emotion2vec tiebreak → WavLM-dims intensity; confidence-gated polarity override `DIMS_OVERRIDE_MIN_VAL_Z=0.55`) | Two of three detectors never ran; dims override flipped confident labels w/o gate (items 26/65/70/76) | priority-chain fusion (Phase C port) | **ported but unwired** — `emotion_fusion.py` orphan (audit-confirmed; only its test imports it) |
 | 74 | audeering wav2vec2 A/D/V dims model (real learned arousal/valence) | Only hand-tuned arousal heuristic existed | model wrapper | **ported but unwired** — `audio/emotion_dims.py` (Phase C) |
@@ -164,7 +164,7 @@ the end of their theme with the next free number.
 | 88 | Edge-TTS | Free CPU-debug path | edge backend + per-language voice table | in src/autodub debug-only; voice table re-enabled 1.18.0 (F-063) |
 | 89 | — merged into #76 (same capability, kept number for reference stability) | — | — | — |
 | 90 | 4-gate best-of-N take selection (timing→back-ASR→identity→expression; `--rerank-n` origin) | Single take or duration-only pick | `select_best_of_n` merged with `pick_best_take` (Phase B) | in src/autodub, **wired but gates 2–4 unfed** → currently degrades to gate-1 duration ranking |
-| 91 | Runaway/hallucinated-take guard (word-count vs duration bounds, tighter-param retries) | Absurdly long/garbled takes placed | duration/runaway gate + retry | in src/autodub |
+| 91 | Runaway/hallucinated-take guard (word-count vs duration bounds, tighter-param retries) | Absurdly long/garbled takes placed | duration/runaway gate + retry | in src/autodub; also retries a take that is far shorter than the words |
 | 92 | Per-line take cache + content-fingerprint resume (`seg_XXXX.wav`) | Crash mid-Stage-5 = full redo | cached takes + resume | in src/autodub |
 | 93 | VRAM-sized parallel TTS worker pool (auto count, OOM step-down ~25%, resume unfinished) | 241 CUDA OOMs; per-line model reloads | worker pool + step-down | in src/autodub |
 | 94 | 1-word-line crash retry with safer punctuation/carrier variants | Chatterbox crashed on 1-word lines | retry phrasings | in src/autodub; English carrier phrases deleted 1.18.0 → **ISSUE-104 `llm_text_fit.py` draft built** |
@@ -180,16 +180,16 @@ the end of their theme with the next free number.
 | # | Feature/capability | Problem it solved | How it was solved | Today |
 |---|---|---|---|---|
 | 101 | 4-bus mix (Music `bass+other` / Percussive-SFX `drums`+non-speech vocal transients / Dialogue / room-tone ambience) | Raw `vocals.wav` re-added → 12.8 s Korean leaks; music pumping; crushed SFX | one Demucs pass → 4 buses | in src/autodub |
-| 102 | Vocal-bleed suppression (spectral gate, speech windows only, −12 dB floor) + mute original vocals on dubbed windows | Korean bleed at line starts/tails | vocal-aware gated suppression | in src/autodub |
+| 102 | Vocal-bleed suppression (spectral gate, speech windows only, −12 dB floor) + mute original vocals on dubbed windows | Korean bleed at line starts/tails | vocal-aware gated suppression | in src/autodub; in-window floor is now about −18 dB and windows are widened by 80 ms. GPU listen still open |
 | 103 | Three dialogue layers at original intensities (fg / bg-speech ~7–10 dB down / ambient bed) | Crowd layer missing or too loud | layered mix at measured levels | in src/autodub |
-| 104 | Cinema blend (spectrum match, air rolloff, early reflections, edge fades) | Dry studio-paste sound | per-clip acoustic blend | in src/autodub |
+| 104 | Cinema blend (spectrum match, air rolloff, early reflections, edge fades) | Dry studio-paste sound | per-clip acoustic blend | in src/autodub; default is off |
 | 105 | Room-tone fill for silent holes (quietest grain; no digital zeros) | −240 dB holes in windows/clips | room-tone fill | in src/autodub |
 | 106 | Non-speech vocal recovery (laughs/breaths/transients at unity on SFX bus) | Non-verbal sounds crushed by ducking | transient recovery bus | in src/autodub — the audio-level piece of "keep original" |
 | 107 | Segment-level non-verbal keep-original gate (wordless vocalisations never dubbed; `keep_original` policy; mixed word+vocalisation split) | Laughs/screams turned into words (items 40/53/60/73) | `nonverbal_gate.classify`/`split_mixed` | **LOST as built** — classifiers deleted; `discovery/nonverbal.py` is **wired but inert** pending ISSUE-56 decision; sub-span audio splicing never implemented anywhere → replacement = SenseVoice events + ISSUE-104 `line_lang_router` non-lexical flag + keep-original |
-| 108 | Per-line layer-by-layer QA (words/WER, length/frame timing, RMS/intensity, pitch/arousal/rate, layer overlap → `needs_resynth`) | QA passed wrong words/gender/timing | `compare_vocal_layers` per line | in src/autodub |
+| 108 | Per-line layer-by-layer QA (words/WER, length/frame timing, RMS/intensity, pitch/arousal/rate, layer overlap → `needs_resynth`) | QA passed wrong words/gender/timing | `compare_vocal_layers` per line | in src/autodub; timing and overlap still use planned cue windows, not the rendered wav length |
 | 109 | QA auto-repair (resynth on expressive backend w/ line emo ref, cleared-span splice + room tone + crossfade, rewrite `qa_report.json`) | Repairs left old tails / made mix worse | bounded resynth + clean splice | in src/autodub (`MAX_QA_RESYNTH` bounded) |
 | 110 | Post-TTS intelligibility back-check (faster-whisper tiny/base **multilingual per target lang**, WER/overlap, signal fallback) | Garbled takes shipped | back-ASR verify + retry | in src/autodub; extended any-target PR #91 |
-| 111 | `sync_report.json` (drift fail >0.25 s start / >0.35 s end, frame records, `speakers_needing_review`, flow data) + `qa_report.json` | No machine-checkable per-run evidence | structured reports | in src/autodub |
+| 111 | `sync_report.json` (drift fail >0.25 s start / >0.35 s end, frame records, `speakers_needing_review`, flow data) + `qa_report.json` | No machine-checkable per-run evidence | structured reports | in src/autodub; overlap audit flags same-speaker overlap only |
 | 112 | `flow_report` (per-minute dialogue level, music:dialogue ratio, voice switches, drift, clicks) | No whole-episode sanity view | per-minute metrics | in src/autodub; needs real-episode look |
 | 113 | Loudness: match source w/ **−23 LUFS floor**, linear two-pass, dialogue anchor (−20 dB shared lift, max +6 dB), drums ducked with bed, master bus (glue comp, −1 dBTP, equal-power fades) | −28.8 LUFS quiet output; pumping | floors + anchor + two-pass | in src/autodub |
 | 114 | Per-stem level matching to character's own track (removed −19.5 dB floor) + pitch-distance ≤4 st telemetry | Uniform level wrong per character; pitch drift untracked | per-stem target + telemetry | deleted; src/autodub equivalent = per-layer targets + active-speech RMS (LvlDiff column gone) |
@@ -215,7 +215,7 @@ the end of their theme with the next free number.
 | 129 | One-change ablation ladder R0–R5 | Isolate which change causes which effect | ladder harness (item 35) | deleted w/ tools; R0/R1 s3tokenizer dtype crash possibly still live — ISSUE-35 pending |
 | 130 | CPU preflight before every GPU launch (compile/import, dry run, disk, one cache per model) | Expensive GPU failures discovered late | `preflight_check.py` | **LOST** — deleted w/ tree; RUNPOD_GUIDE discipline covers partially |
 | 131 | Single-GPU rule (`cuda:0` pinning, `gpuCount:1`) | Same actor's intensity jumped across GPUs | strict pin | in src/autodub |
-| 132 | 4-bit NF4 quantized Qwen load (`AUTODUB_LLM_4BIT`) | 7B LLM VRAM pressure | NF4 load path | in src/autodub; load verified on A40 run, quality unverified |
+| 132 | 4-bit NF4 quantized Qwen load (`AUTODUB_LLM_4BIT`) | 7B LLM VRAM pressure | NF4 load path | in src/autodub; `AUTODUB_LLM_4BIT` and `AUTODUB_LLM_MODEL` are read. Load verified on A40 run, quality unverified |
 | 133 | Demucs CPU-input per-segment moves + OOM→CPU retry + honest fail (no silent source-mix fallback) | Whole-episode tensor → GPU OOM; silent Korean-mix fallback | chunked device moves | in src/autodub |
 | 134 | Speed research (vLLM continuous batching, `chatterbox-vllm`, 4-bit AWQ, cached speaker conditionals → <30 min/episode) | 161 min/episode | research doc | research-only — `ISSUES/ISSUE-7/SPEED_RESEARCH.md`; NF4 implemented in spirit (#132) |
 | 135 | `--gpu` cost estimate + RunPod stop/terminate REST helper | Forgotten billing | `cost.py` + `batch --auto-stop-pod` | in src/autodub |
@@ -250,6 +250,11 @@ the end of their theme with the next free number.
 | 154 | Generic naming rule (no version-baked/`_vN` filenames) | Cryptic `_v34`/`_v353` names hid meaning | AGENTS.md rule + renames | in repo (10 test filenames grandfathered, F-075) |
 | 155 | `ISSUES/ISSUE-*` preserved research (speed #7, emotion #13, multi-instance #14, affect-curve #45, stems design #102, nonverbal classifiers #56, LLM replacements #104) | Don't lose unimplemented work when deleting trees | registry folders | in repo |
 | 156 | "How audio is judged" methodology (scorecard gates vs listening) | No human ear in the loop | metrics-first judgment (HANDOFF §11) | docs retained; tools deleted (#67) |
+| 157 | Post-TTS per-take gender gate | A rendered take could flip gender after the speaker label was chosen | measure take gender, rerender on conflict, flag if still wrong | in src/autodub; needs GPU validation. After rewrites, a conflict is rerendered again, including from a same-gender line reference. A remaining conflict stays flagged for QA repair and is not marked PASS. The line is not silenced |
+| 158 | Mux length follows the video, without `-shortest` | Subtitle or audio ending early cut the dubbed video | clamp mux to probed video duration | in src/autodub |
+| 159 | Skip a tiny cue that repeats the previous line | A sliced track repeated one sentence in a window too short to speak | drop the repeated short cue before dubbing | in src/autodub |
+| 160 | Rendered-wav overlap check against the next timestamp | Planned end and stacked audio length can disagree after the ±8% stretch cap | compare fitted wav duration with the next line start | in src/autodub; the mixer and the foreground stem stop a wav at the next line start, and QA records a rendered overlap. GPU listen still open |
+| 161 | Original-vs-dub scoreboard in the v3.2 compare_metadata layout | Session-2 findings were hard to compare with the old two-video report | `ISSUES/ISSUE-107/SCOREBOARD_SESSION2.txt` kept as a reference | session-2 baseline was Core 5/50, 4 gender mismatches, and silent short replies. The owner will delete the scoreboard later. A new GPU dub still needs its own scoreboard |
 
 ---
 
@@ -290,4 +295,4 @@ Everything above whose honest status is **needs GPU validation** or
 - **Detector benchmark + model-selection flags** (#84), ablation ladder harness (#129), scorecard red-mark/UNFILLED report (#42), `--dialogues` JSON ingestion (#10), Silero-VAD audio-only discovery w/ per-span lang-ID (#9/#12).
 - **Static language heuristics** (script regexes, stopwords, kinship terms, emotion cue lists, meta-chatter patterns, English fitting tables, hallucination phrases, interjection lists, carrier phrases) — deliberately deleted 1.18.0; consumers abstain honestly; **LLM replacements all pending — ISSUE-104**.
 
-_Last updated 2026-12-31 (consolidated: dup rows merged, LOST→replacement links) against `fix/audit-followups` (VERSION 1.18.0), `main` @ `bf1c60a`. Claims marked `(unverified)` were not independently re-confirmed in code this pass._
+_Last updated 2027-01-01 against `cursor/session2-stack-timestamps-b017` (VERSION 1.18.4), based on `fix/audit-followups`. Row 38 now records per-cue timestamps. Row 161 records the session-2 scoreboard kept as a reference. Claims marked `(unverified)` were not independently re-confirmed in code this pass._

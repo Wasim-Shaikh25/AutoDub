@@ -10,6 +10,45 @@ and `NOTES.md`.
 of experimental, feature-by-feature work. This file starts a fresh, append-only ledger for
 every version released from here on, each with one clear explanation.
 
+### 1.18.4 — 2027-01-01
+
+**What this is**: remove script and punctuation helpers from timing, and keep the scoreboard out of the repo.
+
+- Each dubbed cue keeps its own timestamp. Turn merge no longer reads terminal punctuation or letter case.
+- Line pace uses spoken characters and the original acoustic window. Script syllable tables are gone.
+- The session-2 scoreboard is kept at `ISSUES/ISSUE-107/SCOREBOARD_SESSION2.txt` as a reference.
+
+### 1.18.3 — 2027-01-01
+
+**What this is**: keep the v3.2 timing rules where the session held two answers, and write the session-2 scoreboard.
+
+- Stretch and dialogue pitch default to 0 on settings, CLI, and the web UI. Rewrite attempts default to 3.
+- The foreground stem stops at the next line timestamp.
+- Gender is checked again after rewrites. A remaining conflict is flagged for QA repair.
+- The session-2 original-vs-dub scoreboard is kept as a reference in `ISSUES/ISSUE-107/SCOREBOARD_SESSION2.txt`.
+
+### 1.18.2 — 2027-01-01
+
+**What this is**: ISSUE-107 closes the remaining session gaps that code can close.
+
+- Lines no longer start before their original onset.
+- F0 matching no longer pitch-shifts a take.
+- The mixer stops a foreground wav at the next line's timestamp.
+- QA records a rendered wav that runs into the next line.
+- An untagged subtitle track is kept as source text when source and target differ.
+
+### 1.18.1 — 2027-01-01
+
+**What this is**: session-2 placement and mux fixes on the stacking timeline.
+
+- Finished same-speaker lines stay separate and are stacked at their own timestamps. Only an unfinished sentence merges into the next cue.
+- Mux no longer pads an already aligned mix by `video_start`, and no longer uses `-shortest`. Output length follows the video duration.
+- In-window vocal-bleed floor lowered from about -12 dB to about -18 dB, with a small window widen.
+- A Stage 5 take whose measured gender conflicts with the line is rerendered. QA gender repair drops a reference that conflicts with the original line.
+- A subtitle track whose container tag matches neither language is kept as source text and translated, including a mistagged embedded track. Translation uses that track language.
+- A tiny cue that repeats the previous line is not dubbed again. A take far shorter than its words is retried. Placement keeps a line's own acoustic window instead of crushing it into the leftover gap. Rewrite attempts default to 3, and dialogue pitch default is 0.
+- Whisper tagging is relative to the speaker's own level. `AUTODUB_LLM_MODEL` and `AUTODUB_LLM_4BIT` are read.
+
 ### 1.18.0 — 2026-12-31
 
 **Status: current stable**

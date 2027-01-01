@@ -1,6 +1,8 @@
 # ISSUE-106 — Session-1 dubbed-video defects
 
-**Status:** fixes **ported to `src/`** and validated by `tests_106_fixes.py` (10/10):
+**Status:** session-1 mix fixes ported. Session-2 fixes are in `src/` on this branch: finished lines stay on their own timestamps, mux keeps the aligned mix and the full video duration, the in-window bleed floor is lower, gender takes are rerendered, a mistagged subtitle track is translated instead of dropped, repeated short cues are skipped, crushed placements keep their own window, and rewrite/pitch/emotion/LLM env defaults follow the standing rules. GPU listen is still open.
+
+**Status before session 2:** fixes **ported to `src/`** and validated by `tests_106_fixes.py` (10/10):
 
 | Symptom | Port |
 |---|---|

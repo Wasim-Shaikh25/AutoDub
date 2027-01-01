@@ -52,6 +52,11 @@ def run_assemble(
             for seg in load_segments(work_dir)
             if seg.is_dubbed
         ]
+    # Widen each window slightly so onset and tail bleed stay inside the gate.
+    speech_windows = [
+        (max(0.0, float(start) - 0.08), float(end) + 0.08)
+        for start, end in speech_windows
+    ]
     other_stem = work_dir / "stage1" / "other.wav"
     if settings.bleed_suppress and bgm.exists() and vocals.exists() and speech_windows:
         raw_bgm = work_dir / "stage1" / "bgm_raw.wav"
