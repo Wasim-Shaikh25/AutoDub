@@ -510,6 +510,19 @@ def _resynthesize_failed_qa_segments(
                 continue
             speaker = str(fitted_item.get("speaker") or (original.speaker if original else "") or "")
             speaker_ref = Path(refs[speaker]) if speaker in refs else None
+            expected_gender = str(row.get("original_gender") or (original.gender if original else "") or "")
+            if "gender_mismatch" in set(row.get("reasons") or []) and speaker_ref and speaker_ref.exists():
+                from autodub.audio.diarize import estimate_wav_gender, genders_conflict
+
+                ref_gender, _ref_f0 = estimate_wav_gender(speaker_ref)
+                if genders_conflict(expected_gender, ref_gender):
+                    logger.warning(
+                        "QA gender repair for %s dropped a %s reference for a %s line",
+                        seg_id,
+                        ref_gender,
+                        expected_gender,
+                    )
+                    speaker_ref = None
             from autodub.stages.speakers import line_emotion_ref
 
             line_ref = line_emotion_ref(work_dir, seg_id)

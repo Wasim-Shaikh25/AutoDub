@@ -126,9 +126,11 @@ def is_continuation_cue(
     # Long dramatic silences stay split even for the same speaker.
     if gap > DRAMATIC_SILENCE_S:
         return False
-    if gap <= SAME_SPEAKER_TURN_GAP_S:
-        # Consecutive same-speaker cues with a natural pause up to ~1.0 s form
-        # one river-like turn when the delivery is semantically continuous.
+    # A finished line keeps its own timestamp and is stacked on its own.
+    # Merging "Yeah?" with the next reply "Sorry." made one clip, then the
+    # cue split left the reply window empty. Only an unfinished sentence
+    # continues into the next cue.
+    if gap <= SAME_SPEAKER_TURN_GAP_S and not has_terminal_punctuation(prev_text):
         return True
     if gap > float(max_gap_s):
         return False

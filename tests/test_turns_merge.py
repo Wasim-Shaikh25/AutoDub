@@ -23,14 +23,15 @@ def test_mid_sentence_cues_do_not_merge_across_speaker_ids():
         _cue(12, 17.0, 18.0, "His in-laws?", "SPEAKER_43"),
     ]
     turns, mapping = merge_speaker_turns(segs)
-    # Different speaker IDs stay split. The two SPEAKER_43 cues are 0.9 s apart,
-    # so they may merge under the 1.0 s same-speaker river-flow gap.
-    assert len(turns) == 3
+    # Different speaker IDs stay split. Finished same-speaker questions also
+    # stay on their own timestamps.
+    assert len(turns) == 4
     assert turns[0].cue_ids == ["seg_0009"]
     assert mapping["seg_0010"] == turns[1].id
     assert turns[1].speaker == "SPEAKER_14"
-    assert turns[2].speaker == "SPEAKER_43"
-    assert "His in-laws?" in turns[2].translated
+    assert turns[2].cue_ids == ["seg_0011"]
+    assert turns[3].cue_ids == ["seg_0012"]
+    assert "His in-laws?" in turns[3].translated
 
 
 def test_short_continuation_fragment_stays_with_same_speaker_only():
@@ -62,23 +63,22 @@ def test_long_pause_does_not_merge_even_without_period():
     assert len(turns) == 2
 
 
-def test_same_speaker_short_pause_merges_finished_sentences():
+def test_same_speaker_finished_replies_keep_their_own_timestamps():
     segs = [
         _cue(20, 30.0, 31.4, "We should leave now.", "SPEAKER_02"),
         _cue(21, 31.7, 33.1, "The car is already waiting.", "SPEAKER_02"),
         _cue(22, 33.4, 34.2, "Come on.", "SPEAKER_02"),
     ]
     turns, mapping = merge_speaker_turns(segs)
-    assert len(turns) == 1
-    assert turns[0].cue_ids == ["seg_0020", "seg_0021", "seg_0022"]
-    assert "car is already waiting" in turns[0].translated
-    assert mapping["seg_0021"] == turns[0].id
+    assert len(turns) == 3
+    assert [turn.cue_ids for turn in turns] == [["seg_0020"], ["seg_0021"], ["seg_0022"]]
+    assert mapping["seg_0021"] == "seg_0021"
 
 
-def test_same_speaker_gap_up_to_one_second_merges():
+def test_same_speaker_unfinished_sentence_still_merges():
     segs = [
-        _cue(40, 50.0, 51.2, "We should leave now.", "SPEAKER_02"),
-        _cue(41, 52.1, 53.4, "The car is already waiting.", "SPEAKER_02"),
+        _cue(40, 50.0, 51.2, "We should leave now", "SPEAKER_02"),
+        _cue(41, 52.1, 53.4, "because the car is waiting.", "SPEAKER_02"),
     ]
     turns, _ = merge_speaker_turns(segs)
     assert len(turns) == 1

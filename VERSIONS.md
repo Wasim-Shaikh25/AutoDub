@@ -10,6 +10,15 @@ and `NOTES.md`.
 of experimental, feature-by-feature work. This file starts a fresh, append-only ledger for
 every version released from here on, each with one clear explanation.
 
+### 1.18.1 — 2027-01-01
+
+**What this is**: session-2 placement and mux fixes on the stacking timeline.
+
+- Finished same-speaker lines stay separate and are stacked at their own timestamps. Only an unfinished sentence merges into the next cue.
+- Mux no longer pads an already aligned mix by `video_start`, and no longer uses `-shortest`. Output length follows the video duration.
+- In-window vocal-bleed floor lowered from about -12 dB to about -18 dB, with a small window widen.
+- A Stage 5 take whose measured gender conflicts with the line is rerendered. QA gender repair drops a reference that conflicts with the original line.
+
 ### 1.18.0 — 2026-12-31
 
 **Status: current stable**

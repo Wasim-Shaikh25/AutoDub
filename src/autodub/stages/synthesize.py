@@ -344,6 +344,13 @@ def run_synthesize(
             workers=workers,
             faults=faults,
         )
+        tts_owned = _guard_take_gender(
+            prepared,
+            settings,
+            cached_ids,
+            tts_owned,
+            faults=faults,
+        )
         _cache_finished_raw_lines(stage_dir, prepared, cached_ids)
 
         rewrite_items: list[dict] = []
@@ -2040,6 +2047,68 @@ def _guard_voice_identity_takes(
                 seg.id,
                 result.ledger.get("attempts"),
             )
+    return tts
+
+
+def take_gender_conflicts(path: Path, expected_gender: str) -> bool:
+    """True when a rendered take's measured gender conflicts with the line."""
+    measured, _f0 = estimate_wav_gender(path)
+    return genders_conflict(expected_gender, measured)
+
+
+def _guard_take_gender(
+    prepared: list[dict],
+    settings: Settings,
+    cached_ids: set[str],
+    tts: TTSBackend | None,
+    *,
+    faults: list[dict],
+) -> TTSBackend | None:
+    """Reject a take whose measured gender conflicts with the line, then rerender.
+
+    Unknown gender abstains. A line is never dropped: if every rerender still
+    conflicts, the previous take stays and the line is flagged.
+    """
+    for item in prepared:
+        raw_path = Path(item["raw_path"])
+        if not raw_path.exists():
+            continue
+        seg = item["seg"]
+        expected = str(getattr(seg, "gender", "") or "")
+        if not take_gender_conflicts(raw_path, expected):
+            item["tts_gender_gate"] = "PASS"
+            continue
+        accepted = False
+        for attempt in range(1, 3):
+            retry_path = raw_path.with_name(f"{seg.id}_gender{attempt}.wav")
+            retry_text = clean_tts_punctuation(item.get("text") or "")
+            job = _tts_job(item, retry_text, retry_path, settings, job_id=f"{seg.id}_gender{attempt}")
+            try:
+                retry_tts = tts or _cached_stage5_tts(settings)
+                tts = retry_tts
+                synthesize_jobs_parallel([job], settings, workers=1, tts=retry_tts)
+                _trim_wav_path(retry_path, item, settings)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Gender rerender %s for %s failed: %s", attempt, seg.id, exc)
+                faults.append(
+                    {
+                        "segment_id": seg.id,
+                        "stage": 5,
+                        "error": f"gender_rerender: {exc}",
+                        "fallback": "previous_take",
+                    }
+                )
+                break
+            if retry_path.exists() and not take_gender_conflicts(retry_path, expected):
+                shutil.copy2(retry_path, raw_path)
+                accepted = True
+                if seg.id in cached_ids:
+                    cached_ids.discard(seg.id)
+                    item.pop("cached", None)
+                break
+        item["tts_gender_gate"] = "PASS" if accepted else "FLAG"
+        if not accepted:
+            logger.warning("Gender gate FLAG for %s: take still conflicts with %s", seg.id, expected)
     return tts
 
 

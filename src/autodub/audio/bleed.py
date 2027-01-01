@@ -10,8 +10,9 @@ from autodub.audio.io import load_wav, save_wav, to_mono, to_stereo
 
 
 VOCAL_BAND_HZ = (150.0, 4000.0)
-# Gentle floor: about -12 dB, never the v8 -23 to -30.5 dB mid-band hole.
-GATE_FLOOR = 0.25
+# In-window floor: about -18 dB. The old -12 dB floor left most of the
+# speech-band ghost under dubbed lines. Still above the v8 -30 dB hole.
+GATE_FLOOR = 0.12
 
 
 def suppress_vocal_bleed(
@@ -27,7 +28,7 @@ def suppress_vocal_bleed(
     """Gently gate residual vocal bleed inside speech windows only.
 
     Acts only on frequency bins where the vocal stem dominates the BGM, with a
-    floor near -12 dB and smooth transitions so music stays rich at dialogue edges.
+    floor near -18 dB and smooth transitions so music stays rich at dialogue edges.
     """
     bgm_path = Path(bgm_path)
     vocals_path = Path(vocals_path)
@@ -119,7 +120,7 @@ def _vocal_aware_spectral_gate(
     norm = np.zeros(n + n_fft, dtype=np.float32)
     freqs = np.fft.rfftfreq(n_fft, d=1.0 / sr)
     band = (freqs >= VOCAL_BAND_HZ[0]) & (freqs <= VOCAL_BAND_HZ[1])
-    floor = float(np.clip(floor, 0.18, 0.55))
+    floor = float(np.clip(floor, 0.08, 0.55))
     for start in range(0, max(1, n - 1), hop):
         bgm_frame = np.zeros(n_fft, dtype=np.float32)
         voc_frame = np.zeros(n_fft, dtype=np.float32)

@@ -1,6 +1,8 @@
 # ISSUE-106 — Session-1 dubbed-video defects
 
-**Status:** fixes **ported to `src/`** and validated by `tests_106_fixes.py` (10/10):
+**Status:** session-1 mix fixes ported. Session-2 stacking fixes are in `src/` on this branch: finished lines stay on their own timestamps, mux keeps the aligned mix and the full video duration, the in-window bleed floor is lower, and a take whose measured gender conflicts with the line is rerendered.
+
+**Status before session 2:** fixes **ported to `src/`** and validated by `tests_106_fixes.py` (10/10):
 
 | Symptom | Port |
 |---|---|

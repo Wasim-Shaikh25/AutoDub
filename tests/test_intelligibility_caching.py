@@ -196,9 +196,9 @@ def test_same_speaker_turn_merge_collapses_short_pauses():
         _cue(4, 5.2, 6.0, "Who are you?", "SPEAKER_02"),
     ]
     turns, _ = merge_speaker_turns(segs)
-    assert len(turns) == 2
-    assert turns[0].cue_ids == ["seg_0001", "seg_0002", "seg_0003"]
-    assert turns[1].translated == "Who are you?"
+    assert len(turns) == 4
+    assert [turn.cue_ids for turn in turns] == [["seg_0001"], ["seg_0002"], ["seg_0003"], ["seg_0004"]]
+    assert turns[3].translated == "Who are you?"
 
 
 def test_stage6_qa_reuses_cached_asr_and_finishes_quickly(tmp_path: Path, monkeypatch):
