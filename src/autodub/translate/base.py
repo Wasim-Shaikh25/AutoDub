@@ -128,14 +128,17 @@ def upfront_budgets(duration_s: float, words_per_second: float | None = None) ->
     return target_word_budget(duration_s, rate), target_char_budget(duration_s, rate)
 
 
-def compress_target_text(text: str, duration_s: float, *, target_lang: str) -> str:
-    """Shorten a line for its window.
+def compress_target_text(text: str, duration_s: float, *, target_lang: str, adapter=None) -> str:
+    """Shorten a line for its window with the LLM adapter, in the target language.
 
-    The per-language filler/protected word lists this used were removed --
-    static tables silently mis-gated other languages; ISSUES/ISSUE-104 tracks
-    the LLM-based dynamic replacement. Until then it returns ``text`` stripped.
+    With no adapter the line is returned unchanged. No word list is applied.
     """
-    return (text or "").strip()
+    from autodub.lang_llm import current_language_adapter, fit_text_to_window
+
+    adapter = current_language_adapter() if adapter is None else adapter
+    if adapter is None:
+        return (text or "").strip()
+    return fit_text_to_window(text, duration_s, target_lang, adapter, "compress")
 
 
 def condense_to_window(
@@ -154,6 +157,13 @@ def condense_to_window(
         return original
     if _fits_upfront_budget(original, duration_s, words_per_second):
         return original
+    from autodub.lang_llm import current_language_adapter, fit_text_to_window
+
+    adapter = current_language_adapter()
+    if adapter is not None:
+        fitted = fit_text_to_window(original, duration_s, target_lang, adapter, "condense")
+        if fitted and fitted != original:
+            return fitted
     return _clean_dangling_punct(original) or original
 
 
@@ -180,4 +190,9 @@ def expand_target_text(
     static tables stamped fixed phrases onto another language's text;
     ISSUES/ISSUE-104 tracks the LLM-based replacement. Until then it
     returns ``text`` stripped."""
-    return (text or "").strip() or text
+    from autodub.lang_llm import current_language_adapter, fit_text_to_window
+
+    adapter = current_language_adapter()
+    if adapter is None:
+        return (text or "").strip() or text
+    return fit_text_to_window(text, duration_s, target_lang, adapter, "expand")

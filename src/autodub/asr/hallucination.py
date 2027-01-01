@@ -5,9 +5,7 @@ from __future__ import annotations
 import re
 from typing import Iterable
 
-from autodub.languages import normalize_lang
 from autodub.models import DialogueSegment
-from autodub.subtitles.parse import detect_text_language
 
 # Production Whisper confidence gates. A segment is dropped when any metric
 # crosses the bound: no_speech_prob > 0.65, avg_logprob < -1.2, compression_ratio > 2.4.
@@ -107,21 +105,15 @@ def filter_hallucinated_segments(
     return kept, dropped
 
 
-def looks_like_source_language(text: str, source_lang: str, target_lang: str) -> bool:
-    """True when `text` is still written in the source language."""
-    raw = (text or "").strip()
-    if not raw:
-        return False
-    src = normalize_lang(source_lang)
-    tgt = normalize_lang(target_lang)
-    if src == tgt:
-        return False
-    detected = detect_text_language(raw)
-    if detected and detected == src and detected != tgt:
-        return True
-    # Script-range leak rules were removed (regex heuristics silently mis-gated
-    # other languages) -- ISSUES/ISSUE-104 tracks the LLM-based replacement.
-    return False
+def looks_like_source_language(text: str, source_lang: str, target_lang: str, adapter=None) -> bool:
+    """True when the bound LLM adapter says `text` is still in the source language.
+
+    With no adapter the check abstains and returns False. No script table or
+    word list is consulted.
+    """
+    from autodub.lang_llm import check_source_language_leak
+
+    return check_source_language_leak(text, source_lang, target_lang, adapter)
 
 
 def _is_repeated_phrase_loop(text: str) -> bool:
@@ -169,7 +161,6 @@ def _is_nonsense_token(token: str) -> bool:
         return True
     if _REPEAT_SYLLABLE_RE.match(compact):
         return True
-    # ≥3 chars drawn from ≤2 unique characters is a loop in any script.
-    if len(compact) >= 3 and len(set(compact)) <= 2:
-        return True
+    # A short word with two distinct letters is ordinary speech in many
+    # languages. Only a repeated character or a repeated syllable is a loop.
     return False

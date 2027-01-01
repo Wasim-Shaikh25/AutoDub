@@ -68,6 +68,7 @@ def mix_timeline(
     drums_path: Path | None = None,
     bass_path: Path | None = None,
     other_path: Path | None = None,
+    cleaned_bed: bool = False,
     foreground_clips: list[tuple[float, Path]] | None = None,
     background_clips: list[tuple[float, Path]] | None = None,
     clip_fade_ms: int = 12,
@@ -114,8 +115,12 @@ def mix_timeline(
     bed = np.zeros((total_frames, 2), dtype=np.float32)
     music = load_optional_stem(bass_path, total_frames, sr)
     other = load_optional_stem(other_path, total_frames, sr)
-    used_split_stems = music is not None or other is not None
-    if used_split_stems:
+    used_split_stems = (music is not None or other is not None) and not cleaned_bed
+    if cleaned_bed:
+        # Bleed suppression already cleaned the full background. Raw split stems
+        # still carry the vocal ghost, so the cleaned bed is the mix source.
+        bed[: bgm.shape[0]] = bgm[:total_frames]
+    elif used_split_stems:
         if music is not None:
             bed += music
         if other is not None:

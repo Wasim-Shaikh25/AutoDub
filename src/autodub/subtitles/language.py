@@ -71,6 +71,7 @@ def verify_cues_language(
     tagged_language: str = "",
     sample_limit: int = 24,
     min_share: float = 0.55,
+    llm_adapter=None,
 ) -> LanguageCheck:
     texts = [_cue_text(item) for item in cues]
     texts = [t for t in texts if t.strip()]
@@ -85,6 +86,35 @@ def verify_cues_language(
     if not sample:
         check.reason = "no usable cue text to verify"
         return check
+
+    if llm_adapter is not None:
+        from autodub.lang_llm import route_lines
+
+        routed = route_lines(sample, (source, expected), llm_adapter)
+        labels = [str(item.get("lang") or "") for item in routed if item.get("lang") not in {"", "und"}]
+        if labels:
+            detected_votes = Counter(labels)
+            check.detected_language = detected_votes.most_common(1)[0][0]
+            target_hits = sum(1 for label in labels if label == expected)
+            source_hits = sum(1 for label in labels if source and label == source and label != expected)
+            check.target_share = target_hits / len(sample)
+            check.source_share = source_hits / len(sample)
+            if check.target_share >= min_share:
+                check.matched = True
+                check.accepted_as = "target"
+                check.reason = (
+                    f"LLM language labels match target {expected} "
+                    f"({check.target_share:.0%} of {len(sample)} sampled cues)"
+                )
+                return check
+            if source and check.source_share >= min_share:
+                check.matched = False
+                check.accepted_as = "source"
+                check.reason = (
+                    f"LLM language labels match source {source}, not target {expected} "
+                    f"({check.source_share:.0%} of sampled cues)"
+                )
+                return check
 
     detected_votes = Counter(detect_text_language(text) or "und" for text in sample)
     check.detected_language = detected_votes.most_common(1)[0][0]

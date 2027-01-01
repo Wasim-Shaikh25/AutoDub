@@ -513,8 +513,13 @@ def mux_video(video: Path, audio: Path, output: Path, subtitle: Path | None = No
         "0",
         "-muxdelay",
         "0",
-        "-shortest",
     ]
+    try:
+        video_dur = probe_duration(video)
+        if video_dur > 0:
+            args.extend(["-t", f"{video_dur:.3f}"])
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Could not probe video duration for mux (%s)", exc)
     if subtitle and Path(subtitle).exists():
         args.extend(["-i", str(subtitle), "-map", "2:0", "-c:s", subtitle_codec_for_container(output)])
     args.append(str(output))
@@ -567,8 +572,13 @@ def _mux_video_reencode(
         "192k",
         "-avoid_negative_ts",
         "make_zero",
-        "-shortest",
     ]
+    try:
+        video_dur = probe_duration(video)
+        if video_dur > 0:
+            args.extend(["-t", f"{video_dur:.3f}"])
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Could not probe video duration for re-encode mux (%s)", exc)
     if encoder == "h264_nvenc":
         args.extend(["-preset", "p4", "-cq", "19"])
     else:

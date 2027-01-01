@@ -96,8 +96,20 @@ def verify_translation_line(
 
     if _is_repetition_loop(text):
         return VerificationResult(False, text=text, reason="repetition", raw=raw)
-    if looks_like_source_language(text, source_lang, target_lang):
+    if looks_like_source_language(text, source_lang, target_lang, llm_adapter):
         return VerificationResult(False, text=text, reason="source_language", raw=raw)
+    if llm_adapter is not None:
+        from autodub.lang_llm import check_translation_candidate
+
+        llm_reason = check_translation_candidate(
+            text,
+            source_text=source_text,
+            source_lang=source_lang,
+            target_lang=target_lang,
+            adapter=llm_adapter,
+        )
+        if llm_reason:
+            return VerificationResult(False, text=text, reason=llm_reason, raw=raw)
     # The detected-vs-source/target checks that used to live here (including the
     # short-interjection exception below them) depended on detect_text_language()
     # returning a real code. It now always abstains ("", ISSUE-104), which made both

@@ -1,6 +1,6 @@
 # ISSUE-106 — Session-1 dubbed-video defects
 
-**Status:** audit complete — six reports written (3 defect + 3 feature-coverage), fixes staged next (no `src/` ports yet, per repo rule).
+**Status:** code fixes landed for the dead bleed-clean mix, default cinema slapback, hard-looped room grain, and subtitle-truncated mux. Gender text votes now use the ISSUE-104 LLM voter when an adapter is present. Speed-lever drafts are staged in this folder. Pitch-distance scoring and a GPU listen are still open.
 
 ## Owner listen notes (`dense.dubbed.mkv`, 10-min K2 window, 2026-12-31 pod run)
 

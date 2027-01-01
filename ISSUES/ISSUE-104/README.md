@@ -11,13 +11,13 @@ requires (e.g. `languages.py` code/voice maps) and the TTS control vocabulary
 deprecates once `emo_text`-style free-form emotion conditioning lands (ISSUE-45).
 
 ## Status
-**WIP — replacement drafts built, stub-tested, awaiting live-LLM/GPU validation.**
+**Ported into `src/autodub/lang_llm.py` and wired into subtitle discovery, translation verify, ASR correction, text fit, emotion tagging, and gender text votes.** Live answer quality still needs a real-adapter GPU listen. Without an adapter every check abstains. Prompts name only the job's source and target language.
 The static approximations below were deleted in the language-agnostic cleanup
 (feature/clean-versioning). Their consumers abstain honestly. This folder now
-holds integration-ready draft modules implementing each replacement as an LLM
-call via `translate/llm_adapter` (`complete_json`, strict-JSON contracts,
-honest abstain/fallback on any failure). Per the ISSUES/ workflow they are not
-wired into `src/` yet — that is step 4, gated on a real-adapter validation run.
+holds the draft modules that were ported into `src/autodub/lang_llm.py`.
+Each replacement is an LLM call via `translate/llm_adapter` (`complete_json`,
+strict-JSON contracts, honest abstain/fallback on any failure). A real-adapter
+GPU listen is still required for answer quality.
 
 Each module imports `autodub` via `PYTHONPATH=src` (with a self-locating
 `sys.path` bootstrap so it also runs without the env var), has a docstring

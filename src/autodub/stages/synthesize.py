@@ -197,6 +197,10 @@ def run_synthesize(
     start_time: float = 0.0,
 ) -> dict:
     apply_llm_vram_guard(settings)
+    from autodub.lang_llm import set_language_adapter
+    from autodub.translate.llm_adapter import build_llm_adapter
+
+    set_language_adapter(None if settings.backend == "stub" else build_llm_adapter(settings))
     all_segments = sanitize_segments(load_translated(work_dir))
     from autodub.stages.qa import repair_translations_before_tts
 

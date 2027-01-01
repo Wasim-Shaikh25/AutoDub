@@ -31,7 +31,8 @@ def test_hallucination_phrase_and_credit_guards():
     # guards now only catch structural loops; confidence-metric drops unchanged.
     assert not is_hallucinated_text("한글자막 by 한효정")
     assert not is_hallucinated_text("다음 영상에서 만나요.")
-    assert is_hallucinated_text("리이이")  # repeated-syllable loop still caught
+    assert not is_hallucinated_text("리이이")  # two-letter stretch is left for the LLM corrector
+    assert is_hallucinated_text("아아아")  # one character repeated is still a loop
     assert not is_hallucinated_text("Thanks for watching")
     assert not is_hallucinated_text("사랑합니다.")
     segs = [

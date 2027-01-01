@@ -56,7 +56,7 @@ def classify_vocal_layers(
             asr_max_no_speech=asr_max_no_speech,
         )
         quieter = (fg_level_db - energy_db) >= quieter_than_fg_db
-        if not intelligible:
+        if updated.is_nonverbal or not intelligible:
             layer = LAYER_AMBIENT_BED
         elif snr >= fg_snr_db and updated.duration >= min_foreground_s and not quieter:
             layer = LAYER_FOREGROUND

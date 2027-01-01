@@ -138,14 +138,16 @@ def build_optional_voters(settings, video=None) -> list:
 
 # --- text evidence -------------------------------------------------------------
 
-def text_gender_votes(texts: list[str], *, lang: str = "") -> tuple[int, int]:
-    """Count (female_hits, male_hits) from source-language address terms.
+def text_gender_votes(texts: list[str], *, lang: str = "", adapter=None) -> tuple[int, int]:
+    """Count (female_hits, male_hits) from the speaker's own lines via the LLM.
 
-    The static kinship-term tables were removed (they were Korean-only and
-    silently contributed zero votes elsewhere) -- ISSUES/ISSUE-104 tracks an
-    LLM-based dynamic replacement. Until then this voter abstains.
+    With no adapter the voter abstains. No kinship-term table is consulted.
     """
-    return 0, 0
+    from autodub.lang_llm import current_language_adapter, llm_text_gender_votes
+
+    adapter = current_language_adapter() if adapter is None else adapter
+    votes = llm_text_gender_votes(texts, lang, adapter)
+    return int(votes.get("female") or 0), int(votes.get("male") or 0)
 
 
 # --- formant evidence ----------------------------------------------------------
@@ -273,6 +275,7 @@ def fuse_speaker_gender(
     f0_gender: str,
     f0_hz: float,
     source_lang: str = "",
+    llm_adapter=None,
 ) -> GenderDecision:
     votes: list[Vote] = []
     clean_s = float(sum(s.duration for s in segs if s.duration >= 0.9)) or float(sum(s.duration for s in segs))
@@ -285,7 +288,7 @@ def fuse_speaker_gender(
     fv = formant_vote(audio, sr) if audio.size else None
     if fv is not None:
         votes.append(fv)
-    female_hits, male_hits = text_gender_votes([s.text for s in segs], lang=source_lang)
+    female_hits, male_hits = text_gender_votes([s.text for s in segs], lang=source_lang, adapter=llm_adapter)
     if female_hits:
         votes.append(Vote("text", GENDER_FEMALE, min(3.0, float(female_hits)), f"{female_hits} female address term(s)"))
     if male_hits:
@@ -325,12 +328,13 @@ def fuse_all_speakers(
     *,
     f0_by_speaker: dict[str, tuple[str, float]],
     source_lang: str = "",
+    llm_adapter=None,
 ) -> dict[str, GenderDecision]:
     decisions: dict[str, GenderDecision] = {}
     for speaker, segs in groups.items():
         f0_gender, f0_hz = f0_by_speaker.get(speaker, (GENDER_UNKNOWN, 0.0))
         decision = fuse_speaker_gender(
-            speaker, segs, mono, sr, f0_gender=f0_gender, f0_hz=f0_hz, source_lang=source_lang
+            speaker, segs, mono, sr, f0_gender=f0_gender, f0_hz=f0_hz, source_lang=source_lang, llm_adapter=llm_adapter
         )
         decisions[speaker] = decision
         if decision.gender != GENDER_UNKNOWN:

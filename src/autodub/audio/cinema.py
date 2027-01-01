@@ -22,6 +22,7 @@ def blend_clip_for_cinema(
     room: float | None = None,
     reference_audio: np.ndarray | None = None,
     reference_sr: int | None = None,
+    early_reflections: bool = False,
 ) -> Path:
     """Match spectrum to the original stem, add light room, and fade edges."""
     audio, sr = load_wav(clip_path)
@@ -61,7 +62,10 @@ def blend_clip_for_cinema(
         channel = stereo[:, ch]
         matched = match_spectrum(channel, mono_ref, sample_rate) if mono_ref is not None else channel
         softened = rolloff_air(matched, sample_rate, amount=air_amount)
-        blended[:, ch] = add_early_reflections(softened, sample_rate, wet=wet, delay_ms=delay_ms)
+        if early_reflections:
+            blended[:, ch] = add_early_reflections(softened, sample_rate, wet=wet, delay_ms=delay_ms)
+        else:
+            blended[:, ch] = softened
     faded = apply_edge_fades(blended, sample_rate, fade_ms=fade_ms)
     peak = float(np.max(np.abs(faded))) if faded.size else 0.0
     if peak > 0.99:

@@ -62,6 +62,10 @@ def run_qa_repair(
     media_duration: float | None = None,
 ) -> dict:
     """Audit the dubbed mix against the original and repair local faults."""
+    from autodub.lang_llm import set_language_adapter
+    from autodub.translate.llm_adapter import build_llm_adapter
+
+    set_language_adapter(None if settings.backend == "stub" else build_llm_adapter(settings))
     stage_dir = work_dir / "stage6"
     stage_dir.mkdir(parents=True, exist_ok=True)
     output_dir.mkdir(parents=True, exist_ok=True)

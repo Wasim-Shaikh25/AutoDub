@@ -433,7 +433,9 @@ def _fuse_genders(
         known = [_norm_gender(s.gender) for s in segs if _norm_gender(s.gender) != GENDER_UNKNOWN]
         f0s = [float(s.median_f0_hz) for s in segs if float(s.median_f0_hz or 0.0) > 0.0]
         f0_by_speaker[speaker] = (_majority(known) if known else GENDER_UNKNOWN, float(np.median(f0s)) if f0s else 0.0)
-    decisions = fuse_all_speakers(groups, mono, sr, f0_by_speaker=f0_by_speaker, source_lang=source_lang)
+    decisions = fuse_all_speakers(
+        groups, mono, sr, f0_by_speaker=f0_by_speaker, source_lang=source_lang, llm_adapter=llm_adapter
+    )
     if evidence_out is not None:
         evidence_out.update({speaker: d.to_dict() for speaker, d in decisions.items()})
     if not estimate_age:

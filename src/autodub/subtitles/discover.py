@@ -26,6 +26,7 @@ def discover_subtitles(
     explicit: Path | str | None = None,
     work_dir: Path | None = None,
     enabled: bool = True,
+    llm_adapter=None,
 ) -> SubtitleDiscovery:
     if not enabled:
         return SubtitleDiscovery()
@@ -33,7 +34,7 @@ def discover_subtitles(
     if explicit:
         path = Path(explicit)
         if path.exists():
-            found = _from_file(path, source_lang, target_lang, source="explicit")
+            found = _from_file(path, source_lang, target_lang, source="explicit", llm_adapter=llm_adapter)
             if found.usable:
                 return found
             logger.warning(
@@ -44,7 +45,7 @@ def discover_subtitles(
         else:
             logger.warning("Explicit subtitle file not found: %s", path)
 
-    sidecar = find_sidecar(video, source_lang=source_lang, target_lang=target_lang)
+    sidecar = find_sidecar(video, source_lang=source_lang, target_lang=target_lang, llm_adapter=llm_adapter)
     if sidecar:
         return _apply_slice_offset(sidecar, video)
 
@@ -53,13 +54,14 @@ def discover_subtitles(
         source_lang=source_lang,
         target_lang=target_lang,
         work_dir=work_dir or video.parent,
+        llm_adapter=llm_adapter,
     )
     if embedded:
         return embedded
     return SubtitleDiscovery()
 
 
-def find_sidecar(video: Path, *, source_lang: str, target_lang: str) -> SubtitleDiscovery | None:
+def find_sidecar(video: Path, *, source_lang: str, target_lang: str, llm_adapter=None) -> SubtitleDiscovery | None:
     video = Path(video)
     stem = video.stem
     parent = video.parent
@@ -105,6 +107,7 @@ def find_sidecar(video: Path, *, source_lang: str, target_lang: str) -> Subtitle
             target_lang,
             source_lang=source_lang,
             tagged_language=tagged,
+            llm_adapter=llm_adapter,
         )
         if check.accepted_as == "target":
             ranked.append((0, path, target_lang))
@@ -121,7 +124,7 @@ def find_sidecar(video: Path, *, source_lang: str, target_lang: str) -> Subtitle
     ranked.sort(key=lambda item: (item[0], item[1].name))
     _priority, path, lang = ranked[0]
     source = "sidecar"
-    return _from_file(path, source_lang, target_lang, source=source, language_hint=lang)
+    return _from_file(path, source_lang, target_lang, source=source, language_hint=lang, llm_adapter=llm_adapter)
 
 
 def probe_subtitle_streams(video: Path) -> list[dict]:
@@ -184,6 +187,7 @@ def extract_embedded_subtitles(
     target_lang: str,
     work_dir: Path,
     streams: list[dict] | None = None,
+    llm_adapter=None,
 ) -> SubtitleDiscovery | None:
     streams = streams if streams is not None else probe_subtitle_streams(video)
     if not streams:
@@ -207,6 +211,7 @@ def extract_embedded_subtitles(
             language_hint=chosen.get("language") or "",
             stream_index=int(chosen["index"]),
             role_hint=None,
+            llm_adapter=llm_adapter,
         )
         check = discovery.language_check or {}
         if discovery.usable and discovery.is_target:
@@ -270,6 +275,7 @@ def _from_file(
     language_hint: str = "",
     stream_index: int | None = None,
     role_hint: str | None = None,
+    llm_adapter=None,
 ) -> SubtitleDiscovery:
     cues = parse_subtitle_file(path)
     tagged = _normalize_lang(language_hint) or _lang_from_name(path, source_lang, target_lang)
@@ -278,6 +284,7 @@ def _from_file(
         target_lang,
         source_lang=source_lang,
         tagged_language=tagged or language_hint,
+        llm_adapter=llm_adapter,
     )
     role = check.accepted_as
     language = _normalize_lang(target_lang) if role == "target" else (

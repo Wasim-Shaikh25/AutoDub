@@ -58,6 +58,29 @@ def run_transcribe(
         )
 
     segments = split_on_internal_pauses(segments, pause_s=settings.pause_split_s)
+    language_adapter = None
+    if settings.backend != "stub":
+        from autodub.lang_llm import correct_transcript_segments, set_language_adapter
+        from autodub.translate.llm_adapter import build_llm_adapter
+
+        language_adapter = build_llm_adapter(settings)
+        set_language_adapter(language_adapter)
+        if language_adapter is not None:
+            corrected = correct_transcript_segments(
+                [seg.to_dict() for seg in segments],
+                settings.source_lang or source_lang,
+                language_adapter,
+            )
+            updated_segments = []
+            for seg, row in zip(segments, corrected):
+                info = row.get("correction") or {}
+                seg.text = str(row.get("text") or seg.text)
+                if info.get("nonlexical") or info.get("drop_candidate"):
+                    seg.is_nonverbal = bool(info.get("nonlexical"))
+                    seg.layer = "ambient_bed"
+                    seg.role = "ambient_bed"
+                updated_segments.append(seg)
+            segments = updated_segments
     asr_before = len(segments)
     segments, dropped_hallucinations = filter_hallucinated_segments(
         segments,
@@ -108,6 +131,7 @@ def run_transcribe(
             explicit=settings.subtitle_path,
             work_dir=stage_dir,
             enabled=True,
+            llm_adapter=language_adapter,
         )
         discovery_meta = discovery.to_dict()
         crosscheck_report = {"offset": {}, "untrusted_ids": []}

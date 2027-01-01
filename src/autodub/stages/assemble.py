@@ -159,6 +159,7 @@ def run_assemble(
         drums_path=work_dir / "stage1" / "drums.wav",
         bass_path=work_dir / "stage1" / "bass.wav",
         other_path=work_dir / "stage1" / "other.wav",
+        cleaned_bed=Path(bgm).name == "bgm_clean.wav",
     )
 
     fg_stem = stage_dir / "dubbed_fg_vocals.wav"

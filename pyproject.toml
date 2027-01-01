@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "auto-dub"
-version = "1.18.0"
+version = "1.19.0"
 description = "Autonomous GPU-accelerated AI video dubbing pipeline for long-form video"
 readme = "README.md"
 requires-python = ">=3.10"

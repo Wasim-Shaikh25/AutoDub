@@ -141,8 +141,25 @@ def _quietest_grain(
 def _loop_grain(grain: np.ndarray, n_samples: int) -> np.ndarray:
     if grain.shape[0] >= n_samples:
         return grain[:n_samples].copy()
-    reps = int(np.ceil(n_samples / max(1, grain.shape[0])))
-    tiled = np.concatenate([grain] * reps, axis=0)[:n_samples]
+    # Crossfade each repeat so a short grain does not click into a hard loop.
+    fade = min(max(1, grain.shape[0] // 8), max(1, int(0.02 * max(grain.shape[0], 1))))
+    fade = min(fade, max(1, grain.shape[0] // 2))
+    pieces = [grain]
+    filled = grain.shape[0]
+    while filled < n_samples:
+        nxt = grain.copy()
+        prev = pieces[-1]
+        overlap = min(fade, prev.shape[0], nxt.shape[0])
+        if overlap > 1:
+            ramp = np.linspace(0.0, 1.0, overlap, dtype=np.float32)[:, None]
+            prev[-overlap:] = prev[-overlap:] * (1.0 - ramp) + nxt[:overlap] * ramp
+            pieces[-1] = prev
+            pieces.append(nxt[overlap:])
+            filled += nxt.shape[0] - overlap
+        else:
+            pieces.append(nxt)
+            filled += nxt.shape[0]
+    tiled = np.concatenate(pieces, axis=0)[:n_samples]
     return tiled.astype(np.float32)
 
 

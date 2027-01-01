@@ -10,6 +10,16 @@ and `NOTES.md`.
 of experimental, feature-by-feature work. This file starts a fresh, append-only ledger for
 every version released from here on, each with one clear explanation.
 
+### 1.19.0 — 2027-01-01
+
+**Status: current**
+
+**What this is**: ISSUE-104 language checks are wired through `src/autodub/lang_llm.py`. Subtitle language, source-language leaks, translation facts, ASR correction, text fitting, emotion tags, and gender text votes ask the LLM about the job's source and target language. No word lists or script tables were restored. With no adapter, each check still abstains.
+
+ISSUE-106 mix fixes: after bleed suppression the mix uses `bgm_clean.wav` instead of the raw split stems, cinema early reflections are off unless requested, room-tone repeats are crossfaded, and mux length follows the video duration.
+
+**Verification**: `pytest tests -q` — 481 passed, 17 skipped. ISSUE-104 draft self-test 18/18. A real-adapter GPU listen is still required for answer quality, pitch, and the remaining session-1 notes.
+
 ### 1.18.0 — 2026-12-31
 
 **Status: current stable**

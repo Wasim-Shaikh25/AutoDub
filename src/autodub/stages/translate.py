@@ -36,6 +36,11 @@ def run_translate(
     requested_verify = settings.llm_verify
     one_shot_requested = bool(settings.one_shot_llm or settings.translator == "llm")
     apply_llm_vram_guard(settings)
+    from autodub.lang_llm import set_language_adapter, tag_emotion
+    from autodub.translate.llm_adapter import build_llm_adapter
+
+    language_adapter = None if settings.backend == "stub" else build_llm_adapter(settings)
+    set_language_adapter(language_adapter)
     segments = load_segments(work_dir)
     meta = load_subtitle_meta(work_dir)
     target_subs = str(meta.get("subtitle_mode") or "none") in {"external_target", "embedded_target"}
@@ -181,9 +186,9 @@ def run_translate(
                 existing = (seg.translated or "").strip()
                 updated = DialogueSegment.from_dict(seg.to_dict())
                 updated.translated = existing
-                tag = infer_emotion_offline(updated.translated, lang=settings.target_lang)
-                updated.emotion = tag.emotion
-                updated.emotion_intensity = tag.intensity
+                tagged = tag_emotion(updated.translated, None, language_adapter)
+                updated.emotion = tagged["label"]
+                updated.emotion_intensity = tagged["intensity"]
                 translated.append(updated)
                 logger.info("Using target subtitle for %s: %s", seg.id, updated.translated)
                 continue
