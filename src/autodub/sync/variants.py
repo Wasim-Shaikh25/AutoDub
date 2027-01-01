@@ -15,7 +15,7 @@ import logging
 import re
 from dataclasses import dataclass
 
-from autodub.sync.length import count_syllables
+from autodub.sync.length import spoken_characters
 
 logger = logging.getLogger(__name__)
 
@@ -28,13 +28,11 @@ class DialogueVariant:
 
 
 def estimate_syllables(text: str) -> int:
-    # Was a Latin-only vowel-group count: any non-Latin target scored 0, which floored
-    # predicted_duration at 0.12s and made variant ranking meaningless. Delegates to the
-    # script-aware count_syllables; contract kept: 0 for empty text, >=1 otherwise.
+    """Script-neutral length for duration ranking. Counts spoken characters."""
     value = (text or "").strip()
     if not value:
         return 0
-    return max(1, count_syllables(value))
+    return max(1, len(spoken_characters(value)))
 
 
 def predicted_duration(text: str, *, syllables_per_second: float = 4.2) -> float:

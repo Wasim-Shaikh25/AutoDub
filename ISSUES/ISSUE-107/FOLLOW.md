@@ -2,17 +2,7 @@
 
 This is the session-2 baseline and the rules that won when the session held two answers.
 
-The scoreboard is `SCOREBOARD_SESSION2.txt`. It compares the uploaded original slice with the uploaded session-2 dub, in the same column layout as the v3.2 `compare_metadata` report. It is a measurement of that dub. It is not a listen of the code on this branch.
-
-Regenerate it with:
-
-```bash
-PYTHONPATH=src python3 ISSUES/ISSUE-107/compare_orig_vs_dub.py \
-  --orig orig.wav --dub dubbed.wav --fg dubbed_fg_vocals.wav \
-  --orig-srt original.srt --dub-srt dubbed.srt \
-  --qa-report qa_report.json --orig-pad-s 0.065 \
-  --out SCOREBOARD_SESSION2.txt
-```
+The session-2 scoreboard compares the uploaded original slice with the uploaded session-2 dub, in the same column layout as the v3.2 `compare_metadata` report. It is a measurement of that dub. It is not a listen of the code on this branch, and it is not stored in the repo.
 
 Pad the original extract by `audio_start - video_start` so cue times sit on the picture timeline. On this slice that offset is 0.065 s. The original extract is 130.37 s. The dubbed picture is 132.048 s.
 
@@ -64,4 +54,4 @@ Meaning drift and source-language leak are marked unscored here because this mac
 - ISSUE-102 wiring, after a GPU A/B.
 - ISSUE-104 wiring, after a live model run.
 
-Do not treat the session-2 scoreboard as a pass. The next GPU run should regenerate `SCOREBOARD_SESSION2.txt` from the new dub and beat this baseline on dropped short replies, gender mismatches, start drift, and overlaps.
+Do not treat the session-2 scoreboard as a pass. The next GPU run should score the new dub the same way and beat this baseline on dropped short replies, gender mismatches, start drift, and overlaps.

@@ -75,14 +75,14 @@ def test_same_speaker_finished_replies_keep_their_own_timestamps():
     assert mapping["seg_0021"] == "seg_0021"
 
 
-def test_same_speaker_unfinished_sentence_still_merges():
+def test_same_speaker_cues_keep_their_own_timestamps_without_punctuation_rules():
     segs = [
         _cue(40, 50.0, 51.2, "We should leave now", "SPEAKER_02"),
         _cue(41, 52.1, 53.4, "because the car is waiting.", "SPEAKER_02"),
     ]
     turns, _ = merge_speaker_turns(segs)
-    assert len(turns) == 1
-    assert turns[0].cue_ids == ["seg_0040", "seg_0041"]
+    assert len(turns) == 2
+    assert [turn.cue_ids for turn in turns] == [["seg_0040"], ["seg_0041"]]
 
 
 def test_same_speaker_dramatic_silence_stays_split():

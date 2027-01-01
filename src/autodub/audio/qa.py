@@ -14,7 +14,7 @@ from autodub.audio.intelligibility import check_intelligibility
 from autodub.audio.intensity import active_speech_db, rms_to_db, slice_db
 from autodub.audio.io import duration_seconds, load_wav, save_wav, to_mono, to_stereo
 from autodub.audio.vad import frame_rms_envelope
-from autodub.sync.length import word_tokens
+from autodub.sync.length import spoken_characters, word_tokens
 from autodub.translate.verify import verify_translation_line
 
 DURATION_TOLERANCE_S = 0.10
@@ -426,9 +426,9 @@ def translation_sanity(
         reasons.append("empty")
     if looks_like_source_language(stripped, source_lang, target_lang):
         reasons.append("source_language")
-    # Spaceless scripts (ja/zh/th/lo/km) write without whitespace, so split() yields
-    # ~1 "word" per line — word_tokens counts each such character as one token instead.
     tokens = word_tokens(stripped)
+    if len(tokens) <= 1:
+        tokens = [ch.lower() for ch in spoken_characters(stripped)]
     if len(tokens) >= 4 and len(set(tokens)) == 1:
         reasons.append("repeated_word_garbage")
     expected_words = max(1.0, float(duration_s) * 2.4)

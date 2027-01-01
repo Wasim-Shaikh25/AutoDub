@@ -555,7 +555,7 @@ That request opened ISSUE-107. The remaining code fixes in this issue are: no ea
 ### Owner — keep the best session solution and write a scoreboard
 > CHECK SESSION AGAIN FOR CONFLICTING ISSUES AND KEEP THE BEST ONE BECAUSE SESSION NOT ONLY HAVE ISSUES BUT SOLUTION TOO AND HAVE ONE FILE GENRATED LIKE HOW YOU USE TO COMPARE 2 VIDEOS GENERATE SCOREBOARD AND TRY TO FIX ISSUES YOURSELF FOR CLAUDE AND DEVINE TO FOLLOW
 
-The baseline scoreboard is `SCOREBOARD_SESSION2.txt`. The follow sheet is `FOLLOW.md`.
+The follow sheet is `FOLLOW.md`. The session-2 scoreboard was generated for comparison and is not stored in the repo.
 
 
 ---
