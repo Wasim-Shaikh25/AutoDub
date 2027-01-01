@@ -327,16 +327,19 @@ def _load_clip(path: Path, work: Path, sample_rate: int) -> tuple[np.ndarray, in
 
 
 def _place_mask_only(
-    clips: list[tuple[float, Path]],
+    clips: list[tuple[float, Path] | tuple[float, Path, float | None]],
     mask: np.ndarray,
     work: Path,
     sample_rate: int,
     total_frames: int,
 ) -> None:
-    for start, clip_path in clips:
+    for item in clips:
+        start, clip_path, end_s = _clip_bounds(item)
         clip_audio, _ = _load_clip(clip_path, work, sample_rate)
         offset = max(0, int(round(start * sample_rate)))
         end = min(total_frames, offset + clip_audio.shape[0])
+        if end_s is not None:
+            end = min(end, int(round(end_s * sample_rate)))
         if end > offset:
             mask[offset:end] = 1.0
 
