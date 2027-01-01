@@ -46,7 +46,7 @@ def segment_fingerprint(
     speaker_ref: str = "",
     emotion_ref: str = "",
     sync_mode: str = "natural",
-    max_rewrite_attempts: int = 1,
+    max_rewrite_attempts: int = 3,
 ) -> str:
     payload = {
         "v": CACHE_VERSION,

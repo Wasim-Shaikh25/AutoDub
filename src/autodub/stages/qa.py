@@ -254,6 +254,15 @@ def run_qa_repair(
             cached_intelligibility=cached_intel if isinstance(cached_intel, dict) else None,
             target_lang=settings.target_lang,
         )
+        if str(fitted_item.get("tts_gender_gate") or "") == "FLAG":
+            reasons = list(comparison.get("reasons") or [])
+            if "gender_mismatch" not in reasons:
+                reasons.append("gender_mismatch")
+            comparison["reasons"] = reasons
+            comparison["gender_mismatch"] = True
+            comparison["ok"] = False
+            comparison["needs_resynth"] = True
+            comparison["tts_gender_gate"] = "FLAG"
         return {"segment_id": seg_id, "speaker": item.get("speaker"), **comparison}
 
     layer_items = [

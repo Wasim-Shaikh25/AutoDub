@@ -549,8 +549,13 @@ That request opened ISSUE-107. The remaining code fixes in this issue are: no ea
 - Bed level in quiet gaps on a new mix.
 - ISSUE-102 per-character stems, still unwired pending GPU A/B.
 - ISSUE-104 language-model replacements, still not on this branch.
-- A wrong-gender take is still kept if both rerenders conflict.
-- The ±8% polish stretch remains. The opening brief said never stretch. The later checklist allowed ±8%. This issue keeps the ±8% cap and stops the stacked wav from crossing the next timestamp.
+- A wrong-gender take is flagged for QA repair if the rerenders still conflict. The line is not silenced, and the take is not marked PASS.
+- Stretch default is 0. The opening brief and v3.2 said never stretch. The later ±8% polish band lost that conflict. The stacked wav still stops at the next timestamp.
+
+### Owner — keep the best session solution and write a scoreboard
+> CHECK SESSION AGAIN FOR CONFLICTING ISSUES AND KEEP THE BEST ONE BECAUSE SESSION NOT ONLY HAVE ISSUES BUT SOLUTION TOO AND HAVE ONE FILE GENRATED LIKE HOW YOU USE TO COMPARE 2 VIDEOS GENERATE SCOREBOARD AND TRY TO FIX ISSUES YOURSELF FOR CLAUDE AND DEVINE TO FOLLOW
+
+The baseline scoreboard is `SCOREBOARD_SESSION2.txt`. The follow sheet is `FOLLOW.md`.
 
 
 ---

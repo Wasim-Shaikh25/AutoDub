@@ -10,6 +10,15 @@ and `NOTES.md`.
 of experimental, feature-by-feature work. This file starts a fresh, append-only ledger for
 every version released from here on, each with one clear explanation.
 
+### 1.18.3 — 2027-01-01
+
+**What this is**: keep the v3.2 timing rules where the session held two answers, and write the session-2 scoreboard.
+
+- Stretch and dialogue pitch default to 0 on settings, CLI, and the web UI. Rewrite attempts default to 3.
+- The foreground stem stops at the next line timestamp.
+- Gender is checked again after rewrites. A remaining conflict is flagged for QA repair.
+- `ISSUES/ISSUE-107/SCOREBOARD_SESSION2.txt` compares the uploaded original slice with the session-2 dub.
+
 ### 1.18.2 — 2027-01-01
 
 **What this is**: ISSUE-107 closes the remaining session gaps that code can close.

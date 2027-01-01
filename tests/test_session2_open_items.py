@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 from autodub.config import get_settings
 from autodub.models import DialogueSegment
 from autodub.stages.transcribe import drop_repeated_short_lines
@@ -50,3 +52,31 @@ def test_llm_env_overrides_reach_settings(monkeypatch):
     settings = get_settings()
     assert settings.llm_model == "example/local-model"
     assert settings.llm_4bit is False
+
+
+def test_v32_defaults_keep_stretch_and_pitch_off():
+    settings = get_settings()
+    assert settings.max_stretch_pct == 0.0
+    assert settings.dialogue_pitch_semitones == 0.0
+    assert settings.max_rewrite_attempts == 3
+    assert settings.max_borrow_before_ms == 0
+
+
+def test_dialogue_stem_stops_before_the_next_timestamp(tmp_path: Path):
+    import numpy as np
+    import soundfile as sf
+    from autodub.audio.io import load_wav
+    from autodub.audio.mix import render_dialogue_stem
+
+    sr = 16000
+    first = tmp_path / "a.wav"
+    second = tmp_path / "b.wav"
+    tone = (0.2 * np.sin(2 * np.pi * 220 * np.arange(sr) / sr)).astype(np.float32)
+    sf.write(first, tone, sr)
+    sf.write(second, tone[: sr // 4], sr)
+    stem = tmp_path / "fg.wav"
+    render_dialogue_stem([(0.0, first), (0.4, second)], stem, sample_rate=sr, media_duration=2.0)
+    audio, out_sr = load_wav(stem)
+    mono = audio.mean(axis=1) if audio.ndim > 1 else audio
+    assert out_sr == sr
+    assert float(np.max(np.abs(mono[int(0.70 * sr) : int(0.95 * sr)]))) < 0.05

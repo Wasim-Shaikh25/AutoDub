@@ -1,8 +1,8 @@
 """Rewrite-first dialogue synchronization.
 
-Rewriting is the primary timing control in both directions. Time-stretch is a
-final polish inside a tight band (default ±8%). Speed is hard-capped so the
-pipeline never creates chipmunk or sluggish audio unless explicitly overridden.
+Rewriting is the timing control in both directions. The default stretch band is
+zero, matching the v3.2 reference: fit the line by rewriting, then place it at
+its original start. A caller can still open a polish band with max_stretch_pct.
 """
 
 from __future__ import annotations
@@ -22,11 +22,11 @@ class SyncConfig:
     mode: str = "natural"
     min_gap_ms: int = 150
     same_speaker_gap_ms: int = 40
-    max_stretch_pct: float = 8.0
+    max_stretch_pct: float = 0.0
     allow_hard_stretch: bool = False
-    smooth_stretch_max: float = 1.08
-    cautious_stretch_max: float = 1.08
-    max_rewrite_attempts: int = 1
+    smooth_stretch_max: float = 1.0
+    cautious_stretch_max: float = 1.0
+    max_rewrite_attempts: int = 3
     max_borrow_ms: int = 1200
     max_borrow_before_ms: int = 0
     max_borrow_after_ms: int = 350
@@ -238,7 +238,7 @@ def plan_placements(
     media_duration: float,
     config: SyncConfig | None = None,
 ) -> list[SyncDecision]:
-    """Place lines and apply only a tight polish stretch after rewriting."""
+    """Place lines at their original starts. Stretch stays off unless configured."""
     config = config or SyncConfig()
     ordered = sorted(clips, key=lambda c: (c.start, c.end, c.segment_id))
     slacks = compute_slacks(ordered, media_duration, config)

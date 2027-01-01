@@ -67,7 +67,7 @@ class Settings(BaseSettings):
 
     min_gap_ms: int = 150
     same_speaker_gap_ms: int = 40
-    max_stretch_pct: float = 8.0
+    max_stretch_pct: float = 0.0
     allow_hard_stretch: bool = False
     max_rewrite_attempts: int = 3
     dialogue_pitch_semitones: float = 0.0
