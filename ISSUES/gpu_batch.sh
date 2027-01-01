@@ -55,8 +55,10 @@ START_TS="$(date +%s)"
 mkdir -p "$OUT" "$TOOLS" "$KT_FIXTURES"
 
 # Session-1 lessons (GPU_BATCH_RUN.md §6a): on a 16GB card these env vars cut
-# most transient OOMs and the per-call remote cache-check cost. Overridable.
-export HF_HUB_OFFLINE="${HF_HUB_OFFLINE:-1}"
+# most transient OOMs. Overridable. NOTE: do NOT set HF_HUB_OFFLINE=1 here —
+# Chatterbox-Turbo resolves per-line files against the Hub and fails offline
+# (speed test 1 produced 0 TTS wavs with it set). It stays available as an
+# explicit override for non-TTS steps only.
 export AUTODUB_LLM_MODEL="${AUTODUB_LLM_MODEL:-Qwen/Qwen2.5-3B-Instruct}"
 export PYTORCH_CUDA_ALLOC_CONF="${PYTORCH_CUDA_ALLOC_CONF:-expandable_segments:True}"
 
