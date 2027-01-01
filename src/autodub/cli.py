@@ -359,6 +359,58 @@ def merge_chunks_cmd(
     console.print(outputs)
 
 
+@app.command("multi-dub", context_settings={"allow_extra_args": True, "ignore_unknown_options": True})
+def multi_dub_cmd(
+    ctx: typer.Context,
+    video: Path = typer.Argument(..., exists=True, readable=True),
+    output: Path = typer.Option(Path("./outputs/multi_instance"), "--output", "-o"),
+    instances: str = typer.Option("3", "--instances", help="count, or 'auto' (free-VRAM sized once)"),
+    stagger_s: float = typer.Option(60.0, "--stagger-s"),
+    ready_timeout_s: float = typer.Option(600.0, "--ready-timeout-s"),
+    per_instance_vram_mb: float = typer.Option(2048.0, "--per-instance-vram-mb"),
+    max_instances: int = typer.Option(8, "--max-instances"),
+    mps: bool = typer.Option(True, "--mps/--no-mps"),
+    resume: bool = typer.Option(True, "--resume/--no-resume"),
+    audio_only: bool = typer.Option(False, "--audio-only/--no-audio-only"),
+    source_lang: str = typer.Option(DEFAULT_SOURCE_LANG, "--source-lang"),
+    target_lang: str = typer.Option(DEFAULT_TARGET_LANG, "--target-lang"),
+    tts: Optional[str] = typer.Option(None, "--tts"),
+    translator: Optional[str] = typer.Option(None, "--translator"),
+    device: Optional[str] = typer.Option(None, "--device"),
+    verbose: bool = typer.Option(False, "--verbose", "-v"),
+) -> None:
+    """Run K independent `dub` subprocesses on one GPU over contiguous sections."""
+    from autodub import multi_instance
+
+    dub_flags = {
+        "source_lang": source_lang,
+        "target_lang": target_lang,
+        "tts": tts,
+        "translator": translator,
+        "device": device,
+        "audio_only": audio_only,
+        "verbose": verbose,
+    }
+    dub_flags = {k: v for k, v in dub_flags.items() if v not in (None, "")}
+    _setup_logging(verbose)
+    state = multi_instance.run(
+        video,
+        output,
+        instances=instances,
+        stagger_s=stagger_s,
+        ready_timeout_s=ready_timeout_s,
+        per_instance_vram_mb=per_instance_vram_mb,
+        max_instances=max_instances,
+        use_mps=mps,
+        resume=resume,
+        dub_flags=dub_flags,
+        extra_args=list(ctx.args),
+    )
+    console.print(state.get("status"), state.get("errors") or "")
+    if state.get("status") != "ok":
+        raise typer.Exit(code=1)
+
+
 @app.command()
 def serve(
     host: str = typer.Option("127.0.0.1", "--host", help="Interface to listen on; 0.0.0.0 exposes the UI to the network"),

@@ -1,6 +1,10 @@
 # ISSUE-36 — Batched TTS / multi-instance runner on one GPU
 
-**Status**: wip — coordinator port drafted + offline self-test green; **GPU validation pending**
+**Status**: ported — coordinator now lives at `src/autodub/multi_instance.py`,
+wired as `autodub multi-dub` (typer) and still runs standalone via
+`python -m autodub.multi_instance`. Offline self-test (20 tests) green against
+the ported module; **GPU validation pending** (MPS, ready-probe calibration,
+K=1 vs K=3 wall time).
 **Source**: `ISSUES.md` item 36 ("Batched TTS", was `next GPU`)
 
 ## What this is

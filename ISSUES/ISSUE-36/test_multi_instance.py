@@ -23,11 +23,15 @@ import traceback
 from pathlib import Path
 
 _HERE = Path(__file__).resolve().parent
-for _p in (str(_HERE),):
+_SRC = _HERE.parent.parent / "src"
+for _p in (str(_HERE), str(_SRC)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-import multi_instance_runner as mi  # noqa: E402
+try:
+    from autodub import multi_instance as mi  # ported module
+except ImportError:
+    import multi_instance_runner as mi  # noqa: E402  staged copy fallback
 
 
 # ---------------------------------------------------------------------------

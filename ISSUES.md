@@ -69,7 +69,7 @@ Last updated: 2026-12-31, against `feature/clean-versioning` @ `db5e019` (merge 
 | 33 | Rerender 4 clips (party, dash, 2m09s, clip3) | next GPU | — | |
 | 34 | K=4 startup trace | next GPU | — | |
 | 35 | One-change ladder | next GPU | — | |
-| 36 | Batched TTS | wip | — | Multi-instance coordinator ported into `ISSUES/ISSUE-36/` (`multi_instance_runner.py`, 20-test offline self-test green); needs a real GPU run — MPS check, ready-probe calibration, K=1 vs K=3 wall time. |
+| 36 | Batched TTS | wip | — | Multi-instance coordinator ported to `src/autodub/multi_instance.py` + `autodub multi-dub` CLI (20-test offline self-test green); needs a real GPU run — MPS check, ready-probe calibration, K=1 vs K=3 wall time. Staged copy kept at `ISSUES/ISSUE-36/multi_instance_runner.py`. |
 | 37 | Full episode vs 30 minutes | next GPU | — | |
 | 38 | Port proven code into `main`/this branch | **done** for items 24/25/31/41/42/49 | PR #72 | This branch has now absorbed all 5 of the fix-PRs that landed on `main`, plus 4 previously-dead-code wirings (PR #73), the critical timing fix (PR #74), 18 more small fixes (PR #75), the folder move (PR #76), M/D dedup (PR #78), and the monolith split (PR #79) — substantially further than `main`. |
 | 39 | Full K2 Episode 1 run | later | — | |

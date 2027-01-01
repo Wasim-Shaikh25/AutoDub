@@ -8,9 +8,11 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
-# Live RTX 4000 Ada telemetry: each Chatterbox-Turbo worker used ~3.1–3.5 GiB.
-# Budget 3.5 GiB plus 3.5 GiB CUDA/context + parent-process headroom.
-CHATTERBOX_TURBO_VRAM_PER_WORKER_GB = 3.5
+# Live telemetry: RTX 4000 Ada showed ~3.1–3.5 GiB/worker, but the A5000 session
+# measured 3.3–6.4 GiB/worker under real load (long contexts spike the KV cache) —
+# budgeting 3.5 oversubscribed a 24 GB card at 5 workers (15 failures + 9
+# Turbo->standard fallbacks). Budget the observed peak 6.5 GiB plus headroom.
+CHATTERBOX_TURBO_VRAM_PER_WORKER_GB = 6.5
 CHATTERBOX_TURBO_HEADROOM_GB = 3.5
 CHATTERBOX_TURBO_MAX_WORKERS = 16
 

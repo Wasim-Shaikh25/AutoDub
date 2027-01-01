@@ -224,6 +224,63 @@ def test_local_llm_batch_uses_batched_completion() -> None:
     assert out[1].emotion == "neutral"
 
 
+def test_turbo_worker_budget_covers_observed_peak() -> None:
+    """A5000 session measured 3.3–6.4 GiB/Turbo worker; budget must cover the peak."""
+    from autodub import vram
+    from autodub.gpu import tts_workers_for_gpu
+
+    assert vram.CHATTERBOX_TURBO_VRAM_PER_WORKER_GB >= 6.4
+    # On the 24 GB A5000 the planner must fit workers inside total VRAM:
+    # workers * per_worker + headroom <= total. The old 3.5 budget gave 5 -> overflow.
+    workers = tts_workers_for_gpu(24.0, backend="chatterbox-turbo")
+    used = workers * vram.CHATTERBOX_TURBO_VRAM_PER_WORKER_GB + vram.CHATTERBOX_TURBO_HEADROOM_GB
+    assert used <= 24.0, f"{workers} workers x {vram.CHATTERBOX_TURBO_VRAM_PER_WORKER_GB} GiB = {used}"
+    assert workers <= 4, workers  # 5 workers was the observed failure count
+
+
+def test_llm_adapter_zero_temp_uses_greedy() -> None:
+    """temperature=0.0 must not reach HF generate() with do_sample=True."""
+    from autodub.translate.llm_adapter import LocalLLMAdapter
+
+    captured: dict = {}
+
+    class _FakeModel:
+        def parameters(self):
+            import torch
+
+            yield torch.nn.Parameter(torch.zeros(1))
+
+        def generate(self, **kwargs):
+            captured.update(kwargs)
+            import torch
+
+            return [torch.cat([kwargs["input_ids"][0], torch.zeros(3, dtype=torch.long)])]
+
+    class _FakeTok:
+        eos_token_id = 0
+
+        def __call__(self, text, return_tensors=None):
+            import torch
+
+            return {"input_ids": torch.zeros(1, 2, dtype=torch.long)}
+
+        def decode(self, ids, skip_special_tokens=True):
+            return "x"
+
+    adapter = LocalLLMAdapter.__new__(LocalLLMAdapter)
+    adapter._hf_model = _FakeModel()
+    adapter._tokenizer = _FakeTok()
+    adapter.device = "cpu"
+    adapter.max_new_tokens = 8
+    adapter._load = lambda: None  # type: ignore[assignment]
+
+    adapter._generate("p", system="s", temperature=0.0)
+    assert captured.get("do_sample") is False and "temperature" not in captured, captured
+    captured.clear()
+    adapter._generate("p", system="s", temperature=0.3)
+    assert captured.get("do_sample") is True and captured.get("temperature") == 0.3, captured
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     failures = 0
