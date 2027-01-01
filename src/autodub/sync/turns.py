@@ -10,11 +10,6 @@ from dataclasses import dataclass, field
 
 from autodub.models import DialogueSegment
 
-MAX_TURN_GAP_S = 1.00
-MAX_TURN_DURATION_S = 14.0
-MAX_TURN_WORDS = 42
-
-
 @dataclass
 class SpeakerTurn:
     """One continuous spoken thought assembled from one or more cues."""
@@ -72,57 +67,22 @@ def spoken_text(seg: DialogueSegment) -> str:
     return ((seg.translated or "").strip() or (seg.text or "").strip())
 
 
-def word_count(text: str) -> int:
-    return len([tok for tok in (text or "").split() if tok])
-
-
-def is_continuation_cue(
-    previous: DialogueSegment,
-    current: DialogueSegment,
-    *,
-    max_gap_s: float = MAX_TURN_GAP_S,
-) -> bool:
-    """Each cue keeps its own timestamp. Continuation is not inferred from punctuation."""
-    _ = (previous, current, max_gap_s)
-    return False
-
-
 def merge_speaker_turns(
     segments: list[DialogueSegment],
-    *,
-    max_gap_s: float = MAX_TURN_GAP_S,
-    max_duration_s: float = MAX_TURN_DURATION_S,
-    max_words: int = MAX_TURN_WORDS,
 ) -> tuple[list[SpeakerTurn], dict[str, str]]:
-    """Group contiguous continuation cues. Returns turns and cue_id -> turn_id."""
+    """One cue = one turn. Returns turns and cue_id -> turn_id.
+
+    Cue merging was removed: grouping by "unfinished sentence" needed
+    script- and punctuation-shaped heuristics that are not valid across
+    languages, and stacked clips already land on their own cue timestamps.
+    """
     dubbed = [seg for seg in segments if seg.is_dubbed]
     mapping: dict[str, str] = {}
-    if not dubbed:
-        return [], mapping
-
-    groups: list[list[DialogueSegment]] = [[dubbed[0]]]
-    for seg in dubbed[1:]:
-        current = groups[-1]
-        merged_start = current[0].start
-        merged_end = max(item.end for item in current)
-        merged_words = sum(word_count(spoken_text(item)) for item in current) + word_count(spoken_text(seg))
-        would_duration = float(seg.end) - float(merged_start)
-        if (
-            is_continuation_cue(current[-1], seg, max_gap_s=max_gap_s)
-            and would_duration <= float(max_duration_s)
-            and merged_words <= int(max_words)
-            and (float(seg.start) - float(merged_end)) <= float(max_gap_s)
-        ):
-            current.append(seg)
-        else:
-            groups.append([seg])
-
     turns: list[SpeakerTurn] = []
-    for group in groups:
-        turn = _join_group(group)
+    for seg in dubbed:
+        turn = _join_group([seg])
         turns.append(turn)
-        for cue in group:
-            mapping[cue.id] = turn.id
+        mapping[seg.id] = turn.id
     return turns, mapping
 
 

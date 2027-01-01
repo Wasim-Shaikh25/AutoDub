@@ -91,6 +91,8 @@ for _p in (str(_SRC), str(_HERE)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
+from autodub.languages import DEFAULT_SOURCE_LANG, DEFAULT_TARGET_LANG
+
 SNAPSHOT_SCHEMA = "autodub_frozen_snapshot"
 SNAPSHOT_NAME = "frozen_snapshot.json"
 COORDINATOR_NAME = "coordinator.json"
@@ -1261,8 +1263,8 @@ def run(
                 slice_path,
                 start=section.start,
                 end=section.end,
-                source_lang=dub_flags.get("source_lang") or "auto",
-                target_lang=dub_flags.get("target_lang") or "en",
+                source_lang=dub_flags.get("source_lang") or DEFAULT_SOURCE_LANG,
+                target_lang=dub_flags.get("target_lang") or DEFAULT_TARGET_LANG,
                 explicit=dub_flags.get("subtitle_path"),
             )
         except Exception as exc:  # noqa: BLE001

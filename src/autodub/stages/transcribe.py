@@ -618,6 +618,9 @@ def _segments_from_whisper(raw: list[dict]) -> list[DialogueSegment]:
     return segments
 
 
+REPEATED_SHORT_CUE_MAX_S = 0.45
+
+
 def drop_repeated_short_lines(segments: list[DialogueSegment]) -> list[DialogueSegment]:
     """Skip a tiny cue that repeats the previous line's text.
 
@@ -635,7 +638,7 @@ def drop_repeated_short_lines(segments: list[DialogueSegment]) -> list[DialogueS
             seg.is_dubbed
             and text
             and text == previous_text
-            and duration <= 0.45
+            and duration <= REPEATED_SHORT_CUE_MAX_S
             and previous_duration >= duration
         ):
             seg.layer = LAYER_AMBIENT_BED

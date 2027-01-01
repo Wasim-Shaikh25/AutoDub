@@ -17,7 +17,8 @@ SHORT_PHRASE_WORDS = 6
 SHORT_PHRASE_OVERHANG_S = 2.5
 MAX_GUARD_RETRIES = 2
 
-_WORD_RE = re.compile(r"[A-Za-zÀ-ÿ0-9']+")
+# Word = a run of letters/digits in any script; apostrophes join contractions.
+_WORD_RE = re.compile(r"[^\W_]+(?:['’][^\W_]+)*")
 _SPACE_RE = re.compile(r"\s+")
 _REPEAT_PUNCT_RE = re.compile(r"([!?.,;:])\1+")
 

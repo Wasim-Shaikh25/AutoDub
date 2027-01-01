@@ -54,7 +54,7 @@ def test_llm_env_overrides_reach_settings(monkeypatch):
     assert settings.llm_4bit is False
 
 
-def test_v32_defaults_keep_stretch_and_pitch_off():
+def test_defaults_keep_stretch_and_pitch_off():
     settings = get_settings()
     assert settings.max_stretch_pct == 0.0
     assert settings.dialogue_pitch_semitones == 0.0

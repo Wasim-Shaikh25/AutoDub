@@ -107,7 +107,7 @@ Meaning problems visible in the uploaded dubbed subtitles, still unscored by bac
 
 - `Settings`, CLI, and the web UI default to `max_stretch_pct=0`, `dialogue_pitch_semitones=0`, and `max_rewrite_attempts=3`.
 - `max_borrow_before_ms` is 0. Lines start on their original onset.
-- `sync/turns.py` no longer reads terminal punctuation or letter case. `is_continuation_cue` returns false, so each cue is its own turn.
+- `sync/turns.py` no longer reads terminal punctuation or letter case. Cue merging was removed entirely (dead `is_continuation_cue` + merge machinery deleted): each cue is its own turn.
 - `sync/length.py` measures pace from spoken characters and the original acoustic window. Script syllable tables are gone.
 - The mixer and `render_dialogue_stem` stop a clip at the next line start.
 - Quiet gaps can take the cleaned bed back when ducking left them more than 6 dB down.

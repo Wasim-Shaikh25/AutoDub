@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from autodub.models import DialogueSegment
-from autodub.sync.turns import is_continuation_cue, merge_speaker_turns, spoken_text
+from autodub.sync.turns import merge_speaker_turns, spoken_text
 
 
 def _cue(idx: int, start: float, end: float, text: str, speaker: str) -> DialogueSegment:
@@ -39,7 +39,6 @@ def test_short_continuation_fragment_stays_with_same_speaker_only():
         _cue(16, 20.0, 24.5, "And it's true that JB Group is the most powerful conglomerate", "SPEAKER_14"),
         _cue(17, 24.6, 25.4, "in this country.", "SPEAKER_19"),
     ]
-    assert not is_continuation_cue(segs[0], segs[1])
     turns, _ = merge_speaker_turns(segs)
     assert len(turns) == 2
 

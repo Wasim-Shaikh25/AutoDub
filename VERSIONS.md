@@ -41,7 +41,7 @@ every version released from here on, each with one clear explanation.
 
 **What this is**: session-2 placement and mux fixes on the stacking timeline.
 
-- Finished same-speaker lines stay separate and are stacked at their own timestamps. Only an unfinished sentence merges into the next cue.
+- Finished same-speaker lines stay separate and are stacked at their own timestamps. Every cue keeps its own timestamp — cue merging is off entirely, so no script- or punctuation-shaped "unfinished sentence" heuristic is needed.
 - Mux no longer pads an already aligned mix by `video_start`, and no longer uses `-shortest`. Output length follows the video duration.
 - In-window vocal-bleed floor lowered from about -12 dB to about -18 dB, with a small window widen.
 - A Stage 5 take whose measured gender conflicts with the line is rerendered. QA gender repair drops a reference that conflicts with the original line.

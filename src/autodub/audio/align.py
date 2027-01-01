@@ -51,7 +51,7 @@ def align_segments_to_vocals(
                 search_s=search_s,
             )
             # Keep start/end on the true acoustic speech bounds. The VAD pad is
-            # applied later only to bleed-mask / Korean-suppression windows.
+            # applied later only to bleed-mask / source-voice suppression windows.
             updated.start = max(0.0, acoustic_start)
             updated.end = min(duration, max(updated.start + 0.08, acoustic_end))
         aligned.append(updated)
@@ -60,7 +60,7 @@ def align_segments_to_vocals(
     aligned, contested = _separate_overlaps(aligned, min_gap_s=min_gap_s, duration=duration)
     dubbed_windows = [(s.start, s.end) for s in aligned if s.is_dubbed]
     unsubtitled = uncovered_speech_regions(regions, dubbed_windows)
-    # Pad unsubtitled Korean so bleed suppression covers the whole utterance.
+    # Pad unsubtitled speech so bleed suppression covers the whole utterance.
     padded_unsub = [
         SpeechRegion(max(0.0, r.start - pad_s), min(duration, r.end + pad_s))
         for r in unsubtitled
