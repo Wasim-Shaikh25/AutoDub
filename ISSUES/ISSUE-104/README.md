@@ -24,13 +24,13 @@ Each module imports `autodub` via `PYTHONPATH=src` (with a self-locating
 naming the src function it replaces, and a standalone `__main__` self-test
 driven by the deterministic `_StubAdapter` in `tests_104.py`:
 
-    PYTHONPATH=src python ISSUES/ISSUE-104/tests_104.py   # 18 tests, all passing
+    PYTHONPATH=src python ISSUES/ISSUE-104/tests_104.py   # 18 tests, all passing (re-verified)
 
 | Draft module | Replaces | Entry point |
 |---|---|---|
 | `transcript_corrector.py` | `HALLUCINATION_PHRASES`/`_CREDIT_RE`, `_is_nonsense_token` filler set (`asr/hallucination.py`), `_looks_like_laugh_or_murmur` (`audio/gating.py`) | `correct_transcript_segments(segments, source_lang, adapter)` |
 | `line_lang_router.py` | `detect_text_language`/`cue_matches_language` script-regex + stop-word stack (`subtitles/language.py`) | `route_lines(texts, (source_lang, target_lang), adapter)` |
-| `llm_verify_checks.py` | `_META_RE`/`_is_sure_meta`, `SOURCE_SCRIPT_RULES`, literal-gloss function-word check, `_is_interjection` (`translate/verify.py`) | `check_meta_chatter` / `check_source_language_leak` / `check_literal_gloss` / `is_bare_interjection` / `run_verify_checks` |
+| `llm_verify_checks.py` | `_META_RE`/`_is_sure_meta`, `SOURCE_SCRIPT_RULES`, literal-gloss function-word check, `_is_interjection` (`translate/verify.py`) | `check_meta_chatter` / `check_source_language_leak` / `check_literal_gloss` / `check_fact_preservation` / `is_bare_interjection` / `run_verify_checks` |
 | `llm_text_fit.py` | `_TEXT_FIT_RULES`, `FILLER`/`PROTECTED`, `STOCK_TAILS`, `EXPAND_MARKERS`, `EXPAND_MAP` (`translate/base.py`, `sync/variants.py`) | `fit_text_to_window(text, target_seconds, lang, adapter, mode)` + `*_llm` signature-shape wrappers |
 | `emotion_tagger.py` | `EMOTION_CUES` ko/en lists (`emotion.py`'s `infer_emotion_offline`) | `tag_emotion(text, context_window, adapter)` |
 | `speaker_gender_voter.py` | `KINSHIP_TERMS` Korean address terms (`audio/speaker_evidence.py`'s `text_gender_votes`) | `llm_text_gender_votes(speaker_lines, source_lang, adapter)` |

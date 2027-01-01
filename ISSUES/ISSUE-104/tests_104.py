@@ -207,7 +207,7 @@ def test_verify_run_all_and_interjection() -> None:
     stub = _StubAdapter([("", {"violation": False, "reason": "clean"})])
     checks = mod.run_verify_checks("src", "cand", "ko", "en", stub)
     assert [c["check"] for c in checks] == [
-        "meta_chatter", "source_language_leak", "literal_gloss"
+        "meta_chatter", "source_language_leak", "literal_gloss", "fact_preservation"
     ]
     interj = _StubAdapter([("bare interjection", {"is_interjection": True})])
     assert mod.is_bare_interjection("Wait!", interj) is True
