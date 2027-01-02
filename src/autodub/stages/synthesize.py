@@ -1639,7 +1639,11 @@ def _select_line_refs(
             if speaker_ref is None:
                 speaker_ref = line_ref
         elif emotional or own_dur >= 1.2:
-            speaker_ref = line_ref
+            # Layer rule: the line's own clip may drive emotion, never replace
+            # the character's locked voice — unless no character ref exists or
+            # it conflicts with the line's decided gender.
+            if speaker_ref is None or genders_conflict(line_gender, _ref_gender(speaker_ref, cache)):
+                speaker_ref = line_ref
     else:
         matched = _intensity_matched_line_ref(work_dir, seg, features, line_gender=line_gender, cache=cache)
         if matched is not None:
@@ -1647,8 +1651,6 @@ def _select_line_refs(
             matched_dur = _cached_duration(matched, cache)
             if matched_dur >= 1.2 and not genders_conflict(line_gender, _ref_gender(matched, cache)):
                 if speaker_ref is None or genders_conflict(line_gender, _ref_gender(speaker_ref, cache)):
-                    speaker_ref = matched
-                elif emotional and not indextts:
                     speaker_ref = matched
     if speaker_ref is not None and genders_conflict(line_gender, _ref_gender(speaker_ref, cache)):
         logger.warning(
